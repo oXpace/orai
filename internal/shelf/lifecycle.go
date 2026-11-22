@@ -94,6 +94,9 @@ func Lifecycle(p *project.Project, action string, out io.Writer) error {
 // keeps the engine's output out of the role's terminal.
 func lifecycle(s *Settings, action string, out io.Writer) error {
 	for _, name := range s.collectionNames() {
+		if action == "stop" {
+			break // stopping a server needs no documents, and doctor advises it
+		}
 		path := s.Collections[name]
 		info, err := os.Stat(path)
 		if err != nil || !info.IsDir() {

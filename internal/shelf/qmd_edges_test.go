@@ -1,6 +1,7 @@
 package shelf
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -102,4 +103,13 @@ func twoCollectionsQMD(t *testing.T) *Settings {
 	s := twoCollections(t)
 	s.Project.Config.Shelf.Engine = "qmd"
 	return s
+}
+
+// 시나리오: 묶음 폴더가 없어도 멈춘다
+func TestStopWorksWhenACollectionFolderIsMissing(t *testing.T) {
+	calls := installSuccessMocks(t, false, nil, "/fake/qmd")
+	p := writeProject(t, filepath.Join(t.TempDir(), "proj"), "schema = 2\n[integrations.shelf]\nengine = \"builtin\"\ncollections = { gone = \"gone\" }\n")
+	if err := Lifecycle(p, "stop", io.Discard); err != nil || len(*calls) != 1 {
+		t.Fatalf("%v %v", err, *calls)
+	}
 }
