@@ -61,6 +61,9 @@ var ownServerRunning = func(s *Settings) (bool, error) {
 		return false, err
 	}
 	if mismatch := identity(status, s); mismatch != "" {
+		if reason, next, empty := unidentifiable(status, s); empty {
+			return false, fmt.Errorf("%s. Left untouched. %s", reason, next)
+		}
 		return false, fmt.Errorf("port %d serves another index (%s). Left untouched; set integrations.shelf.port.",
 			s.Port, mismatch)
 	}

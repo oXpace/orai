@@ -260,6 +260,19 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 ## 검증 기록
 
+### 2026-11-22, QMD 경계 상태 (macOS)
+
+`2322fcd` 위의 브랜치 빌드와 실제 QMD 2.8.3을 격리한 HOME과 임시 프로젝트에서 실행했다.
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check`, 4개 타깃 빌드 | fake·fixture | 통과. `amq`는 PATH에서 뺐다 |
+| QMD를 끈 뒤 남은 서버 | 실제 QMD | doctor degraded와 `orai shelf stop`, 멈춘 뒤 healthy |
+| 색인 문서 0개 | 실제 QMD | "다른 index"라고 하지 않고 거부, 안내한 `stop && refresh`로 복구 |
+| `build/`에만 문서가 있는 묶음 | 실제 QMD | `init` 통과, 검색이 찾지 않은 문서 수를 `note:`로 알림 |
+
+미검증: Linux의 실제 QMD, 다른 QMD 버전의 제외 목록.
+
 ### 2026-11-22, 실행 안내와 상태 항목표 (macOS)
 
 | 구분 | 확인한 것 |

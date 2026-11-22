@@ -52,7 +52,7 @@ func diagnoseBuiltIn(s *Settings, deep bool) []doctor.Check {
 			"Add Markdown files under "+strings.Join(s.collectionNames(), ", "))}
 	}
 	checks := []doctor.Check{doctor.New("shelf", doctor.Healthy,
-		fmt.Sprintf("%s over %d document(s); no server or index", BuiltIn, count), "").
+		fmt.Sprintf("%s over %d document(s); needs no server or index", BuiltIn, count), "").
 		WithDetail(map[string]any{"engine": config.EngineBuiltIn, "documents": count})}
 
 	// An address left in the project's MCP settings has no server behind it now.

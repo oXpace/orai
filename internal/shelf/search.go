@@ -33,6 +33,8 @@ type SearchOutcome struct {
 	Fix    string   `json:"fix,omitempty"`
 	Stale  []string `json:"stale,omitempty"` // documents changed since the last sync
 	Port   int      `json:"port,omitempty"`
+	// QMD only: documents in paths QMD never indexes, which it therefore cannot return.
+	Skipped int `json:"skipped,omitempty"`
 	// Built-in search only: declared collection folders that do not exist.
 	Missing string `json:"missing,omitempty"`
 	Hits    []Hit  `json:"hits"`
@@ -67,6 +69,7 @@ func Search(s *Settings, query string, limit int, also ...string) SearchOutcome 
 	hits, reason, fix := engineSearch(s, phrasings, limit)
 	if reason == "" {
 		outcome.Mode, outcome.Hits = "engine", hits
+		_, outcome.Skipped = s.qmdDocuments()
 		return outcome
 	}
 	outcome.Mode, outcome.Reason, outcome.Fix = "keyword", reason, fix
@@ -94,6 +97,9 @@ func engineSearch(s *Settings, phrasings []string, limit int) ([]Hit, string, st
 		return nil, fmt.Sprintf("the shelf server did not answer: %v", err), "orai shelf stop && orai shelf recover"
 	}
 	if mismatch := identity(status, s); mismatch != "" {
+		if reason, next, empty := unidentifiable(status, s); empty {
+			return nil, reason, next
+		}
 		return nil, fmt.Sprintf("port %d serves another index (%s)", s.Port, mismatch), "orai doctor"
 	}
 	if absent := unindexed(status, s); len(absent) > 0 {
@@ -222,7 +228,8 @@ func (s *Settings) staleDocuments() []string {
 		}
 	}
 	var stale []string
-	for _, path := range s.Documents() {
+	indexable, _ := s.qmdDocuments()
+	for _, path := range indexable {
 		if doc, err := os.Stat(path); err == nil && doc.ModTime().After(info.ModTime()) {
 			if rel, err := filepath.Rel(s.Project.Root, path); err == nil {
 				stale = append(stale, filepath.ToSlash(rel))

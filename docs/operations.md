@@ -277,6 +277,7 @@ orai read <경로>[:N[-M]] | <메시지-ID> ... [--json] [--as user]
 | `docs: keyword + meaning (shelf :<포트>)` | shelf 서버가 답했다 | 없음 |
 | `docs: keyword scan of the files … Fix: …` | 서버가 없거나 꺼졌거나 다른 프로젝트 것이거나 색인에 없는 묶음이 있어 파일을 직접 훑었다 | 줄에 적힌 명령 (`orai shelf init`, `recover`, `sync`, `refresh`, `doctor`) |
 | `note: collection folder(s) missing: …` | 선언한 묶음 폴더가 없어 그 묶음은 찾지 않았다 | 폴더를 만들거나 `collections`를 고친다 |
+| `note: N document(s) are in paths QMD does not index …` | QMD가 색인하지 않는 경로(`node_modules`, `vendor`, `dist`, `build`, 점으로 시작하는 이름)의 문서는 찾지 않았다 | 그 문서는 `rg`로 찾거나 내장 검색을 쓴다 |
 | `note: N document(s) changed since the last sync` | 마지막 `sync` 뒤에 문서가 바뀌었다 | `orai shelf sync` (역할 세션 중에는 자동) |
 | `note: N message(s) not received yet also match` | 받지 않은 메시지도 맞는다. 본문은 보이지 않는다 | `orai inbox` |
 | `code: FAILED — no code graph is built …` | 이 checkout에 그래프가 없다 | `orai code init` |
@@ -547,6 +548,8 @@ orai code check    # 진단과 smoke 심볼 조회
 | 역할 밖 설정의 주소가 다름(`shelf.registration` degraded) | Next steps에 나온 파일의 주소·이름을 고치고, `orai.toml`에 `port`를 고정한다 |
 | QMD `access denied` | 샌드박스 밖에서 다시 확인한다. 그 결과는 그 환경에만 적용된다 |
 | QMD 다른 index 서버 | 그대로 두고 `integrations.shelf.port`를 바꾼다 |
+| QMD 색인에 문서가 0개라 서버를 식별할 수 없음(`no indexed documents`) | 이 프로젝트의 서버면 문서를 넣고 `orai shelf stop && orai shelf refresh`. `stop`은 이 프로젝트의 서버만 멈춘다 |
+| QMD를 끈 뒤 서버가 남음(`shelf.server` degraded) | `orai shelf stop` |
 | OpenSpec이 준비되지 않음(`openspec` not-ready) | `orai setup` (`openspec init --tools none`을 실행한다) |
 | OpenSpec 1.x(`openspec` unsupported) | `npm install -g @fission-ai/openspec@latest` 후 `orai setup`. 1.x가 남긴 `.claude/commands/openspec/`, AGENTS.md의 OpenSpec 블록은 `openspec update`가 정리한다 |
 | 스펙 검증 실패(`openspec.specs` degraded) | `openspec validate --specs`로 빠진 절(Purpose, 시나리오 등)을 확인해 스펙을 고친다 |
