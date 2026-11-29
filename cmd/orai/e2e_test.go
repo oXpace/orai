@@ -123,7 +123,7 @@ func TestRolesChosenAtSetupAndAddedLater(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "Add role(s) reviewer to orai.toml") {
 		t.Fatalf("adding a role: %d %s %s", code, out, errOut)
 	}
-	status, _, _ := orai(t, project, "", "", "status")
+	status, _, _ := orai(t, project, "", "", "status", "--json")
 	for _, role := range []string{"lead", "dev", "reviewer"} {
 		if !strings.Contains(status, `"role": "`+role+`"`) {
 			t.Fatalf("status lacks %s: %s", role, status)
@@ -167,7 +167,7 @@ func TestMessagesAndDoctorFromTheBinary(t *testing.T) {
 	if _, errOut, code := orai(t, project, "hello from desktop", "", "msg", "send", "manager", "--as", "user"); code != 0 {
 		t.Fatalf("send: %s", errOut)
 	}
-	out, _, _ := orai(t, project, "", "", "status")
+	out, _, _ := orai(t, project, "", "", "status", "--json")
 	if !strings.Contains(out, `"pending": 1`) {
 		t.Fatalf("status %s", out)
 	}
@@ -285,7 +285,7 @@ func TestLocalSettingsFromTheBinary(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "local-model") {
 		t.Fatalf("dry run does not use the local model: %d %s %s", code, out, errOut)
 	}
-	status, _, _ := orai(t, project, "", "", "status")
+	status, _, _ := orai(t, project, "", "", "status", "--json")
 	for _, want := range []string{`"model": "local-model"`, `"role": "scratch"`, `"local": [`} {
 		if !strings.Contains(status, want) {
 			t.Fatalf("status lacks %s:\n%s", want, status)

@@ -14,17 +14,17 @@ func TestShortMessageCommandsMatchMsg(t *testing.T) {
 	clearEnv(t)
 	p := newProject(t, t.TempDir())
 	asRole(t, p, "lead")
-	if r := run("", "send", "dev", "첫 번째 본문", "--kind", "question"); r.code != 0 {
+	if r := run("", "send", "dev", "첫 번째 본문", "--kind", "question", "--json"); r.code != 0 {
 		t.Fatalf("send with a positional body: %+v", r)
 	}
-	if r := run("", "send", "dev", "본문", "--body", "또"); r.code != 2 {
+	if r := run("", "send", "dev", "본문", "--body", "또", "--json"); r.code != 2 {
 		t.Fatalf("a body given twice must be a usage error: %+v", r)
 	}
-	if r := run("", "msg", "send", "dev", "--body", "두 번째 본문"); r.code != 0 {
+	if r := run("", "msg", "send", "dev", "--body", "두 번째 본문", "--json"); r.code != 0 {
 		t.Fatalf("msg send: %+v", r)
 	}
 	asRole(t, p, "dev")
-	short, long := run("", "inbox", "--peek"), run("", "msg", "inbox", "--peek")
+	short, long := run("", "inbox", "--peek", "--json"), run("", "msg", "inbox", "--peek", "--json")
 	if short.code != 0 || short.out != long.out {
 		t.Fatalf("inbox --peek differs:\n%s\n%s", short.out, long.out)
 	}
@@ -37,11 +37,11 @@ func TestShortMessageCommandsMatchMsg(t *testing.T) {
 	if r := run("", "read", id); r.code != 1 || !strings.Contains(r.errOut, "orai inbox "+id) {
 		t.Fatalf("read of a message not received yet: %+v", r)
 	}
-	first := run("", "inbox", id)
+	first := run("", "inbox", id, "--json")
 	if first.code != 0 || !strings.Contains(first.out, "첫 번째 본문") {
 		t.Fatalf("inbox ID: %+v", first)
 	}
-	again := run("", "msg", "inbox", id)
+	again := run("", "msg", "inbox", id, "--json")
 	if !strings.Contains(again.out, `"already_received": true`) || strings.Contains(again.out, "첫 번째 본문") {
 		t.Fatalf("the receive-once contract holds across both spellings: %+v", again)
 	}
@@ -49,10 +49,10 @@ func TestShortMessageCommandsMatchMsg(t *testing.T) {
 	if shown.code != 0 || !strings.Contains(shown.out, "첫 번째 본문") || !strings.Contains(shown.out, "from: lead") {
 		t.Fatalf("read of a received message: %+v", shown)
 	}
-	if r := run("", "reply", id, "답"); r.code != 0 {
+	if r := run("", "reply", id, "답", "--json"); r.code != 0 {
 		t.Fatalf("reply with a positional body: %+v", r)
 	}
-	if r := run("", "inbox", "--as", "user"); r.code != 1 || !strings.Contains(r.errOut, "cannot override") {
+	if r := run("", "inbox", "--as", "user", "--json"); r.code != 1 || !strings.Contains(r.errOut, "cannot override") {
 		t.Fatalf("a role cannot act as the user through the short form either: %+v", r)
 	}
 }
@@ -67,14 +67,14 @@ func TestSearchCoversTheRolesMailboxAndDocsWithoutReceiving(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(p.Root, "docs"), 0o755)
 	_ = os.WriteFile(filepath.Join(p.Root, "docs", "deploy.md"), []byte("# 배포\n\n배포 절차는 태그부터\n"), 0o644)
 	asRole(t, p, "lead")
-	if r := run("", "send", "dev", "배포 절차 질문"); r.code != 0 {
+	if r := run("", "send", "dev", "배포 절차 질문", "--json"); r.code != 0 {
 		t.Fatalf("send: %+v", r)
 	}
-	if r := run("", "send", "dev", "배포 절차 두 번째"); r.code != 0 {
+	if r := run("", "send", "dev", "배포 절차 두 번째", "--json"); r.code != 0 {
 		t.Fatalf("send: %+v", r)
 	}
 	asRole(t, p, "dev")
-	if r := run("", "inbox", "--limit", "1"); r.code != 0 {
+	if r := run("", "inbox", "--limit", "1", "--json"); r.code != 0 {
 		t.Fatalf("receive one: %+v", r)
 	}
 	t.Chdir(p.Root)
@@ -97,7 +97,7 @@ func TestSearchCoversTheRolesMailboxAndDocsWithoutReceiving(t *testing.T) {
 	if !strings.Contains(retry.out, "[docs] docs/deploy.md:3  배포") || strings.Contains(retry.out, "weak match") {
 		t.Fatalf("another phrasing finds the document: %s", retry.out)
 	}
-	peek := run("", "inbox", "--peek")
+	peek := run("", "inbox", "--peek", "--json")
 	var listed []map[string]any
 	_ = json.Unmarshal([]byte(peek.out), &listed)
 	if len(listed) != 1 {

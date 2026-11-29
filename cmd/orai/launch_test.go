@@ -102,7 +102,11 @@ func TestRunShowsWhatStartedAndHowItEnded(t *testing.T) {
 	if code != 0 || errOut != "" || !strings.HasPrefix(out, "app › lead\n  상태    멈춤 · 이어가기: orai lead\n") {
 		t.Fatalf("status lead: %d %q %q", code, out, errOut)
 	}
-	if out, _, code = run(nil, "status"); code != 0 || !strings.HasPrefix(out, "[") {
+	if out, _, code = run(nil, "status", "--json"); code != 0 || !strings.HasPrefix(out, "[") {
+		t.Fatalf("status --json: %d %q", code, out)
+	}
+	// 시나리오: 텍스트가 기본이다
+	if out, _, code = run(nil, "status"); code != 0 || !strings.Contains(out, "app › lead\n  상태") || !strings.Contains(out, "app › dev\n") {
 		t.Fatalf("status: %d %q", code, out)
 	}
 	if _, errOut, code = run(nil, "status", "senior"); code != 2 || !strings.Contains(errOut, `unknown role "senior"`) {
