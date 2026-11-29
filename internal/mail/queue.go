@@ -82,6 +82,7 @@ type SendResult struct {
 	Subject    string       `json:"subject"`
 	Thread     string       `json:"thread"`
 	To         []string     `json:"to"`
+	Kind       string       `json:"kind,omitempty"`
 }
 
 type SendOptions struct {
@@ -121,7 +122,7 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 			return SendResult{}, fmt.Errorf("deliver %s to %s: %w", msg.Header.ID, recipient, err)
 		}
 	}
-	result := SendResult{ID: msg.Header.ID, Root: string(r), SourceRoot: string(r), Session: r.session(),
+	result := SendResult{ID: msg.Header.ID, Kind: msg.Header.Kind, Root: string(r), SourceRoot: string(r), Session: r.session(),
 		Subject: opt.Subject, Thread: thread, To: to, Outbox: OutboxResult{Written: true}}
 	// Audit copy in the sender's outbox; delivery already succeeded, so report instead of failing.
 	if err := state.AtomicWrite(filepath.Join(r.box(from, "outbox/sent"), name), data, 0o600); err != nil {

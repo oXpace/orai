@@ -45,9 +45,9 @@ what agents use (inside role sessions or not):
                         Search the documents, your mailbox and the code graph at once
   read <path[:N[-M]] | message ID>...
                         Print a file's lines or a received/sent message
-  inbox [ID] [--again] [--peek] [--limit N]
-  send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T]
-  reply <ID> [BODY | --body TEXT | --file PATH] [--kind K]
+  inbox [ID] [--again] [--peek] [--limit N] [--json]
+  send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json]
+  reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json]
                         Messages (outside a role session add --as user; the body
                         defaults to piped stdin). ` + "`orai msg inbox|send|reply`" + ` is the same
 
@@ -56,8 +56,8 @@ setting up and operating:
                         Set up this project, or add roles to it (safe to re-run)
   run <role> [--fresh] [--dry-run] [--quiet]
                         Start or exactly resume a role
-  status [role]         Role processes, delivery readiness, pending mail
-                        (JSON; with a role, a table to read)
+  status [role] [--json]
+                        Role processes, delivery readiness, pending mail
   doctor [--deep] [--json]
                         Read-only diagnosis with next steps
   shelf init|recover|sync|refresh|check|stop
@@ -145,11 +145,11 @@ Orai prints to stderr: three lines at start, and at exit how to continue, with a
 warning only if something went wrong. Color follows the terminal and NO_COLOR.
 `
 
-const statusHelp = `usage: orai status [role] [--project PATH]
+const statusHelp = `usage: orai status [role] [--json] [--project PATH]
 
-With a role: that role's state as a table to read.
+Prints each role's state as a table to read (one role when named).
 
-Without one (for scripts and agents), print each role as JSON: the settings in effect (provider, worktree, model, effort)
+--json prints JSON instead (for scripts; a list, with one entry when a role is named): the settings in effect (provider, worktree, model, effort)
 and which of them orai.local.toml set ("local"; "." means the whole role), whether it
 is running, its saved session, whether notifications can be delivered, the last
 delivery error, pending mail.
@@ -180,9 +180,9 @@ Without them, --deep only checks that searches return something.
 // alreadyReceivedNotice is what `orai msg inbox <ID>` says for a message received before.
 const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: orai msg inbox <ID> --again"
 
-var msgHelp = `usage: orai inbox [ID] [--again] [--peek] [--limit N] [--as user]
-       orai send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--as user]
-       orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--as user]
+var msgHelp = `usage: orai inbox [ID] [--again] [--peek] [--limit N] [--json] [--as user]
+       orai send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json] [--as user]
+       orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json] [--as user]
 
 Messages between roles. ` + "`orai msg inbox|send|reply`" + ` is the same command.
 Inside a role session the sender is that role. Outside one (your own terminal), add
@@ -192,11 +192,12 @@ piped stdin; it is sent as written, never run.
   inbox                 receive pending messages (marks them read); --peek only lists
   inbox ID              receive one message. If it was already received (for
                         example by an earlier ` + "`orai msg inbox`" + `), only its header and
-                        "already_received": true are printed, so a late notification
+                        "already received" are printed, so a late notification
                         does not cause the same work twice; --again shows the body
   --kind K              one of: ` + strings.Join(mail.Kinds, ", ") + `
+  --json                print the full record as JSON (for scripts); text otherwise
 
-Output is JSON.
+Output is text: each message as ` + "`orai read`" + ` shows one, and one line per send or reply.
 `
 
 const shelfHelp = `usage: orai shelf init|recover|sync|refresh|check|stop [--project PATH]
@@ -350,11 +351,31 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 	case "run":
 		return runRole(rest, stdout, stderr)
 	case "status":
-		return withProject(rest, nil, func(p *project.Project, o options) (int, error) {
+		return withProject(rest, map[string]bool{"json": false}, func(p *project.Project, o options) (int, error) {
 			switch len(o.args) {
 			case 0:
-				return 0, runtime.Status(p, stdout)
+				if o.flag("json") {
+					return 0, runtime.Status(p, stdout)
+				}
+				// Text by default: each role's table, as `orai status <role>` shows it.
+				names := p.Config.RoleNames()
+				if len(names) == 0 {
+					fmt.Fprintln(stdout, "no roles in orai.toml; `orai setup --role NAME=PROVIDER` adds one")
+					return 0, nil
+				}
+				for i, name := range names {
+					if i > 0 {
+						fmt.Fprintln(stdout)
+					}
+					if err := runtime.StatusRole(p, name, stdout); err != nil {
+						return 1, err
+					}
+				}
+				return 0, nil
 			case 1:
+				if o.flag("json") {
+					return 0, runtime.StatusOf(p, o.args[0], stdout)
+				}
 				return 0, runtime.StatusRole(p, o.args[0], stdout)
 			}
 			return exitUsage, usagef("usage: orai status [role]")
@@ -599,7 +620,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		return exitUsage, usagef("usage: orai msg inbox|send|reply ...")
 	}
 	action := argv[0]
-	spec := map[string]bool{"project": true, "as": true}
+	spec := map[string]bool{"project": true, "as": true, "json": false}
 	switch action {
 	case "inbox":
 		spec["peek"], spec["limit"], spec["again"] = false, true, false
@@ -649,6 +670,9 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			if result.AlreadyReceived && !o.flag("again") {
 				// A late notification for a message that was already drained: say so
 				// instead of handing the body over as if it were new work.
+				if !o.flag("json") {
+					return 0, printAlreadyReceived(stdout, result)
+				}
 				return 0, printJSON(stdout, struct {
 					AlreadyReceived bool        `json:"already_received"`
 					ReceivedAt      string      `json:"received_at,omitempty"`
@@ -656,12 +680,18 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 					Header          mail.Header `json:"header"`
 				}{true, result.ReceivedAt, alreadyReceivedNotice, result.Header})
 			}
+			if !o.flag("json") {
+				return 0, printMessage(stdout, result.Header, result.Body, "")
+			}
 			return 0, printJSON(stdout, result)
 		}
 		if o.flag("peek") {
 			items, err := root.ListNew(me)
 			if err != nil {
 				return 1, err
+			}
+			if !o.flag("json") {
+				return 0, printPeek(stdout, items)
 			}
 			return 0, printJSON(stdout, items)
 		}
@@ -671,6 +701,9 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		result, err := root.Drain(me, limit, true)
 		if err != nil {
 			return 1, err
+		}
+		if !o.flag("json") {
+			return 0, printDrained(stdout, result, limit)
 		}
 		return 0, printJSON(stdout, result)
 	case "send":
@@ -694,6 +727,9 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if err != nil {
 			return 1, err
 		}
+		if !o.flag("json") {
+			return 0, printSent(stdout, "sent", result, o.get("kind"))
+		}
 		return 0, printJSON(stdout, result)
 	default: // reply
 		if len(o.args) != 1 && len(o.args) != 2 {
@@ -706,6 +742,9 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		result, err := root.Reply(me, o.args[0], body, o.get("kind"))
 		if err != nil {
 			return 1, err
+		}
+		if !o.flag("json") {
+			return 0, printSent(stdout, "replied", result, "")
 		}
 		return 0, printJSON(stdout, result)
 	}

@@ -74,20 +74,20 @@ func TestRoleIdentityIsRequiredAndCannotBeOverridden(t *testing.T) {
 	clearEnv(t)
 	p := newProject(t, t.TempDir())
 	t.Chdir(p.Root)
-	if r := run("", "msg", "inbox"); r.code != 1 || !strings.Contains(r.errOut, "--as user") {
+	if r := run("", "msg", "inbox", "--json"); r.code != 1 || !strings.Contains(r.errOut, "--as user") {
 		t.Fatalf("outside a role without --as: %+v", r)
 	}
 	asRole(t, p, "lead")
-	if r := run("", "msg", "inbox", "--as", "user"); r.code != 1 || !strings.Contains(r.errOut, "cannot override") {
+	if r := run("", "msg", "inbox", "--as", "user", "--json"); r.code != 1 || !strings.Contains(r.errOut, "cannot override") {
 		t.Fatalf("override: %+v", r)
 	}
 	t.Setenv("AM_ME", "dev")
-	if r := run("", "msg", "inbox"); r.code != 1 || !strings.Contains(r.errOut, "incomplete") {
+	if r := run("", "msg", "inbox", "--json"); r.code != 1 || !strings.Contains(r.errOut, "incomplete") {
 		t.Fatalf("mismatched identity: %+v", r)
 	}
 	t.Setenv("AM_ME", "lead")
 	t.Setenv("ORAI_ROLE", "Bad Role")
-	if r := run("", "msg", "inbox"); r.code != 1 {
+	if r := run("", "msg", "inbox", "--json"); r.code != 1 {
 		t.Fatalf("invalid role: %+v", r)
 	}
 }
@@ -97,17 +97,17 @@ func TestSendPeekReceiveReplyFlow(t *testing.T) {
 	p := newProject(t, t.TempDir())
 	asRole(t, p, "lead")
 	body := "@literal $(do-not-run) `literal`\n두 번째 줄"
-	if r := run("", "msg", "send", "dev", "--kind", "question", "--body", body); r.code != 0 {
+	if r := run("", "msg", "send", "dev", "--kind", "question", "--body", body, "--json"); r.code != 0 {
 		t.Fatalf("send %+v", r)
 	}
 	asRole(t, p, "dev")
-	peek := run("", "msg", "inbox", "--peek")
+	peek := run("", "msg", "inbox", "--peek", "--json")
 	var listed []map[string]any
 	if err := json.Unmarshal([]byte(peek.out), &listed); err != nil || len(listed) != 1 {
 		t.Fatalf("peek %+v", peek)
 	}
 	id := listed[0]["id"].(string)
-	received := run("", "msg", "inbox")
+	received := run("", "msg", "inbox", "--json")
 	var drained struct {
 		Drained []struct{ ID, Body, Thread string }
 		Count   int
@@ -116,42 +116,42 @@ func TestSendPeekReceiveReplyFlow(t *testing.T) {
 	if drained.Count != 1 || strings.TrimRight(drained.Drained[0].Body, "\n") != body || drained.Drained[0].ID != id {
 		t.Fatalf("drain %+v", received)
 	}
-	if r := run("answer\n근거", "msg", "reply", id); r.code != 0 {
+	if r := run("answer\n근거", "msg", "reply", id, "--json"); r.code != 0 {
 		t.Fatalf("reply via stdin %+v", r)
 	}
 	asRole(t, p, "lead")
-	reply := run("", "msg", "inbox")
+	reply := run("", "msg", "inbox", "--json")
 	if !strings.Contains(reply.out, `"kind": "answer"`) || !strings.Contains(reply.out, drained.Drained[0].Thread) {
 		t.Fatalf("reply %s", reply.out)
 	}
-	if r := run("", "msg", "send", "dev", "--body", " "); r.code != 1 {
+	if r := run("", "msg", "send", "dev", "--body", " ", "--json"); r.code != 1 {
 		t.Fatalf("empty body %+v", r)
 	}
 	asRole(t, p, "dev")
-	if r := run("", "msg", "reply", "missing", "--body", "x"); r.code == 0 {
+	if r := run("", "msg", "reply", "missing", "--body", "x", "--json"); r.code == 0 {
 		t.Fatal("reply to a missing id succeeded")
 	}
 	file := filepath.Join(t.TempDir(), "body.md")
 	_ = os.WriteFile(file, []byte("파일 본문"), 0o600)
 	asRole(t, p, "lead")
-	run("", "msg", "send", "dev", "--file", file)
-	run("", "msg", "send", "dev", "--body", "second")
+	run("", "msg", "send", "dev", "--file", file, "--json")
+	run("", "msg", "send", "dev", "--body", "second", "--json")
 	asRole(t, p, "dev")
 	var pending []map[string]any
-	_ = json.Unmarshal([]byte(run("", "msg", "inbox", "--peek").out), &pending)
+	_ = json.Unmarshal([]byte(run("", "msg", "inbox", "--peek", "--json").out), &pending)
 	target := pending[0]["id"].(string)
 	for _, extra := range [][]string{{"--peek"}, {"--limit", "1"}} {
-		if r := run("", append([]string{"msg", "inbox", target}, extra...)...); r.code != 1 {
+		if r := run("", append([]string{"msg", "inbox", target, "--json"}, extra...)...); r.code != 1 {
 			t.Fatalf("id with %v: %+v", extra, r)
 		}
 	}
-	direct := run("", "msg", "inbox", target)
+	direct := run("", "msg", "inbox", target, "--json")
 	if direct.code != 0 || !strings.Contains(direct.out, "파일 본문") {
 		t.Fatalf("direct %+v", direct)
 	}
 	// A notification that arrives after the message was received must not hand the body
 	// over again: the repeat read shows the header and a flag, and --again shows it all.
-	repeat := run("", "msg", "inbox", target)
+	repeat := run("", "msg", "inbox", target, "--json")
 	var flagged struct {
 		AlreadyReceived bool   `json:"already_received"`
 		ReceivedAt      string `json:"received_at"`
@@ -163,15 +163,15 @@ func TestSendPeekReceiveReplyFlow(t *testing.T) {
 		!strings.Contains(flagged.Notice, "--again") {
 		t.Fatalf("repeat read %+v", repeat)
 	}
-	if again := run("", "msg", "inbox", target, "--again"); again.code != 0 || !strings.Contains(again.out, "파일 본문") ||
+	if again := run("", "msg", "inbox", target, "--again", "--json"); again.code != 0 || !strings.Contains(again.out, "파일 본문") ||
 		!strings.Contains(again.out, `"already_received": true`) {
 		t.Fatalf("--again %+v", again)
 	}
-	if r := run("", "msg", "inbox", "--again"); r.code != 2 {
+	if r := run("", "msg", "inbox", "--again", "--json"); r.code != 2 {
 		t.Fatalf("--again without an ID: %+v", r)
 	}
 	var remaining []map[string]any
-	_ = json.Unmarshal([]byte(run("", "msg", "inbox", "--peek").out), &remaining)
+	_ = json.Unmarshal([]byte(run("", "msg", "inbox", "--peek", "--json").out), &remaining)
 	if len(remaining) != 1 || remaining[0]["id"] == target {
 		t.Fatalf("remaining %v", remaining)
 	}
@@ -240,7 +240,7 @@ func TestDesktopFromRoleWorktreeUsesMainCheckout(t *testing.T) {
 	worktree := filepath.Join(main, ".worktrees", "dev")
 	git("worktree", "add", "-q", "-b", "dev", worktree)
 	t.Chdir(worktree)
-	if r := run("", "msg", "send", "lead", "--as", "user", "--body", "from desktop"); r.code != 0 {
+	if r := run("", "msg", "send", "lead", "--as", "user", "--body", "from desktop", "--json"); r.code != 0 {
 		t.Fatalf("send %+v", r)
 	}
 	pending, _ := mail.Root(p.MailRoot()).Pending("lead")
@@ -258,7 +258,7 @@ func TestRoleAliasAndVersion(t *testing.T) {
 	if r := run("", "--version"); r.code != 0 || !strings.HasPrefix(r.out, "orai ") {
 		t.Fatalf("version %+v", r)
 	}
-	if r := run("", "status", "--project", p.Root); r.code != 0 || !strings.Contains(r.out, `"role": "dev"`) {
+	if r := run("", "status", "--project", p.Root, "--json"); r.code != 0 || !strings.Contains(r.out, `"role": "dev"`) {
 		t.Fatalf("status %+v", r)
 	}
 }

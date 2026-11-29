@@ -53,9 +53,9 @@ git add -A && git commit -m "Update Orai"
 |---|---|
 | `search`, `read`, `code`, `openspec`이라는 이름의 역할 | 올리기 전에 `orai.toml`(또는 `orai.local.toml`)에서 이름을 바꾼다. 남아 있으면 모든 명령이 설정을 거부한다 |
 | `todo` 답장의 kind를 읽는 스크립트 | 기본값이 `todo`에서 `status`로 바뀌었다. 이전처럼 보내려면 `--kind todo`를 붙인다 |
-| `orai inbox`의 JSON을 읽는 스크립트 | 읽을 수 없는 메시지는 `dlq/new`로 옮겨지고 `dead_lettered`에, receipt 쓰기 실패는 `receipt_error`에 나온다 |
+| `orai inbox`·`send`·`reply`·`status`의 출력을 읽는 스크립트 | 기본 출력이 JSON에서 글로 바뀌었다. 이전 JSON은 `--json`을 붙이면 그대로 나온다(`send`·`reply` 결과에 `kind`가 더해졌다). 읽을 수 없는 메시지는 `dlq/new`로 옮겨지고 `dead_lettered`에, receipt 쓰기 실패는 `receipt_error`에 나온다 |
 | Codex 역할 | 올린 뒤 처음 열 때 hook을 다시 신뢰한다(`/hooks`). 실행 파일 경로에 버전이 들어 있고 0.7.0부터 hook이 `clear`에도 실행되므로 0.6.0에서 한 신뢰가 무효가 된다. 건너뛰면 세션 ID 수집과 알림이 되지 않는다 |
-| `orai <역할>`의 실행 안내나 `orai status`를 읽는 스크립트 | 실행 안내는 stdout에서 stderr로 옮기고 문구가 바뀌었다. 인자 없는 `orai status`의 JSON은 그대로다. `orai status`에 붙인 인자는 이제 역할 이름으로 읽어, 없는 이름이면 종료 코드 2다 |
+| `orai <역할>`의 실행 안내나 `orai status`를 읽는 스크립트 | 실행 안내는 stdout에서 stderr로 옮기고 문구가 바뀌었다. `orai status`에 붙인 인자는 이제 역할 이름으로 읽어, 없는 이름이면 종료 코드 2다 |
 | 전역에 등록한 `codegraph` MCP | 그대로 둔다. 그래프가 있는 역할 세션에는 Orai가 같은 이름으로 그 작업 폴더의 서버를 넘긴다 |
 | QMD 색인을 쓰던 컴퓨터 | 없다. 색인(`.orai/shelf`)이 있으면 QMD를 계속 쓴다. 팀 전체가 QMD를 쓰려면 `engine = "qmd"`를, 끄려면 `engine = "builtin"`을 `[integrations.shelf]`에 적는다(끈 뒤 `orai shelf stop`) |
 | QMD 색인이 없는 컴퓨터와 새 checkout | 내장 키워드 검색이 쓰인다. `orai shelf init`은 `engine = "qmd"`를 적어야 동작하고, MCP `shelf`와 `mcp__shelf__*` 도구는 없다 |
@@ -229,7 +229,7 @@ orai run <role>            # 또는 orai <role>. 기본은 캡처된 대화의 �
 orai run <role> --fresh    # 새 대화 (이전 대화는 provider에 남고 상태는 .orai/history로)
 orai run <role> --dry-run  # 실행할 명령·경로·큐만 출력, 아무것도 만들지 않음
 orai run <role> --quiet    # -q. 실행·종료 안내 없이 경고와 오류만
-orai status                # 실행 여부, 세션 ID, 알림 준비, 미처리 메시지 수 (JSON)
+orai status                # 역할마다 실행 여부, 대화, 알림 준비, 새 메시지 수 (--json은 JSON)
 orai status <role>         # 그 역할의 상태 항목표
 ```
 
@@ -297,9 +297,9 @@ orai send <role|user> [본문] [--kind K] [--thread T]      # 본문: 인자, --
 orai reply <받은-ID> [본문] [--kind K]
 ```
 
-`orai msg inbox|send|reply`도 같은 명령이고 출력도 같다. 이미 받은 메시지를 ID로 다시 받으면 본문 없이 머리말과 `"already_received": true`, 받은 시각만 나온다. 알림은 보낸 뒤 회수할 수 없어서, 에이전트가 전체 수신으로 먼저 받은 메시지의 알림이 뒤늦게 도착할 수 있다. 이때 같은 일을 두 번 하지 않게 하기 위해서다. 일부러 다시 읽으려면 `orai read <ID>`나 `--again`을 쓴다.
+`orai msg inbox|send|reply`도 같은 명령이고 출력도 같다. 이미 받은 메시지를 ID로 다시 받으면 본문 없이 머리말과 `already received`, 받은 시각만 나온다(`--json`은 `"already_received": true`). 알림은 보낸 뒤 회수할 수 없어서, 에이전트가 전체 수신으로 먼저 받은 메시지의 알림이 뒤늦게 도착할 수 있다. 이때 같은 일을 두 번 하지 않게 하기 위해서다. 일부러 다시 읽으려면 `orai read <ID>`나 `--again`을 쓴다.
 
-역할 세션 밖(Desktop)에서는 사용자 권한으로 `--as user`를 붙인다. 역할 세션 안에서는 `--as`를 쓸 수 없다. 본문 없이 대화형 터미널에서 실행하면 기다리지 않고 바로 오류를 낸다. 결과는 JSON으로 출력한다(형태는 AMQ의 `send`/`list`/`drain`/`read`/`reply` 출력과 같다). 성공 0, 실패 1, 사용법 오류 2로 끝난다.
+역할 세션 밖(Desktop)에서는 사용자 권한으로 `--as user`를 붙인다. 역할 세션 안에서는 `--as`를 쓸 수 없다. 본문 없이 대화형 터미널에서 실행하면 기다리지 않고 바로 오류를 낸다. 결과는 글로 출력한다. 메시지는 `orai read`와 같은 모양이고 보내기와 회신은 한 줄이다. `--json`을 붙이면 기록 전체를 JSON으로 출력한다(형태는 AMQ의 `send`/`list`/`drain`/`read`/`reply` 출력과 같다). 성공 0, 실패 1, 사용법 오류 2로 끝난다.
 
 ## 진단
 

@@ -617,6 +617,17 @@ func Status(p *project.Project, out io.Writer) error {
 	return err
 }
 
+// StatusOf prints one role's status as Status does, in a one-entry list.
+func StatusOf(p *project.Project, name string, out io.Writer) error {
+	role, err := findRole(p, name)
+	if err != nil {
+		return err
+	}
+	data, _ := json.MarshalIndent([]RoleStatus{roleStatus(p, role)}, "", "  ")
+	_, err = fmt.Fprintln(out, string(data))
+	return err
+}
+
 func roleStatus(p *project.Project, role config.Role) RoleStatus {
 	name := role.Name
 	files := p.RoleFiles(name)

@@ -1,0 +1,124 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/oXpace/orai/internal/mail"
+)
+
+// The message commands print text by default, in the shape `orai read` uses for a
+// message, so an agent reads the result as it is; --json prints the full record.
+
+func printMessage(out io.Writer, h mail.Header, body, box string) error {
+	state := ""
+	if box != "" {
+		state = " (" + box + ")"
+	}
+	fmt.Fprintf(out, "== message %s%s ==\nfrom: %s\nto: %s\nthread: %s\ncreated: %s\n", h.ID, state, h.From,
+		strings.Join(h.To, ", "), h.Thread, h.Created)
+	if h.Kind != "" {
+		fmt.Fprintf(out, "kind: %s\n", h.Kind)
+	}
+	if h.Subject != "" {
+		fmt.Fprintf(out, "subject: %s\n", h.Subject)
+	}
+	if len(h.Refs) > 0 {
+		fmt.Fprintf(out, "refs: %s\n", strings.Join(h.Refs, ", "))
+	}
+	fmt.Fprintf(out, "\n%s", body)
+	if !strings.HasSuffix(body, "\n") {
+		fmt.Fprintln(out)
+	}
+	return nil
+}
+
+func printAlreadyReceived(out io.Writer, r mail.ReadResult) error {
+	h := r.Header
+	when := ""
+	if r.ReceivedAt != "" {
+		when = " at " + r.ReceivedAt
+	}
+	fmt.Fprintf(out, "== message %s: already received%s ==\nfrom: %s\nto: %s\nthread: %s\ncreated: %s\n", h.ID, when, h.From,
+		strings.Join(h.To, ", "), h.Thread, h.Created)
+	if h.Kind != "" {
+		fmt.Fprintf(out, "kind: %s\n", h.Kind)
+	}
+	fmt.Fprintln(out)
+	fmt.Fprintf(out, "Not shown again and must not be processed a second time. To read it on purpose: orai inbox %s --again\n", h.ID)
+	return nil
+}
+
+func printPeek(out io.Writer, items []mail.ListItem) error {
+	if len(items) == 0 {
+		_, err := fmt.Fprintln(out, "no new messages")
+		return err
+	}
+	for _, it := range items {
+		fmt.Fprintf(out, "%s  from %s  %s  %s  %s\n", it.ID, it.From, orDash(it.Kind), orDash(it.Thread), it.Created)
+	}
+	fmt.Fprintf(out, "%d new message(s), not received. `orai inbox <ID>` receives one\n", len(items))
+	return nil
+}
+
+func printDrained(out io.Writer, r mail.DrainResult, limit int) error {
+	for i, it := range r.Drained {
+		if i > 0 {
+			fmt.Fprintln(out)
+		}
+		body := ""
+		if it.Body != nil {
+			body = *it.Body
+		}
+		printMessage(out, mail.Header{ID: it.ID, From: it.From, To: it.To, Thread: it.Thread, Subject: it.Subject,
+			Created: it.Created, Kind: it.Kind}, body, "")
+		if it.ReceiptError != "" {
+			fmt.Fprintf(out, "note: received, but its receipt was not written yet (%s); the next `orai inbox %s` writes it\n", it.ReceiptError, it.ID)
+		}
+	}
+	for _, d := range r.DeadLettered {
+		where := d.Path
+		if d.Error != "" {
+			where = "not moved: " + d.Error
+		}
+		fmt.Fprintf(out, "note: unreadable message %s set aside (%s): %s\n", d.ID, d.Reason, where)
+	}
+	if len(r.Drained) > 0 {
+		fmt.Fprintln(out)
+	}
+	switch {
+	case r.Count == 0:
+		fmt.Fprintln(out, "no new messages")
+	case limit > 0 && r.Count >= limit:
+		fmt.Fprintf(out, "received %d message(s); more may be waiting: run `orai inbox` again\n", r.Count)
+	default:
+		fmt.Fprintf(out, "received %d message(s)\n", r.Count)
+	}
+	return nil
+}
+
+func printSent(out io.Writer, verb string, r mail.SendResult, kind string) error {
+	if kind == "" {
+		kind = r.Kind
+	}
+	line := fmt.Sprintf("%s %s to %s (thread %s", verb, r.ID, strings.Join(r.To, ", "), r.Thread)
+	if kind != "" {
+		line += ", kind " + kind
+	}
+	if r.InReplyTo != "" {
+		line += ", re " + r.InReplyTo
+	}
+	fmt.Fprintln(out, line+")")
+	if !r.Outbox.Written {
+		fmt.Fprintf(out, "note: delivered, but the sender's copy was not written: %s\n", r.Outbox.Error)
+	}
+	return nil
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}

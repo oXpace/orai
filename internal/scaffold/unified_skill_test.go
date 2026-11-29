@@ -66,3 +66,22 @@ func TestSkillShipsTheOpenSpecLicense(t *testing.T) {
 	}
 	t.Fatal("setup does not generate the notice")
 }
+
+// 시나리오: 코드 그래프 안내
+func TestSkillPointsAtTheCodeGraph(t *testing.T) {
+	if s := scaffold.Template("skill.md"); !strings.Contains(s, "`codegraph_explore`") || !strings.Contains(s, "--in code") {
+		t.Error("SKILL.md does not say how to read code structure")
+	}
+	_, impl, _ := strings.Cut(scaffold.Template("skill-workflow.md"), "\n## 구현\n")
+	if impl, _, _ = strings.Cut(impl, "\n## "); !strings.Contains(impl, "영향 범위를 코드 그래프로") {
+		t.Error("the implement step does not check impact with the code graph")
+	}
+}
+
+// 시나리오: 텍스트가 기본이다
+func TestSkillDoesNotSendAgentsToJSON(t *testing.T) {
+	s := scaffold.Template("skill.md")
+	if strings.Contains(s, "JSON으로 돌려주고") || !strings.Contains(s, "`--json`") {
+		t.Error("SKILL.md still tells agents the inbox prints JSON")
+	}
+}
