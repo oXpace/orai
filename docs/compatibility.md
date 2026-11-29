@@ -35,7 +35,7 @@ Go 의존성의 정본은 `go.mod`와 `go.sum`이다. mise는 Go 버전과 task�
 | CodeGraph | `npm install -g @colbymchenry/codegraph` | `[integrations.codegraph]`를 쓸 때 (선택) |
 | OpenSpec | `npm install -g @fission-ai/openspec@latest` (Node 22.20 이상) 또는 단일 바이너리·Homebrew | `[integrations.openspec]`를 쓸 때 (선택, 새 프로젝트 기본). 2.0 이상 |
 
-2026-11-22 macOS 27.2.1 arm64 호스트에서 확인했다. Codex와 Claude Code는 doctor의 capability 검사와 MCP 설정 우선순위까지만 확인했고, 이 버전의 로그인한 실제 역할 세션은 확인하지 않았다. `/clear`의 세션 ID 교체는 Codex 0.171.0(모의 모델)과 Claude Code 2.1.330(미로그인)으로 확인했다([이력](history.md#2026-11-22-clear-따라가기-macos)).
+2026-11-22 macOS 27.2.1 arm64 호스트에서 확인했다. 2026-11-29에 Codex CLI 0.172.0(매니저)과 Claude Code 2.1.332(엔지니어), OpenSpec 2.2.0으로 로그인한 실제 역할 세션의 기본 흐름을 확인했다([이력](history.md#2026-11-29-기본-역할-흐름의-실제-세션-macos)). `/clear`의 세션 ID 교체는 Codex 0.171.0(모의 모델)과 Claude Code 2.1.330(미로그인)으로 확인했다([이력](history.md#2026-11-22-clear-따라가기-macos)).
 
 | 도구 | 확인 버전 | 설치 출처(확인) | Orai가 쓰는 capability | doctor 검사 |
 |---|---|---|---|---|
