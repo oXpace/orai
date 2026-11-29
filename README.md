@@ -14,7 +14,10 @@ Orai는 Codex와 Claude Code 같은 코딩 에이전트 CLI를 **역할 세션**
 - **스펙과 테스트 우선**: 새 프로젝트는 [OpenSpec](https://github.com/Fission-AI/OpenSpec)을 스펙 계층으로 쓴다. `setup`이 OpenSpec을 스킬 없이 준비하고 테스트 우선 시작 규칙을 넣으며, Orai 스킬 하나가 OpenSpec의 제안부터 보관까지와 스펙 확인 → 실패 테스트 먼저 → 검증 범위를 나눈 보고와 역할 사이 인계를 안내한다.
 - **한 번에 준비**: 빈 폴더에서 `orai setup` 한 번으로 저장소, 설정, 에이전트 지침, 메일함, shelf, 코드 그래프까지 준비한다.
 - **역할은 프로젝트가 정한다**: 이름·개수·provider를 `orai setup --role lead=codex --role dev=claude`처럼 고르고, 나중에도 같은 명령으로 추가한다.
-- **진단**: `orai doctor`가 구성요소별 상태와, 남은 조치를 실행할 명령으로 순서대로 보여준다(`--json`은 기계용).
+- **기본 역할 흐름**: `--preset manager-engineer`는 리더(기본은 사용자), 매니저, 엔지니어의 흐름을 지침으로 넣는다. 리더가 스펙을 정하고, 매니저가 `todo`로 배정하고, 엔지니어가 설계·테스트를 `review_request`로 검토받아 구현하고, 매니저가 검수한다. 정하기 어려운 것은 리더에게 `decision`으로 올린다.
+- **지침을 최신으로**: 버전을 올린 뒤 `orai doctor`가 낡은 지침(`guidance`)을 알리고, `orai setup`이 스킬과 AGENTS.md·역할 지침의 Orai 블록만 갱신한다.
+- **진단**: `orai doctor`가 구성요소별 상태와, 남은 조치를 실행할 명령으로 순서대로 보여준다(`--json`은 기계용). 지운 역할이 남긴 메일함과 받지 않은 메시지도 알린다.
+- **플랫폼**: macOS(Apple Silicon)가 우선이고 그다음 Linux다. Windows는 예정이고 Intel Mac은 지원하지 않는다.
 
 대화는 각 provider가, 역할 조직과 업무 규칙은 각 프로젝트가 소유한다. Orai는 이 책임들을 다시 구현하지 않는다.
 
@@ -58,11 +61,11 @@ orai setup --role lead=codex --role dev=claude
 | `openspec/` | OpenSpec이 설치돼 있을 때 `setup`이 실행하는 `openspec init --tools none`의 결과(스펙과 변경 폴더). OpenSpec 스킬은 만들지 않는다 | 한다 |
 | `.gitignore` | Orai 블록: `/.orai/`, `/orai.local.toml`, `/.agent-mail/`, `/.codegraph/`, 역할 작업 폴더 | 한다 |
 | `.agents/.gitignore` | Orai 블록: `/roles/` (역할 지침을 저장소에 넣지 않는다) | 한다 |
-| `.agents/roles/<역할>.md` | 역할 지침. 이 컴퓨터에서 고쳐 쓴다 | 안 한다 |
+| `.agents/roles/<역할>.md` | 역할 지침. 이 컴퓨터에서 고쳐 쓴다. 끝의 Orai 블록(협업 수칙)만 `setup`이 갱신한다 | 안 한다 |
 | `.orai/`, `.agent-mail/` | 로컬 상태(세션, QMD를 켰을 때의 색인, 백업)와 메일함 | 안 한다 |
 | `docs/README.md` | shelf에 등록한 폴더가 없을 때만 만드는 시작 페이지 | 한다 |
 
-`AGENTS.md`와 두 `.gitignore`의 원본은 바꾸기 전에 `.orai/backups/`에 보관한다.
+`AGENTS.md`, 두 `.gitignore`, 역할 지침의 원본은 바꾸기 전에 `.orai/backups/`에 보관한다.
 
 **setup이 끝난 뒤**
 
@@ -96,7 +99,7 @@ orai code sync     # 세션 밖에서 코드를 고친 뒤 바로 찾을 때
 orai status && orai doctor
 ```
 
-- 역할 이름과 개수는 자유다. `--role 이름=codex|claude`를 필요한 만큼 붙인다. 역할 없이 시작했다가 나중에 `orai setup --role reviewer=claude`로 추가해도 된다. `--preset manager-engineer`는 `--role manager=codex --role engineer=claude`의 줄임이고, `--preset manager-engineer:manager=pm,engineer=staff`처럼 역할 이름을 바꿔 쓸 수 있다.
+- 역할 이름과 개수는 자유다. `--role 이름=codex|claude`를 필요한 만큼 붙인다. 역할 없이 시작했다가 나중에 `orai setup --role reviewer=claude`로 추가해도 된다. `--preset manager-engineer`는 `--role manager=codex --role engineer=claude`에 기본 흐름 지침을 더한 것이고, `--preset manager-engineer:manager=pm,engineer=staff`처럼 역할 이름을 바꿔 쓸 수 있다. 리더는 기본으로 사용자 메일함(`user`)이고 `:leader=<역할>`로 다른 역할을 지정한다(그 역할은 따로 선언한다).
 - `setup`은 여러 번 실행해도 안전하다.
 - `orai search`는 소스마다 상태 줄을 먼저 찍는다. 문서는 내장 키워드 검색으로 찾는다. QMD를 켠 프로젝트에서 서버가 답하지 못하면 키워드 결과와 이유, 고칠 명령을 함께 보여 주고 종료 코드 1로 끝난다. 검색은 메시지를 받거나 색인을 바꾸지 않는다.
 - shelf는 `orai.toml`의 `[integrations.shelf]`에 등록한 폴더를 검색한다. `adr = "docs/adr"`처럼 묶음을 나눠 등록할 수 있고, 폴더마다 한 줄 설명(`context`)을 달아 검색 결과에 붙일 수 있다. 의미 검색은 `engine = "qmd"`를 적고 `orai shelf init`으로 켠다. 이때만 역할 세션에 `shelf`라는 MCP 서버가 연결된다. Desktop처럼 역할 세션 밖에서 쓰는 방법은 [운영 안내](docs/operations.md#역할-세션-밖에서-쓰기)에 있다.
@@ -105,11 +108,36 @@ orai status && orai doctor
 
 자세한 절차는 [운영 안내](docs/operations.md)에, 필요한 외부 도구와 확인된 버전은 [호환성](docs/compatibility.md)에 정리돼 있다.
 
+## 시나리오별 사용법
+
+**세 역할로 기능 하나 만들기** (`--preset manager-engineer`, 리더는 사용자)
+
+```sh
+orai setup --preset manager-engineer           # manager(codex), engineer(claude), 흐름이 담긴 지침
+orai manager                                   # 터미널 1
+orai engineer                                  # 터미널 2
+orai send manager --as user --kind todo --thread change/add-login 'change: add-login'   # 리더가 change를 넘긴다
+orai inbox --as user                           # 검수 결과, decision 요청을 받는다
+orai reply <ID> --as user '결정: 선택지 B로 간다'
+```
+
+리더(또는 리더가 맡긴 세션)는 OpenSpec change에 흐름·기능·확인할 사항을 적어 커밋한다. 그 뒤 흐름은 역할 지침과 스킬의 "역할 사이에서"가 안내한다. todo 회신에는 `상태: 수락|반려|막힘|완료`가 붙는다.
+
+| 하고 싶은 것 | 방법 |
+|---|---|
+| 문서·지난 메시지·코드에서 근거 찾기 | `orai search '<질문>'` → 결과의 `open:` 줄대로 `orai read` |
+| 역할 없이 한 역할에 일 맡기기 | `orai send <역할> --as user --kind todo --thread todo/<이름> 'todo: <이름>'` |
+| 역할을 더하기 | `orai setup --role reviewer=claude` |
+| 역할 이름 바꾸기·지우기 | `orai.toml`의 표를 고친 뒤 `orai setup`. 예전 메일함·대화·지침은 남고 `orai doctor`의 `roles.leftover`가 알린다. 필요한 메시지를 읽고 직접 정리한다 |
+| 의미 검색 켜기 | `[integrations.shelf]`에 `engine = "qmd"`, `orai shelf init` |
+| 문제 확인 | `orai doctor`의 "Next steps"를 순서대로 실행한다 |
+
 ## 버전 올리기
 
 ```sh
 mise use --pin github:oXpace/orai    # 최신 릴리스로 고정을 바꾼다
-orai setup                           # 스킬, AGENTS.md 블록, .gitignore 블록을 새 버전에 맞게 갱신
+orai doctor                          # guidance 항목이 갱신할 지침을 알려 준다
+orai setup                           # 스킬과 AGENTS.md·역할 지침·.gitignore의 Orai 블록을 새 버전에 맞게 갱신
 orai doctor
 ```
 
@@ -130,6 +158,7 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | `orai search`·`orai read` (키워드 대체 검색, 메일, 실제 CodeGraph 1.6.0 심볼 검색) | Linux에서 확인 |
 | 실제 QMD 2.8.3을 거친 `orai search`(`--also` 포함), 세션 중 자동 sync, checkout별 `codegraph` MCP(1.6.2) | macOS에서 확인, 역할 세션은 fake provider. 실제 provider 역할 세션은 **미검증** |
 | 실제 OpenSpec 2.1.1 스킬 없는 init, 통합 스킬의 제안·보관 명령, 시작 규칙 주입, 스펙 검증 진단 | macOS에서 통과. Linux 컨테이너는 스킬 통합 전의 init과 규칙 주입까지만 확인했다. 역할 세션의 propose→apply→archive는 **미검증** |
+| 역할 지침 블록 갱신, `guidance`·`roles.leftover` 진단, 기본 역할 흐름 안내 | fake·fixture 테스트 통과. 실제 역할 세션이 흐름대로 움직이는지는 **미검증** |
 | Codex↔Claude 실제 요청·회신, 종료 후 동일 대화 복구 | macOS에서 확인 (실제 업무에 사용 중, 여러 Mac). Linux는 **미검증** |
 
 확인한 도구 버전은 [호환성](docs/compatibility.md)에, 날짜별 검증 기록은 [이력](docs/history.md#검증-기록)에 있다.
