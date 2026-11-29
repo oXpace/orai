@@ -175,7 +175,7 @@ Orai는 안내를 내는 스트림(실행 안내는 stderr, 항목표는 stdout)
 - **THEN** 시작·종료 안내는 없고, 문제가 있으면 경고 한 줄은 나온다
 
 ### Requirement: 역할 상태는 항목표로 보여 준다
-`orai status <역할>`은 상태·실행·대화·폴더·알림·메일을 항목표로 내야 한다(SHALL). 값과 판정은 `orai status`의 JSON과 같되 전달 오류는 이번 실행의 것만 보여야 하고, 인자 없는 `orai status`의 JSON 출력은 바꾸지 않아야 한다(MUST). 검색 엔진은 표시하지 않는다.
+`orai status <역할>`은 상태·실행·대화·폴더·알림·메일을 항목표로 내야 한다(SHALL). 인자 없는 `orai status`는 역할마다 같은 항목표를 내고, `--json`이면 역할마다의 JSON을 내야 한다(MUST). 값과 판정은 JSON과 같되 전달 오류는 이번 실행의 것만 보여야 한다. 검색 엔진은 표시하지 않는다.
 
 #### Scenario: 실행 중인 역할
 - **GIVEN** 알림이 준비된 실행 중인 역할과 새 메시지 2개
@@ -213,6 +213,10 @@ Orai는 안내를 내는 스트림(실행 안내는 stderr, 항목표는 stdout)
 
 #### Scenario: 인자 없는 status
 - **WHEN** `orai status`를 실행한다
+- **THEN** 역할마다 항목표가 나온다
+
+#### Scenario: 인자 없는 status의 JSON
+- **WHEN** `orai status --json`을 실행한다
 - **THEN** 이전과 같은 JSON이 나온다
 
 ### Requirement: 선언에서 빠진 역할의 흔적을 알린다
