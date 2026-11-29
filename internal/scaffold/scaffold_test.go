@@ -385,7 +385,8 @@ func TestGitignorePmStaffContainsWorktreeAndGuidesCreated(t *testing.T) {
 	}
 }
 
-func TestExistingGuideFilesAreNeverOverwritten(t *testing.T) {
+// 시나리오: 블록이 없는 기존 지침
+func TestExistingGuideTextOutsideTheBlockIsNeverOverwritten(t *testing.T) {
 	root := resolvePath(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Join(root, ".agents", "roles"), 0o755); err != nil {
 		t.Fatal(err)
@@ -402,8 +403,12 @@ func TestExistingGuideFilesAreNeverOverwritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != custom {
-		t.Fatalf("manager.md = %q, want unchanged %q", data, custom)
+	if !strings.HasPrefix(string(data), custom+"\n"+scaffold.Markers["md"].Begin+"\n") ||
+		!strings.HasSuffix(string(data), scaffold.Markers["md"].End+"\n") {
+		t.Fatalf("manager.md = %q, want %q followed by the Orai block", data, custom)
+	}
+	if saved, err := os.ReadFile(filepath.Join(backupFiles(t, root), ".agents/roles/manager.md")); err != nil || string(saved) != custom {
+		t.Fatalf("backup of the existing guide: %v %q", err, saved)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".agents/roles/engineer.md")); err != nil {
 		t.Fatalf("engineer.md not created: %v", err)

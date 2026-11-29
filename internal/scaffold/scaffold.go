@@ -118,6 +118,9 @@ var Presets = map[string]Preset{
 	"manager-engineer": {
 		Roles:  []RoleSpec{{"manager", "codex", ""}, {"engineer", "claude", ""}},
 		Guides: map[string]string{"manager": "manager.md", "engineer": "engineer.md"},
+		// The leader sets specs and makes the calls the two cannot: the user by default,
+		// or a role given as `manager-engineer:leader=<role>`.
+		Names: map[string]string{"leader": config.UserHandle},
 	},
 }
 
@@ -144,13 +147,19 @@ func ResolvePreset(text string) (Preset, error) {
 	for _, role := range base.Roles {
 		preset.Names[role.Name] = role.Name
 	}
+	for slot, given := range base.Names {
+		preset.Names[slot] = given // a slot that is not a session, such as the leader
+	}
 	if renamed {
 		for _, pair := range strings.Split(renames, ",") {
 			slot, role, ok := strings.Cut(pair, "=")
 			if _, known := preset.Names[slot]; !ok || !known {
-				slots := make([]string, len(base.Roles))
-				for i, r := range base.Roles {
-					slots[i] = r.Name
+				slots := make([]string, 0, len(base.Roles)+len(base.Names))
+				for _, r := range base.Roles {
+					slots = append(slots, r.Name)
+				}
+				for slot := range base.Names {
+					slots = append(slots, slot)
 				}
 				return Preset{}, fmt.Errorf("--preset %q: expected %s:SLOT=ROLE[,SLOT=ROLE] with SLOT one of: %s",
 					text, name, strings.Join(slots, ", "))
@@ -275,8 +284,14 @@ func roleGuide(preset Preset, role RoleSpec) string {
 	for slot, given := range preset.Names {
 		pairs = append(pairs, "{{"+slot+"}}", given)
 	}
-	return strings.NewReplacer(pairs...).Replace(Template(name))
+	text := strings.NewReplacer(pairs...).Replace(Template(name))
+	text, _ = ManagedBlock(&text, Template(GuideBlock), "md")
+	return text
 }
+
+// GuideBlock is the template of the block setup keeps current in every role guide; the
+// rest of a guide is the project's.
+const GuideBlock = "role-block.md"
 
 // marker is one style's begin/end pair.
 type marker struct{ Begin, End string }
@@ -773,8 +788,8 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 	applied := inEffect(configText, cfg)
 
 	// A guide for every declared role that names one and lacks the file: the roles just
-	// added, and any the user declared or renamed by hand. Existing guides are never
-	// rewritten.
+	// added, and any the user declared or renamed by hand. In an existing guide only the
+	// Orai block is added or refreshed; the rest is the project's.
 	if applied != nil {
 		fromPreset := map[string]bool{}
 		for _, role := range added {
@@ -789,7 +804,20 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 			if !ok {
 				continue
 			}
-			if _, err := os.Stat(p); err != nil {
+			if data, err := os.ReadFile(p); err == nil {
+				current := string(data)
+				updated, valid := ManagedBlock(&current, Template(GuideBlock), "md")
+				switch {
+				case !valid:
+					conflicts = append(conflicts, role.Guide+" has an unbalanced or duplicated orai block; fix it by hand")
+				case updated != current:
+					verb := "Add the Orai block to "
+					if hasBlock(current, "md") {
+						verb = "Update the Orai block in "
+					}
+					actions = append(actions, Action{Description: verb + role.Guide, Path: p, Data: []byte(updated), Mode: 0o644, Backup: true})
+				}
+			} else if _, err := os.Stat(p); err != nil {
 				chosen := Preset{}
 				if fromPreset[name] {
 					chosen = preset
