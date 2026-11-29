@@ -46,6 +46,9 @@ func SetupStep(p *project.Project, out io.Writer) string {
 	}
 	// Setup shows one line per step: the lifecycle's own progress and check lines stay
 	// out of it, and a failure carries the failed checks and the next step.
+	if action == "init" {
+		fmt.Fprintln(out, "  · shelf: building the QMD index (the first run downloads the embedding model, about 0.6 GB)")
+	}
 	if err := lifecycleCall(p, action, io.Discard); err != nil {
 		return fmt.Sprintf("shelf: %s failed: %v", action, err)
 	}

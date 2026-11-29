@@ -27,8 +27,12 @@ var runCommand = func(out io.Writer, argv []string, s *Settings, capture bool) (
 	cmd.Dir = s.Project.Root
 	cmd.Env = s.Env()
 	cmd.Stderr = os.Stderr
-	if s.Log != nil {
+	var quiet bytes.Buffer // a quiet caller (setup) keeps the tool's errors for the failure message
+	switch {
+	case s.Log != nil:
 		cmd.Stderr = s.Log
+	case out == io.Discard:
+		cmd.Stderr = &quiet
 	}
 	var buf bytes.Buffer
 	if capture {
@@ -37,9 +41,18 @@ var runCommand = func(out io.Writer, argv []string, s *Settings, capture bool) (
 		cmd.Stdout = out
 	}
 	if err := cmd.Run(); err != nil {
+		if last := lastLine(quiet.String()); last != "" {
+			err = fmt.Errorf("%w (%s)", err, last)
+		}
 		return buf.String(), fmt.Errorf("%s: %w", strings.Join(argv, " "), err)
 	}
 	return buf.String(), nil
+}
+
+// lastLine is the last non-empty line of text, which is where tools put their error.
+func lastLine(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 // ownServerRunning reports whether our server is up. It raises when the port is
@@ -299,7 +312,7 @@ var verify = func(s *Settings, out io.Writer) error {
 	for _, c := range checks {
 		if c.Status != doctor.Healthy {
 			fmt.Fprintf(out, "%9s  %s: %s\n", c.Status, c.Component, c.Reason)
-			failed = append(failed, c.Component+" "+c.Status)
+			failed = append(failed, c.Component+" "+c.Status+": "+c.Reason)
 			if next == "" {
 				next = c.NextAction
 			}

@@ -40,18 +40,20 @@ func leftover(p *project.Project) (doctor.Check, bool) {
 			if !e.IsDir() || declared[e.Name()] {
 				continue
 			}
-			entries, _ := os.ReadDir(root.Path("agents", e.Name(), "inbox", "new"))
-			unread := 0
-			for _, m := range entries {
-				if m.Type().IsRegular() && strings.HasSuffix(m.Name(), ".md") {
-					unread++
-				}
-			}
-			aside, _ := os.ReadDir(root.Path("agents", e.Name(), "dlq", "new"))
+			unread, errNew := messages(root.Path("agents", e.Name(), "inbox", "new"))
+			aside, errAside := messages(root.Path("agents", e.Name(), "dlq", "new"))
 			box := shown(p, root.Path("agents", e.Name(), "inbox", "new"))
-			parts = append(parts, fmt.Sprintf("mailbox %s (%d unread in %s)", e.Name(), unread, box))
+			count := fmt.Sprintf("%d unread in %s", unread, box)
+			if errNew != nil {
+				count = "unread messages unknown: " + errNew.Error()
+			}
+			if aside > 0 || errAside != nil {
+				count += fmt.Sprintf(", %d set aside in %s", aside, shown(p, root.Path("agents", e.Name(), "dlq", "new")))
+			}
+			parts = append(parts, fmt.Sprintf("mailbox %s (%s)", e.Name(), count))
 			paths = append(paths, shown(p, root.Path("agents", e.Name())))
-			pending = pending || unread > 0 || len(aside) > 0
+			// Unknown counts as something left to read.
+			pending = pending || unread > 0 || aside > 0 || errNew != nil || errAside != nil
 			mailboxes = append(mailboxes, e.Name())
 			gone[e.Name()] = true
 		}
@@ -84,7 +86,11 @@ func leftover(p *project.Project) (doctor.Check, bool) {
 		return doctor.Check{}, false
 	}
 	sort.Strings(mailboxes)
-	remove := "`rm -r " + strings.Join(paths, " ") + "`"
+	quoted := make([]string, len(paths))
+	for i, path := range paths {
+		quoted[i] = shellQuote(path)
+	}
+	remove := "from the project folder, `rm -r " + strings.Join(quoted, " ") + "`"
 	reason := "roles no longer in orai.toml left: " + strings.Join(parts, "; ")
 	if !pending {
 		// Empty leftovers harm nothing: say so without failing the diagnosis.
@@ -95,4 +101,30 @@ func leftover(p *project.Project) (doctor.Check, bool) {
 	return doctor.New("roles.leftover", doctor.Degraded, reason,
 		"Read what you still need (messages are files in the folders named), then "+remove+"; doctor never deletes them").
 		WithDetail(map[string]any{"mailboxes": mailboxes}), true
+}
+
+// messages counts the message files in a mailbox folder; a missing folder has none.
+func messages(dir string) (int, error) {
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, m := range entries {
+		if m.Type().IsRegular() && strings.HasSuffix(m.Name(), ".md") {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// shellQuote quotes a path for a pasted shell command when it needs it.
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

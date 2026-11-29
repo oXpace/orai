@@ -62,6 +62,7 @@ git add -A && git commit -m "Update Orai"
 | `orai search`의 종료 코드와 `docs` 상태 줄을 읽는 스크립트 | 내장 검색은 `built-in keyword search`와 종료 코드 0이다. `keyword scan`과 1은 QMD를 켰는데 답하지 못했을 때만 나온다 |
 | Intel Mac | 0.7.0부터 바이너리가 없어 `mise use github:oXpace/orai@0.7.0`이 실패한다. 0.6.0에 머물거나 Apple Silicon Mac·Linux로 옮긴다 |
 | 역할 지침(`.agents/roles/*.md`) | `orai setup`이 끝에 Orai 블록(협업 수칙, 메시지 kind)을 더한다. 원본은 `.orai/backups/`에 남는다. 블록과 겹치는 기존 "협업" 절은 지워도 된다 |
+| 새로 만든 `orai.toml` | 0.7.1부터 `engine = "builtin"`이 적혀 있어 0.6.0 이하가 읽지 못한다. 같은 저장소의 사람이 모두 0.7 이상을 쓴다 |
 | 0.6.0으로 되돌릴 때 | `orai.toml`과 `orai.local.toml`에서 `[integrations.openspec]`과 `engine = "builtin"`을 먼저 지운다. 0.6.0은 둘 다 거부한다 |
 
 #### 통합 검색과 코드 그래프

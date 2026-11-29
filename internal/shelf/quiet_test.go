@@ -2,7 +2,6 @@ package shelf
 
 import (
 	"bytes"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -40,7 +39,7 @@ func TestSetupStepKeepsTheLifecycleOutputOutOfSetup(t *testing.T) {
 	p := qmdProjectForQuietTest(t)
 	var out bytes.Buffer
 	line := SetupStep(p, &out)
-	if !wrote || out.Len() != 0 || !strings.HasPrefix(line, "shelf: ready") {
+	if !wrote || strings.Contains(out.String(), "healthy") || !strings.HasPrefix(line, "shelf: ready") {
 		t.Fatalf("line %q, out %q", line, out.String())
 	}
 }
@@ -59,22 +58,16 @@ func qmdProjectForQuietTest(t *testing.T) *project.Project {
 
 // 시나리오: 색인 때문에 QMD를 쓰면 알린다
 func TestImplicitQMDIsPointedOut(t *testing.T) {
-	savedLook := lookPath
-	t.Cleanup(func() { lookPath = savedLook })
-	lookPath = func(string) (string, error) { return "", errors.New("not found") } // keeps the probe offline
-	find := func(c []doctor.Check) *doctor.Check {
-		for i := range c {
-			if c[i].Component == "shelf.engine" {
-				return &c[i]
-			}
-		}
-		return nil
-	}
-	c := find(Diagnose(engineProject(t, "", "", true), false))
-	if c == nil || c.Status != doctor.Healthy || !strings.Contains(c.NextAction, `engine = "builtin"`) || !strings.Contains(c.NextAction, `engine = "qmd"`) {
+	healthy := []doctor.Check{doctor.New("shelf.server", doctor.Healthy, "", "")}
+	c, ok := engineNotice(engineProject(t, "", "", true), healthy)
+	if !ok || c.Status != doctor.Healthy || !strings.Contains(c.NextAction, `engine = "builtin"`) || !strings.Contains(c.NextAction, `engine = "qmd"`) {
 		t.Fatalf("implicit QMD: %+v", c)
 	}
-	if find(Diagnose(engineProject(t, "qmd", "", true), false)) != nil {
+	if _, ok := engineNotice(engineProject(t, "qmd", "", true), healthy); ok {
 		t.Fatal("an engine written down needs no notice")
+	}
+	blocked := []doctor.Check{doctor.New("shelf", doctor.Blocked, "qmd is not on PATH", "")}
+	if _, ok := engineNotice(engineProject(t, "", "", true), blocked); ok {
+		t.Fatal("no notice beside a blocked shelf")
 	}
 }

@@ -102,7 +102,7 @@ orai status && orai doctor
 - 역할 이름과 개수는 자유다. `--role 이름=codex|claude`를 필요한 만큼 붙인다. 역할 없이 시작했다가 나중에 `orai setup --role reviewer=claude`로 추가해도 된다. `--preset manager-engineer`는 `--role manager=codex --role engineer=claude`에 기본 흐름 지침을 더한 것이고, `--preset manager-engineer:manager=pm,engineer=staff`처럼 역할 이름을 바꿔 쓸 수 있다. 리더는 기본으로 사용자 메일함(`user`)이고 `:leader=<역할>`로 다른 역할을 지정한다(그 역할은 따로 선언한다).
 - `setup`은 여러 번 실행해도 안전하다.
 - `orai search`는 소스마다 상태 줄을 먼저 찍는다. 문서는 내장 키워드 검색으로 찾는다. QMD를 켠 프로젝트에서 서버가 답하지 못하면 키워드 결과와 이유, 고칠 명령을 함께 보여 주고 종료 코드 1로 끝난다. 검색은 메시지를 받거나 색인을 바꾸지 않는다.
-- shelf는 `orai.toml`의 `[integrations.shelf]`에 등록한 폴더를 검색한다. `adr = "docs/adr"`처럼 묶음을 나눠 등록할 수 있고, 폴더마다 한 줄 설명(`context`)을 달아 검색 결과에 붙일 수 있다. 의미 검색은 `engine = "qmd"`를 적고 `orai shelf init`으로 켠다. 이때만 역할 세션에 `shelf`라는 MCP 서버가 연결된다. Desktop처럼 역할 세션 밖에서 쓰는 방법은 [운영 안내](docs/operations.md#역할-세션-밖에서-쓰기)에 있다.
+- shelf는 `orai.toml`의 `[integrations.shelf]`에 등록한 폴더를 검색한다. `adr = "docs/adr"`처럼 묶음을 나눠 등록할 수 있고, 폴더마다 한 줄 설명(`context`)을 달아 검색 결과에 붙일 수 있다. 의미 검색은 `engine`을 `"qmd"`로 바꾸고 `orai shelf init`으로 켠다. 이때만 역할 세션에 `shelf`라는 MCP 서버가 연결된다. Desktop처럼 역할 세션 밖에서 쓰는 방법은 [운영 안내](docs/operations.md#역할-세션-밖에서-쓰기)에 있다.
 - 코드 그래프는 `orai code init`이 프로젝트 폴더와 역할 worktree마다 만든다(`orai setup`도 한다). 역할 세션에는 그 역할의 작업 폴더에 그래프가 있을 때만 `codegraph` MCP 서버가 연결된다.
 - 명령마다 `--help`가 있다. 검색은 `orai search --help`, shelf 설정은 `orai shelf --help`, 진단 표시와 종료 코드는 `orai doctor --help`에 정리돼 있다.
 
@@ -129,7 +129,7 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 역할 없이 한 역할에 일 맡기기 | `orai send <역할> --as user --kind todo --thread todo/<이름> 'todo: <이름>'` |
 | 역할을 더하기 | `orai setup --role reviewer=claude` |
 | 역할 이름 바꾸기·지우기 | `orai.toml`의 표를 고친 뒤 `orai setup`. 예전 메일함·대화·지침은 남고 `orai doctor`의 `roles.leftover`가 알린다. 필요한 메시지를 읽고 직접 정리한다 |
-| 의미 검색 켜기 | `[integrations.shelf]`에 `engine = "qmd"`, `orai shelf init` |
+| 의미 검색 켜기 | `[integrations.shelf]`의 `engine`을 `"qmd"`로, `orai shelf init` |
 | 문제 확인 | `orai doctor`의 "Next steps"를 순서대로 실행한다 |
 
 ## 버전 올리기

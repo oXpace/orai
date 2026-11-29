@@ -28,7 +28,7 @@ func TestDiagnoseNamesWhatAnUndeclaredRoleLeftWithoutRemovingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 시나리오: 빈 흔적은 정보로 알린다
-	if got, ok := leftover(); !ok || !strings.HasPrefix(got, "healthy|") || !strings.Contains(got, "rm -r .agent-mail/orai/agents/old") {
+	if got, ok := leftover(); !ok || !strings.HasPrefix(got, "healthy|") || !strings.Contains(got, "`rm -r .agent-mail/orai/agents/old") {
 		t.Fatalf("an empty leftover mailbox: %q", got)
 	}
 	unread := root.Path("agents", "old", "inbox", "new", "m1.md")

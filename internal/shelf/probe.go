@@ -31,12 +31,8 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	}
 	// The index and server first, then what the project's own MCP settings say about it.
 	checks := append(diagnose(s, deep), registration(s, deep))
-	if p.Config.Shelf.Engine == "" {
-		// Chosen by the index this computer happens to have: say so, so the choice can be
-		// written down (other computers and new checkouts get the built-in search).
-		checks = append(checks, doctor.New("shelf.engine", doctor.Healthy,
-			"QMD is in use because this computer has its index; orai.toml names no engine",
-			"Keep it with `engine = \"qmd\"` under [integrations.shelf], or switch with `engine = \"builtin\"` and `orai shelf stop`"))
+	if notice, ok := engineNotice(p, checks); ok {
+		checks = append(checks, notice)
 	}
 	return checks
 }
@@ -275,4 +271,16 @@ func searchChecks(client mcpClient, s *Settings) []doctor.Check {
 			"`orai shelf sync` to bring the index up to the current documents"))
 	}
 	return checks
+}
+
+// engineNotice says QMD was chosen by the index this computer happens to have, when
+// orai.toml names no engine, so the choice can be written down (other computers and new
+// checkouts get the built-in search). Not beside a shelf that cannot work at all.
+func engineNotice(p *project.Project, checks []doctor.Check) (doctor.Check, bool) {
+	if p.Config.Shelf.Engine != "" || (len(checks) > 0 && checks[0].Status == doctor.Blocked) {
+		return doctor.Check{}, false
+	}
+	return doctor.New("shelf.engine", doctor.Healthy,
+		"QMD is in use because this computer has its index; orai.toml names no engine",
+		"Keep it with `engine = \"qmd\"` under [integrations.shelf], or switch with `engine = \"builtin\"` and `orai shelf stop`"), true
 }
