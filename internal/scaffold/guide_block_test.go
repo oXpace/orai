@@ -110,3 +110,54 @@ func TestDiagnoseReportsStaleGuidanceWithoutFixingIt(t *testing.T) {
 		t.Fatal("doctor changed the skill file")
 	}
 }
+
+func TestDiagnoseCountsAMissingAgentsFile(t *testing.T) {
+	root := resolvePath(t, t.TempDir())
+	actions, _ := mustPlan(t, root, "manager-engineer", scaffold.DefaultBranch)
+	mustApply(t, root, actions)
+	if err := os.Remove(filepath.Join(root, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	if c := scaffold.Diagnose(root); c.Status != doctor.Degraded || !strings.Contains(c.Reason, "AGENTS.md") {
+		t.Fatalf("missing AGENTS.md: %+v", c)
+	}
+}
+
+func TestSharedGuideIsPlannedOnceAndGeneratedFilesAreNotGuides(t *testing.T) {
+	root := resolvePath(t, t.TempDir())
+	shared := "schema = 2\nsession = \"x\"\n\n[roles.one]\nprovider = \"claude\"\nworktree = \".\"\nguide = \"docs/dev.md\"\n\n" +
+		"[roles.two]\nprovider = \"claude\"\nworktree = \".worktrees/two\"\nguide = \"docs/dev.md\"\n"
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(root, "orai.toml"), []byte(shared), 0o644)
+	os.WriteFile(filepath.Join(root, "docs/dev.md"), []byte("# dev\n"), 0o644)
+	actions, _ := mustPlan(t, root, "minimal", scaffold.DefaultBranch)
+	count := 0
+	for _, a := range actions {
+		if strings.HasSuffix(a.Path, "docs/dev.md") {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("shared guide planned %d times", count)
+	}
+
+	agents := strings.Replace(shared, "docs/dev.md\"\n\n[roles.two]", "AGENTS.md\"\n\n[roles.two]", 1)
+	os.WriteFile(filepath.Join(root, "orai.toml"), []byte(agents), 0o644)
+	if _, _, err := scaffold.Plan(root, scaffold.Options{}); err == nil || !strings.Contains(err.Error(), "AGENTS.md is a file Orai generates") {
+		t.Fatalf("guide = AGENTS.md: %v", err)
+	}
+}
+
+func TestLeaderSlotNames(t *testing.T) {
+	if _, err := scaffold.ResolvePreset("manager-engineer:leader=user"); err != nil {
+		t.Errorf("leader=user: %v", err)
+	}
+	if _, err := scaffold.ResolvePreset("manager-engineer:leader=manager"); err == nil {
+		t.Error("leader=manager was accepted")
+	}
+	if _, err := scaffold.ResolvePreset("manager-engineer:engineer=user"); err == nil {
+		t.Error("a session named user was accepted")
+	}
+}

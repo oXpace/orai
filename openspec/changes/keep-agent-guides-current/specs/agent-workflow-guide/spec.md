@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: 낡은 생성 파일을 알린다
-`orai doctor`는 AGENTS 블록이나 스킬 파일이 실행 중인 Orai가 생성할 내용과 다르면 degraded와 `orai setup`을 알려야 한다(SHALL). doctor는 파일을 고치지 않아야 한다(MUST).
+`orai doctor`는 AGENTS 블록, 스킬 파일, 역할 지침의 Orai 블록이 없거나 실행 중인 Orai가 생성할 내용과 다르면 degraded와 `orai setup`을 알려야 한다(SHALL). doctor는 파일을 고치지 않아야 한다(MUST).
 
 #### Scenario: Orai를 올린 뒤
 - **GIVEN** 이전 버전이 만든 스킬 파일이 있다

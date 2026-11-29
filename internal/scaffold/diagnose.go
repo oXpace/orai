@@ -17,33 +17,25 @@ func Diagnose(root string) doctor.Check {
 	actions, _, err := Plan(root, Options{})
 	var conflict *Conflict
 	if errors.As(err, &conflict) {
-		return doctor.New(component, doctor.Degraded, "setup would refuse to refresh the guidance: "+err.Error(), "fix the files named, then `orai setup`")
+		return doctor.New(component, doctor.Degraded, "setup would refuse to refresh the guidance: "+strings.ReplaceAll(err.Error(), "\n", "; "), "fix the files named, then `orai setup`")
 	}
 	if err != nil {
 		return doctor.New(component, doctor.Degraded, err.Error(), "`orai setup`")
 	}
 	resolved, _ := resolveRoot(root)
-	skill := map[string]bool{}
-	for _, file := range SkillFiles {
-		skill[file.Rel] = true
-	}
-	ignores := map[string]bool{".gitignore": true, AgentsIgnore: true, LocalExclude: true}
 	var stale []string
 	for _, action := range actions {
-		rel, err := filepath.Rel(resolved, action.Path)
-		if err != nil || action.Data == nil {
+		if !action.Guidance {
 			continue
 		}
-		rel = filepath.ToSlash(rel)
-		// The AGENTS.md block and role guide blocks; the ignore-file blocks are not guidance.
-		if skill[rel] || (strings.Contains(action.Description, "Orai block") && !ignores[rel]) {
-			stale = append(stale, rel)
+		if rel, err := filepath.Rel(resolved, action.Path); err == nil {
+			stale = append(stale, filepath.ToSlash(rel))
 		}
 	}
 	if len(stale) == 0 {
 		return doctor.New(component, doctor.Healthy, "AGENTS.md block, skill and role guide blocks match this version", "")
 	}
 	sort.Strings(stale)
-	return doctor.New(component, doctor.Degraded, "differs from what this version generates: "+strings.Join(stale, ", "),
+	return doctor.New(component, doctor.Degraded, "missing or not what this version generates: "+strings.Join(stale, ", "),
 		"`orai setup` (rewrites only the generated files and blocks, with backups)")
 }

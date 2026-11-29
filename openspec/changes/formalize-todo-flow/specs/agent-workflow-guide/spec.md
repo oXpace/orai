@@ -29,12 +29,13 @@
 - **THEN** `decision` kind, `decision/<주제>` thread, 선택지와 추천을 적으라는 지침이 있다
 
 ### Requirement: 리더는 기본으로 사용자다
-`manager-engineer` 프리셋은 리더 자리를 사용자 메일함 `user`로 두고, `--preset manager-engineer:leader=<역할>`이면 그 역할로 두어야 한다(SHALL).
+`manager-engineer` 프리셋은 리더 자리를 사용자 메일함 `user`로 두고, `--preset manager-engineer:leader=<역할>`이면 그 이름으로 두어야 한다(SHALL). 그 역할은 따로 선언한다. 리더 이름은 프리셋의 다른 역할과 같을 수 없다(MUST).
 
 #### Scenario: 리더는 기본으로 사용자다
 - **WHEN** `orai setup --preset manager-engineer`를 실행한다
 - **THEN** manager 지침의 리더가 `user`다
 
 #### Scenario: 리더를 역할로 바꾼다
+- **GIVEN** `lead` 역할을 따로 선언한다
 - **WHEN** `orai setup --preset manager-engineer:leader=lead`를 실행한다
 - **THEN** manager 지침의 리더가 `lead`다
