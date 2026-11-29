@@ -43,7 +43,7 @@ orai setup --dry-run --role lead=codex --role dev=claude   # 바뀔 내용만 �
 orai setup --role lead=codex --role dev=claude
 ```
 
-기존 파일은 덮어쓰지 않는다. Git 저장소와 커밋은 건드리지 않는다. 충돌이 하나라도 있으면 아무것도 바꾸지 않고 목록을 보여준다.
+기존 파일은 덮어쓰지 않는다. Orai가 생성한 스킬 파일과 AGENTS.md·역할 지침 안의 Orai 블록만 최신으로 바꾸고 원본을 `.orai/backups/`에 남긴다. Git 저장소와 커밋은 건드리지 않는다. 충돌이 하나라도 있으면 아무것도 바꾸지 않고 목록을 보여준다.
 
 **setup이 프로젝트에 넣는 것** (새 프로젝트와 기존 프로젝트 모두)
 

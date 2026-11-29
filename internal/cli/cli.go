@@ -499,7 +499,8 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	checks = append(checks, local[1:]...)
 	checks = append(checks, shelf.Diagnose(p, deep)...)
 	checks = append(checks, codegraph.Diagnose(p, deep)...)
-	return append(checks, openspec.Diagnose(p, deep)...)
+	checks = append(checks, openspec.Diagnose(p, deep)...)
+	return append(checks, scaffold.Diagnose(p.Root))
 }
 
 func runDoctor(argv []string, stdout io.Writer) (int, error) {

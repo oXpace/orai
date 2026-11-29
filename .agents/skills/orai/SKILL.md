@@ -19,6 +19,7 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 | 받지 않고 목록만 보기 | `orai inbox --peek` |
 | 받은 메시지에 회신 | `orai reply <받은-ID> '결과와 원천 링크'` |
 | 새 메시지 보내기 | `orai send <역할> --kind question '질문과 원천'` |
+| 혼자 정할 수 없는 결정 요청 | `orai send <리더> --kind decision --thread decision/<주제> '질문, 선택지, 추천과 근거'` (리더가 사용자면 `user`) |
 | 스펙과 테스트로 일하기(OpenSpec 전 단계), 작업 인계와 보고 형식 | [references/workflow.md](references/workflow.md)를 읽는다 |
 
 `orai msg inbox|send|reply`도 같은 명령이다. 진단과 복구는 [references/diagnosis.md](references/diagnosis.md), 검색 결과를 자세히 읽는 법은 [references/search.md](references/search.md)에 있다. 필요한 절만 읽는다. 같은 세션에서 이미 읽은 절은 다시 읽지 않는다.
