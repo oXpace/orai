@@ -57,11 +57,12 @@ git add -A && git commit -m "Update Orai"
 | Codex 역할 | 올린 뒤 처음 열 때 hook을 다시 신뢰한다(`/hooks`). 실행 파일 경로에 버전이 들어 있고 0.7.0부터 hook이 `clear`에도 실행되므로 0.6.0에서 한 신뢰가 무효가 된다. 건너뛰면 세션 ID 수집과 알림이 되지 않는다 |
 | `orai <역할>`의 실행 안내나 `orai status`를 읽는 스크립트 | 실행 안내는 stdout에서 stderr로 옮기고 문구가 바뀌었다. `orai status`에 붙인 인자는 이제 역할 이름으로 읽어, 없는 이름이면 종료 코드 2다 |
 | 전역에 등록한 `codegraph` MCP | 그대로 둔다. 그래프가 있는 역할 세션에는 Orai가 같은 이름으로 그 작업 폴더의 서버를 넘긴다 |
-| QMD 색인을 쓰던 컴퓨터 | 없다. 색인(`.orai/shelf`)이 있으면 QMD를 계속 쓴다. 팀 전체가 QMD를 쓰려면 `engine = "qmd"`를, 끄려면 `engine = "builtin"`을 `[integrations.shelf]`에 적는다(끈 뒤 `orai shelf stop`) |
+| QMD 색인을 쓰던 컴퓨터 | 없다. 색인(`.orai/shelf`)이 있으면 QMD를 계속 쓰고, 0.7.1부터 doctor가 `shelf.engine`으로 그 사실을 알린다. 팀 전체가 QMD를 쓰려면 `engine = "qmd"`를, 끄려면 `engine = "builtin"`을 `[integrations.shelf]`에 적는다(끈 뒤 `orai shelf stop`) |
 | QMD 색인이 없는 컴퓨터와 새 checkout | 내장 키워드 검색이 쓰인다. `orai shelf init`은 `engine = "qmd"`를 적어야 동작하고, MCP `shelf`와 `mcp__shelf__*` 도구는 없다 |
 | `orai search`의 종료 코드와 `docs` 상태 줄을 읽는 스크립트 | 내장 검색은 `built-in keyword search`와 종료 코드 0이다. `keyword scan`과 1은 QMD를 켰는데 답하지 못했을 때만 나온다 |
 | Intel Mac | 0.7.0부터 바이너리가 없어 `mise use github:oXpace/orai@0.7.0`이 실패한다. 0.6.0에 머물거나 Apple Silicon Mac·Linux로 옮긴다 |
 | 역할 지침(`.agents/roles/*.md`) | `orai setup`이 끝에 Orai 블록(협업 수칙, 메시지 kind)을 더한다. 원본은 `.orai/backups/`에 남는다. 블록과 겹치는 기존 "협업" 절은 지워도 된다 |
+| 새로 만든 `orai.toml` | 0.7.1부터 `engine = "builtin"`이 적혀 있어 0.6.0 이하가 읽지 못한다. 같은 저장소의 사람이 모두 0.7 이상을 쓴다 |
 | 0.6.0으로 되돌릴 때 | `orai.toml`과 `orai.local.toml`에서 `[integrations.openspec]`과 `engine = "builtin"`을 먼저 지운다. 0.6.0은 둘 다 거부한다 |
 
 #### 통합 검색과 코드 그래프
@@ -147,7 +148,7 @@ orai setup --help                 # 옵션과 예시
 - 이미 `orai.toml`이 있으면 새 역할의 표만 파일 끝에 덧붙인다. 원본은 `.orai/backups/`에 남는다. 이미 선언된 역할은 그대로 두고, provider가 다르면 충돌로 보고한 뒤 아무것도 바꾸지 않는다.
 - 세션을 열 때의 공통 단계(문서 읽기, 메시지 확인, 할 일이 없으면 턴 종료)는 프롬프트에 있다. 일부 역할에만 필요한 단계는 역할 지침의 "세션 시작" 절에 둔다. `setup`은 Claude 역할의 지침에 이 절(`channel_ready` 호출)을 써 넣고, Codex 역할에는 넣지 않는다. 역할마다 세션을 열 때 할 일을 더 정하려면 이 절에 적는다. Codex 역할을 Claude로 바꿀 때는 따로 할 일이 없다(절에 `channel_ready`가 없으면 프롬프트가 직접 알려 준다). Claude 역할을 Codex로 바꿀 때는 이 절을 지운다.
 - 역할 지침(`.agents/roles/`)은 커밋되지 않는다. 컴퓨터마다 `setup`이 틀을 만들고 각자 고쳐 쓴다. 팀이 같은 지침을 공유하려면 `orai.toml`의 `guide`를 `docs/roles/dev.md`처럼 저장소에 넣는 경로로 바꾼다. 예전 버전에서 이미 커밋한 지침은 `git rm -r --cached .agents/roles`로 추적만 해제한다(파일은 남는다).
-- 역할 이름을 바꾸거나 역할을 없앨 때는 `orai.toml`의 `[roles.<이름>]` 표를 직접 고치거나 지운 뒤 `orai setup`을 실행한다. 새 이름의 메일함과, 없는 지침 파일(`guide`에 적은 경로)이 만들어진다. 예전 이름의 메일함과 지침 파일, 저장된 대화는 지우지 않는다. `orai doctor`가 `roles.leftover`로 남은 것과 받지 않은 메시지 수, 그 메시지가 있는 `inbox/new` 폴더를 알려 준다. 필요한 메시지를 읽은 뒤 직접 정리한다. 이름을 바꾼 역할은 새 대화로 시작한다. 프리셋으로 만든 프로젝트도 이 방법으로 원하는 구성으로 바꾼다.
+- 역할 이름을 바꾸거나 역할을 없앨 때는 `orai.toml`의 `[roles.<이름>]` 표를 직접 고치거나 지운 뒤 `orai setup`을 실행한다. 새 이름의 메일함과, 없는 지침 파일(`guide`에 적은 경로)이 만들어진다. 예전 이름의 메일함과 지침 파일, 저장된 대화는 지우지 않는다. `orai doctor`가 `roles.leftover`로 남은 것과 받지 않은 메시지 수, 그 메시지가 있는 `inbox/new` 폴더, 지울 `rm -r` 명령을 알려 준다. 받지 않은 메시지나 저장된 대화가 있으면 degraded이고, 비어 있으면 정보(Optional)로만 나온다. 필요한 메시지를 읽은 뒤 직접 정리한다. 이름을 바꾼 역할은 새 대화로 시작한다. 프리셋으로 만든 프로젝트도 이 방법으로 원하는 구성으로 바꾼다.
 - 별도 작업 폴더를 쓰는 역할은 첫 커밋 뒤에 `git worktree add .worktrees/<이름>`으로 폴더를 만든다. `setup`과 `doctor`가 이 명령을 보여준다. 이 컴퓨터에서 한 번도 시작하지 않은 역할은 선택 항목으로, 시작한 적이 있는데 폴더가 없어진 역할은 문제로 나온다.
 - 이 컴퓨터에서만 쓸 역할은 `--local`을 붙인다. `orai.toml` 대신 `orai.local.toml`에 선언된다([공유 설정과 로컬 설정](#공유-설정과-로컬-설정)).
 
@@ -310,7 +311,7 @@ orai doctor --json    # 같은 내용을 JSON으로 (detail 포함, 스크립트
 orai doctor --help    # 표시와 종료 코드 설명
 ```
 
-기본 출력은 사람이 읽는 형식이다. 구성요소마다 한 줄씩 상태와 이유를 보여주고, 끝에 남은 조치를 실행할 명령으로 순서대로 적는다.
+기본 출력은 사람이 읽는 형식이다. 터미널에서는 표시에 색을 쓰고, 파이프·`NO_COLOR`·`TERM=dumb`에서는 끈다. 구성요소마다 한 줄씩 상태와 이유를 보여주고, 끝에 남은 조치를 실행할 명령으로 순서대로 적는다.
 
 ```text
   ✓ project         orai.toml is valid

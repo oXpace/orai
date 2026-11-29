@@ -19,7 +19,6 @@ const ServerName = "codegraph"
 
 // runStreaming runs argv in cwd with its output going to out; tests replace it.
 var runStreaming = func(out io.Writer, argv []string, cwd string) error {
-	fmt.Fprintln(out, "+ "+strings.Join(argv, " "))
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = cwd, out, out
 	cmd.Env = environment()

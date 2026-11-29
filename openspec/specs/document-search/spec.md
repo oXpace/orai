@@ -89,3 +89,11 @@ Orai는 묶음 패턴을 중괄호와 대괄호 밖의 쉼표로 나눠 앞뒤 �
 - **GIVEN** 묶음 패턴이 `{guides,adr}/**/*.md`다
 - **WHEN** 내장 검색이 문서를 모은다
 - **THEN** `guides`와 `adr` 아래 문서만 대상으로 삼는다
+
+### Requirement: 엔진을 보이게 한다
+새 `orai.toml`은 `engine = "builtin"`을 적어야 한다(SHALL). `engine`이 없는데 이 컴퓨터의 색인 때문에 QMD가 쓰이면 doctor가 `shelf.engine`으로 계속 쓰는 방법과 바꾸는 방법을 알려야 한다(SHALL).
+
+#### Scenario: 색인 때문에 QMD를 쓰면 알린다
+- **GIVEN** `engine`이 없고 QMD 색인이 있다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** `shelf.engine`이 `engine = "qmd"`와 `engine = "builtin"`을 안내한다

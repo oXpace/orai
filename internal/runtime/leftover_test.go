@@ -27,9 +27,9 @@ func TestDiagnoseNamesWhatAnUndeclaredRoleLeftWithoutRemovingIt(t *testing.T) {
 	if err := mail.Init(root, append(p.Config.Handles(), "old")); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := leftover(); !ok {
-		// an empty mailbox of an undeclared role is still reported
-		t.Fatal("no leftover check for the old mailbox")
+	// 시나리오: 빈 흔적은 정보로 알린다
+	if got, ok := leftover(); !ok || !strings.HasPrefix(got, "healthy|") || !strings.Contains(got, "`rm -r .agent-mail/orai/agents/old") {
+		t.Fatalf("an empty leftover mailbox: %q", got)
 	}
 	unread := root.Path("agents", "old", "inbox", "new", "m1.md")
 	if err := os.WriteFile(unread, []byte("x"), 0o600); err != nil {

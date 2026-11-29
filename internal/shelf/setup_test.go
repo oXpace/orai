@@ -74,7 +74,7 @@ func TestShelfStepInitializesOnceThenRecovers(t *testing.T) {
 			return nil
 		}
 
-		if got := SetupStep(p, io.Discard); got != "shelf: ready ("+tc.want+")" {
+		if got := SetupStep(p, io.Discard); !strings.HasPrefix(got, "shelf: ready ("+tc.want+") at http://127.0.0.1:") {
 			t.Fatalf("SetupStep() = %q, want shelf: ready (%s)", got, tc.want)
 		}
 		if len(calls) != 1 || calls[0] != tc.want {

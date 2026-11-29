@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/oXpace/orai/internal/style"
 )
 
 const (
@@ -105,6 +107,13 @@ var marks = map[string]string{
 	Healthy: "✓", Degraded: "!", NotReady: "!", Blocked: "✗", Unsupported: "✗", NotConfigured: "-", NotChecked: "·",
 }
 
+// markColors color each status's mark: green for fine, yellow to look at, red when it
+// cannot work, dim for what is not a problem.
+var markColors = map[string]string{
+	Healthy: style.Green, Degraded: style.Yellow, NotReady: style.Yellow, Blocked: style.Red, Unsupported: style.Red,
+	NotConfigured: style.Dim, NotChecked: style.Dim,
+}
+
 // needsAction reports whether a check is something to fix, as opposed to a state that
 // is fine to leave (an integration that is not configured, a search not exercised).
 func needsAction(c Check) bool {
@@ -120,6 +129,7 @@ func needsAction(c Check) bool {
 // It returns the same exit code as Report.
 func Render(w io.Writer, checks []Check, all bool, label string) int {
 	status, code := Overall(checks)
+	color := style.Enabled(w)
 	width := 0
 	for _, c := range checks {
 		if (all || needsAction(c)) && len(c.Component) > width {
@@ -134,7 +144,8 @@ func Render(w io.Writer, checks []Check, all bool, label string) int {
 		if c.Status != Healthy {
 			reason = c.Status + ": " + reason
 		}
-		fmt.Fprintf(w, "  %s %-*s  %s\n", marks[c.Status], width, c.Component, reason)
+		fmt.Fprintf(w, "  %s %s  %s\n", style.Paint(color, markColors[c.Status], marks[c.Status]),
+			style.Paint(color, style.Bold, fmt.Sprintf("%-*s", width, c.Component)), reason)
 	}
 	if width > 0 {
 		fmt.Fprintln(w)
@@ -156,15 +167,15 @@ func Render(w io.Writer, checks []Check, all bool, label string) int {
 	if len(fixes) > 0 {
 		summary += fmt.Sprintf(" (%d to fix)", len(fixes))
 	}
-	fmt.Fprintf(w, "%s: %s\n", label, summary)
+	fmt.Fprintf(w, "%s: %s\n", label, style.Paint(color, markColors[status], summary))
 	if len(fixes) > 0 {
-		fmt.Fprintln(w, "\nNext steps:")
+		fmt.Fprintln(w, "\n"+style.Paint(color, style.Bold, "Next steps:"))
 		for i, c := range fixes {
 			fmt.Fprintf(w, "  %d. %s: %s\n", i+1, c.Component, c.NextAction)
 		}
 	}
 	if len(optional) > 0 {
-		fmt.Fprintln(w, "\nOptional:")
+		fmt.Fprintln(w, "\n"+style.Paint(color, style.Dim, "Optional:"))
 		for _, c := range optional {
 			fmt.Fprintf(w, "  - %s: %s\n", c.Component, c.NextAction)
 		}
