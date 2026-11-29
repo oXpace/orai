@@ -174,8 +174,22 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | [docs/release.md](docs/release.md) | 배포 단계, 버전 정책, 릴리스 점검 |
 | [AGENTS.md](AGENTS.md) | 이 저장소에서 일하는 에이전트를 위한 개발 지침 |
 
+## 참고한 저장소
+
+| 저장소 | 관계 |
+|---|---|
+| [avivsinai/agent-message-queue](https://github.com/avivsinai/agent-message-queue) | AMQ. 메일함 디스크 형식(schema 1)을 맞추고 교차 호환을 테스트한다 |
+| [Fission-AI/OpenSpec](https://github.com/Fission-AI/OpenSpec) | 스펙 계층. 스킬 문구 일부를 줄여 옮겼다(MIT) |
+| [colbymchenry/codegraph](https://github.com/colbymchenry/codegraph) | 코드 그래프 엔진. `orai code`와 `codegraph` MCP |
+| [tobi/qmd](https://github.com/tobi/qmd) | 선택형 의미 검색 엔진(`engine = "qmd"`) |
+| [dhha22/wikimap](https://github.com/dhha22/wikimap) | 내장 키워드 검색의 랭킹 방식(절 단위 결과, IDF, 제목 가중치, 한글 꼬리 자르기)을 Go로 옮겨 왔다(MIT) |
+| [openai/codex](https://github.com/openai/codex) | 역할 세션 provider(Codex CLI) |
+| [anthropics/claude-code](https://github.com/anthropics/claude-code) | 역할 세션 provider(Claude Code) |
+| [jdx/mise](https://github.com/jdx/mise) | 설치·버전 고정과 개발 작업 |
+| [BurntSushi/toml](https://github.com/BurntSushi/toml), [fsnotify/fsnotify](https://github.com/fsnotify/fsnotify) | Go 의존성(설정 파싱, 메일함 변경 감시) |
+
 ## 라이선스
 
 [MIT](LICENSE) © 2026 oXpace
 
-Orai는 Codex CLI, Claude Code, QMD, CodeGraph, OpenSpec을 번들하거나 재배포하지 않는다. 사용자가 설치한 실행 파일을 별도 프로세스로 호출할 뿐이며, OpenSpec 스킬에서 줄여 옮긴 작업 흐름 문구만 MIT 고지(`references/openspec-license.txt`)와 함께 배포한다. 각 도구의 라이선스와 약관(Claude Code는 Anthropic 상용 약관)은 사용자에게 그대로 적용된다.
+Orai는 Codex CLI, Claude Code, QMD, CodeGraph, OpenSpec을 번들하거나 재배포하지 않는다. 사용자가 설치한 실행 파일을 별도 프로세스로 호출할 뿐이며, OpenSpec 스킬에서 줄여 옮긴 작업 흐름 문구만 MIT 고지(`references/openspec-license.txt`)와 함께 배포한다. wikimap(MIT)에서는 랭킹 방식만 Go로 다시 구현했다. 각 도구의 라이선스와 약관(Claude Code는 Anthropic 상용 약관)은 사용자에게 그대로 적용된다.
