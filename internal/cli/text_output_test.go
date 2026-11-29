@@ -71,3 +71,12 @@ func TestTextInboxSaysWhenMoreMayBeWaiting(t *testing.T) {
 		t.Fatalf("limited inbox: %+v", r)
 	}
 }
+
+func TestStatusOfOneRoleHonorsJSON(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	if r := run("", "status", "dev", "--project", p.Root, "--json"); r.code != 0 || !strings.HasPrefix(strings.TrimSpace(r.out), "[") ||
+		!strings.Contains(r.out, `"role": "dev"`) || strings.Contains(r.out, `"role": "lead"`) {
+		t.Fatalf("status dev --json: %+v", r)
+	}
+}

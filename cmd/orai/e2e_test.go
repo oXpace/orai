@@ -306,7 +306,7 @@ func TestLocalSettingsFromTheBinary(t *testing.T) {
 		t.Fatalf("broken local file: %d %s", code, errOut)
 	}
 	_ = os.Remove(local)
-	if status, _, code := orai(t, project, "", "", "status"); code != 0 || strings.Contains(status, "scratch") || strings.Contains(status, "local-model") {
+	if status, _, code := orai(t, project, "", "", "status", "--json"); code != 0 || strings.Contains(status, "scratch") || strings.Contains(status, "local-model") {
 		t.Fatalf("without the local file: %d %s", code, status)
 	}
 }

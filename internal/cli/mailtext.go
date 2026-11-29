@@ -40,7 +40,12 @@ func printAlreadyReceived(out io.Writer, r mail.ReadResult) error {
 	if r.ReceivedAt != "" {
 		when = " at " + r.ReceivedAt
 	}
-	fmt.Fprintf(out, "== message %s: already received%s ==\nfrom: %s\nthread: %s\nkind: %s\n\n", h.ID, when, h.From, h.Thread, h.Kind)
+	fmt.Fprintf(out, "== message %s: already received%s ==\nfrom: %s\nto: %s\nthread: %s\ncreated: %s\n", h.ID, when, h.From,
+		strings.Join(h.To, ", "), h.Thread, h.Created)
+	if h.Kind != "" {
+		fmt.Fprintf(out, "kind: %s\n", h.Kind)
+	}
+	fmt.Fprintln(out)
 	fmt.Fprintf(out, "Not shown again and must not be processed a second time. To read it on purpose: orai inbox %s --again\n", h.ID)
 	return nil
 }

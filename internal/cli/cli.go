@@ -45,9 +45,9 @@ what agents use (inside role sessions or not):
                         Search the documents, your mailbox and the code graph at once
   read <path[:N[-M]] | message ID>...
                         Print a file's lines or a received/sent message
-  inbox [ID] [--again] [--peek] [--limit N]
-  send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T]
-  reply <ID> [BODY | --body TEXT | --file PATH] [--kind K]
+  inbox [ID] [--again] [--peek] [--limit N] [--json]
+  send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json]
+  reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json]
                         Messages (outside a role session add --as user; the body
                         defaults to piped stdin). ` + "`orai msg inbox|send|reply`" + ` is the same
 
@@ -149,7 +149,7 @@ const statusHelp = `usage: orai status [role] [--json] [--project PATH]
 
 Prints each role's state as a table to read (one role when named).
 
---json prints every role as JSON instead (for scripts): the settings in effect (provider, worktree, model, effort)
+--json prints JSON instead (for scripts; a list, with one entry when a role is named): the settings in effect (provider, worktree, model, effort)
 and which of them orai.local.toml set ("local"; "." means the whole role), whether it
 is running, its saved session, whether notifications can be delivered, the last
 delivery error, pending mail.
@@ -180,9 +180,9 @@ Without them, --deep only checks that searches return something.
 // alreadyReceivedNotice is what `orai msg inbox <ID>` says for a message received before.
 const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: orai msg inbox <ID> --again"
 
-var msgHelp = `usage: orai inbox [ID] [--again] [--peek] [--limit N] [--as user]
-       orai send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--as user]
-       orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--as user]
+var msgHelp = `usage: orai inbox [ID] [--again] [--peek] [--limit N] [--json] [--as user]
+       orai send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json] [--as user]
+       orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json] [--as user]
 
 Messages between roles. ` + "`orai msg inbox|send|reply`" + ` is the same command.
 Inside a role session the sender is that role. Outside one (your own terminal), add
@@ -373,6 +373,9 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 				}
 				return 0, nil
 			case 1:
+				if o.flag("json") {
+					return 0, runtime.StatusOf(p, o.args[0], stdout)
+				}
 				return 0, runtime.StatusRole(p, o.args[0], stdout)
 			}
 			return exitUsage, usagef("usage: orai status [role]")
