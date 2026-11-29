@@ -22,6 +22,7 @@ func TestMatchPatternReadsCommasAndBracesAsQMDDoes(t *testing.T) {
 		{"{a,{b,c}}/*.md", "c/x.md", true},
 		{"[ab].md,{x,y}.md", "y.md", true}, {"[a,b].md", "a.md", true}, {"[a,b].md", "b].md", false},
 		{"{a}.md", "{a}.md", true}, {"{a}.md", "a.md", false},
+		{"*.md, *.txt", "a.txt", true}, {"*.md,", "a.md", true},
 	} {
 		if got := MatchPattern(c.pattern, c.path); got != c.want {
 			t.Errorf("MatchPattern(%q, %q) = %v, want %v", c.pattern, c.path, got, c.want)

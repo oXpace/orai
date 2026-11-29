@@ -252,12 +252,14 @@ func TestCollectionsTakeAFolderOrAPathWithAPattern(t *testing.T) {
 		t.Fatalf("default collection pattern = %q", got)
 	}
 	for text, want := range map[string]string{
-		`{ core = { path = "docs", pattern = "../*.md" } }`: "must stay inside the collection folder",
-		`{ core = { path = "docs", pattern = "/x/*.md" } }`: "file pattern relative to the folder",
-		`{ core = { path = "docs", pattern = "" } }`:        "file pattern relative to the folder",
-		`{ core = { path = "docs", mask = "*.md" } }`:       "unknown key(s) mask",
-		`{ core = { pattern = "*.md" } }`:                   "integrations.shelf.collections.core.path",
-		`{ core = { path = "../docs" } }`:                   "must stay inside the project root",
+		`{ core = { path = "docs", pattern = "../*.md" } }`:      "must stay inside the collection folder",
+		`{ core = { path = "docs", pattern = "{..,a}/*.md" } }`:  "must stay inside the collection folder",
+		`{ core = { path = "docs", pattern = "*.md,../*.md" } }`: "must stay inside the collection folder",
+		`{ core = { path = "docs", pattern = "/x/*.md" } }`:      "file pattern relative to the folder",
+		`{ core = { path = "docs", pattern = "" } }`:             "file pattern relative to the folder",
+		`{ core = { path = "docs", mask = "*.md" } }`:            "unknown key(s) mask",
+		`{ core = { pattern = "*.md" } }`:                        "integrations.shelf.collections.core.path",
+		`{ core = { path = "../docs" } }`:                        "must stay inside the project root",
 	} {
 		contains(t, mustFail(t, base+"[integrations.shelf]\ncollections = "+text+"\n"), want)
 	}

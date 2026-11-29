@@ -321,8 +321,9 @@ func filePattern(value any, where string) (string, error) {
 	if pattern == "" || strings.HasPrefix(pattern, "/") || strings.Contains(pattern, "\\") {
 		return "", errorf("%s must be a file pattern relative to the folder, such as \"*.md\" or \"**/*.md\"", where)
 	}
-	for _, part := range strings.Split(pattern, "/") {
-		if part == ".." {
+	// Commas and braces start alternatives too (QMD splits on commas and expands braces).
+	for _, part := range strings.FieldsFunc(pattern, func(r rune) bool { return strings.ContainsRune("/,{}", r) }) {
+		if strings.TrimSpace(part) == ".." {
 			return "", errorf("%s must stay inside the collection folder", where)
 		}
 	}

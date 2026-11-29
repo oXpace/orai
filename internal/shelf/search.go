@@ -190,6 +190,10 @@ func (s *Settings) Documents() []string {
 func MatchPattern(pattern, rel string) bool {
 	parts := strings.Split(rel, "/")
 	for _, alternative := range splitTop(pattern, ',') {
+		alternative = strings.TrimSpace(alternative) // QMD trims each part
+		if alternative == "" {
+			continue
+		}
 		for _, expanded := range expandBraces(alternative) {
 			if matchSegments(strings.Split(expanded, "/"), parts) {
 				return true
