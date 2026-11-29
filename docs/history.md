@@ -283,7 +283,7 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 | 확인할 사항의 `decision` | 실제 provider | 매니저가 `decision/<주제>` thread로 선택지·추천·근거를 보냈고, 리더 회신을 엔지니어에게 전달했다 |
 | 기술·테스트 설계와 실패 테스트의 `review_request`, `review_response` | 실제 provider | 엔지니어가 design과 실패 테스트를 커밋해 요청했고, 매니저가 실패를 재현한 뒤 승인했다 |
 | 구현, 완료 회신, 검수 | 실제 provider | 시나리오별 테스트 표와 검증 종류를 나눈 보고. 매니저가 다시 실행해 검수했다 |
-| 병합·보관 | 실제 provider | Codex `workspace-write`가 `.git`에 쓰지 못해 매니저가 `상태: 막힘`으로 리더에게 병합 명령을 넘겼다. 안내에 이 단계를 더했다(`name-who-merges`) |
+| 병합·보관 | 실제 provider | 이 컴퓨터의 Codex 설정(`workspace-write`)에서는 `.git`에 쓰지 못해 매니저가 `상태: 막힘`으로 리더에게 병합 명령을 넘겼다. 안내에 매니저의 병합·보관 단계를 더했고(`name-who-merges`, `merge-by-manager`), 쓰기 권한은 사용자가 역할 환경에서 연다 |
 | 0.6.0에서 올리기: `guidance` → `setup` → healthy | 실제 바이너리, 격리 HOME | 낡은 8개 파일을 지목했고, 역할 지침은 블록 밖이 그대로이며 백업이 남았다 |
 | 역할 이름 바꾸기 뒤 `roles.leftover` | 실제 바이너리, 격리 HOME | 받지 않은 1건과 폴더, 지침을 알리고 지우지 않았다 |
 
