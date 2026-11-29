@@ -404,6 +404,7 @@ product = "docs/product"
 ```
 
 - 패턴은 그 폴더 기준이다. `*.md`는 그 폴더의 파일만, `**/*.md`는 하위 폴더까지 포함한다.
+- 쉼표로 대안을 나열하거나(`*.md,*.txt`) 중괄호로 묶는다(`{guides,adr}/**/*.md`). 내장 검색과 QMD가 같은 문서를 대상으로 삼는다.
 - 패턴 없이 `docs`와 `docs/adr`을 함께 적으면 `docs/adr`의 문서가 두 번 색인된다. `orai doctor`가 `shelf.collections`로 알려 준다.
 - `collections`를 고친 뒤에는 `orai shelf stop && orai shelf refresh`를 실행한다. 새 묶음을 추가하고, 폴더나 패턴이 바뀐 묶음을 다시 등록하고, `orai.toml`에서 지운 묶음을 색인에서 뺀다. 다른 묶음과 모델, DB 파일은 그대로 둔다.
 - `recover`는 서버만 다시 켜므로 색인을 고치지 않는다. 선언과 색인이 다르면 무엇이 다른지 알려 주고 위 명령을 안내한다.

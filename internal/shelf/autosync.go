@@ -146,7 +146,8 @@ func (s *Settings) covers(path string) bool {
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
 		}
-		if MatchPattern(s.Patterns[name], filepath.ToSlash(rel)) {
+		// AutoSync runs for QMD only, and QMD never indexes these paths.
+		if MatchPattern(s.Patterns[name], filepath.ToSlash(rel)) && !skippedByQMD(rel) {
 			return true
 		}
 	}
