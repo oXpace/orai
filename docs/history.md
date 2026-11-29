@@ -273,6 +273,10 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 미검증: Linux의 실제 QMD, 다른 QMD 버전의 제외 목록.
 
+### 2026-11-29, 0.7.0 배포
+
+trunk `a402c3f`(CI 통과)에서 Release `0.7.0`을 게시했다. release 워크플로가 `orai_0.7.0_darwin_arm64.tar.gz`, `linux_amd64`, `linux_arm64` 세 개를 첨부했다(Intel Mac 빌드는 없다). 빈 폴더에서 격리한 mise 2026.11.14로 `mise use github:oXpace/orai@0.7.0` → `orai --version`(`orai 0.7.0`) → `orai setup --no-tools`를 실행해 확인했다. Linux 바이너리는 실행해 보지 않았다.
+
 ### 2026-11-29, 메시지 명령의 글 기본 출력
 
 실제 역할 세션에서 에이전트가 `orai inbox`의 JSON을 Python으로 풀어 본문만 읽었다. 사용자 요청으로 `inbox`·`send`·`reply`·`status`의 기본 출력을 글로 바꾸고 JSON은 `--json`에 두었다(change `print-text-by-default`). GitHub CLI(`--json`), OpenSpec CLI(`--json`), kubectl(`-o json`)이 같은 방식이다. 검증은 fake·fixture 테스트(글 출력, `--json`의 이전 JSON, 한도 안내, 역할 하나의 `status --json`)다. 실제 세션에서 에이전트가 글 출력을 그대로 읽는지는 미검증이다.
