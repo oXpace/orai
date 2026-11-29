@@ -33,7 +33,7 @@ func nextStep(p *project.Project, role config.Role) string {
 		}
 		return add + " (from the project folder)"
 	}
-	return fmt.Sprintf("Fix the worktree, or `orai run %s --fresh` for a new conversation", role.Name)
+	return fmt.Sprintf("Fix what the reason names, or `orai run %s --fresh` for a new conversation", role.Name)
 }
 
 // notHere reports a role this computer has never run: its worktree folder does not exist

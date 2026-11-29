@@ -76,3 +76,16 @@ func TestManagerEngineerPresetNamesTheLeader(t *testing.T) {
 		}
 	}
 }
+
+// 시나리오: 병합·보관 (실제 Codex 매니저가 .git에 쓰지 못했다, 2026-11-29 #10)
+func TestWorkflowSaysWhoMergesWhenARoleCannotWriteGit(t *testing.T) {
+	_, section, _ := strings.Cut(scaffold.Template("skill-workflow.md"), "\n## 역할 사이에서\n")
+	for _, want := range []string{"8. 병합·보관", "`.git`에 쓰지 못한다", "리더에게 병합할 커밋과 명령"} {
+		if !strings.Contains(section, want) {
+			t.Errorf("hand-off lacks %q", want)
+		}
+	}
+	if !strings.Contains(scaffold.Template("manager.md"), "`.git`에 쓸 수 없으면 리더에게") {
+		t.Error("manager guide does not say who merges")
+	}
+}
