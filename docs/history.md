@@ -273,6 +273,10 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 미검증: Linux의 실제 QMD, 다른 QMD 버전의 제외 목록.
 
+### 2026-11-29, 0.7.1 배포
+
+0.7.0을 Pockets에 올린 출력에서 나온 정리(내부 명령 숨김, 표시와 색, OpenSpec·엔진 안내, 빈 흔적의 정보 처리)를 PR 33으로 머지하고, trunk `2e9e9e3`(CI 통과)에서 Release `0.7.1`을 게시했다. 바이너리 세 개가 첨부됐고, 빈 폴더에서 격리한 mise로 `mise use github:oXpace/orai@0.7.1` → `orai 0.7.1` → `orai setup --no-tools`(새 `orai.toml`에 `engine = "builtin"`)를 확인했다. Pockets의 실제 출력과 Linux 바이너리 실행은 확인하지 않았다.
+
 ### 2026-11-29, 0.7.0 배포
 
 trunk `a402c3f`(CI 통과)에서 Release `0.7.0`을 게시했다. release 워크플로가 `orai_0.7.0_darwin_arm64.tar.gz`, `linux_amd64`, `linux_arm64` 세 개를 첨부했다(Intel Mac 빌드는 없다). 빈 폴더에서 격리한 mise 2026.11.14로 `mise use github:oXpace/orai@0.7.0` → `orai --version`(`orai 0.7.0`) → `orai setup --no-tools`를 실행해 확인했다. Linux 바이너리는 실행해 보지 않았다.
