@@ -30,7 +30,15 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 		return checks
 	}
 	// The index and server first, then what the project's own MCP settings say about it.
-	return append(diagnose(s, deep), registration(s, deep))
+	checks := append(diagnose(s, deep), registration(s, deep))
+	if p.Config.Shelf.Engine == "" {
+		// Chosen by the index this computer happens to have: say so, so the choice can be
+		// written down (other computers and new checkouts get the built-in search).
+		checks = append(checks, doctor.New("shelf.engine", doctor.Healthy,
+			"QMD is in use because this computer has its index; orai.toml names no engine",
+			"Keep it with `engine = \"qmd\"` under [integrations.shelf], or switch with `engine = \"builtin\"` and `orai shelf stop`"))
+	}
+	return checks
 }
 
 func diagnose(s *Settings, deep bool) []doctor.Check {

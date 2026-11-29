@@ -19,11 +19,10 @@ import (
 	"github.com/oXpace/orai/internal/state"
 )
 
-// runCommand executes argv (the qmd.run equivalent): it prints "+ argv" to out, then
-// runs the command with cwd set to the project root and settings.Env(). Tests replace
+// runCommand executes argv (the qmd.run equivalent) with cwd set to the project root and
+// settings.Env(). The command line is not printed; a failure names it. Tests replace
 // this var so lifecycle() never spawns a real qmd.
 var runCommand = func(out io.Writer, argv []string, s *Settings, capture bool) (string, error) {
-	fmt.Fprintln(out, "+ "+strings.Join(argv, " "))
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = s.Project.Root
 	cmd.Env = s.Env()
@@ -298,8 +297,8 @@ var verify = func(s *Settings, out io.Writer) error {
 	var failed []string
 	next := ""
 	for _, c := range checks {
-		fmt.Fprintf(out, "%9s  %s: %s\n", c.Status, c.Component, c.Reason)
 		if c.Status != doctor.Healthy {
+			fmt.Fprintf(out, "%9s  %s: %s\n", c.Status, c.Component, c.Reason)
 			failed = append(failed, c.Component+" "+c.Status)
 			if next == "" {
 				next = c.NextAction

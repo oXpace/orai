@@ -44,10 +44,12 @@ func SetupStep(p *project.Project, out io.Writer) string {
 	if exists(s.ConfigFile) && exists(s.DB) {
 		action = "recover"
 	}
-	if err := lifecycleCall(p, action, out); err != nil {
+	// Setup shows one line per step: the lifecycle's own progress and check lines stay
+	// out of it, and a failure carries the failed checks and the next step.
+	if err := lifecycleCall(p, action, io.Discard); err != nil {
 		return fmt.Sprintf("shelf: %s failed: %v", action, err)
 	}
-	return fmt.Sprintf("shelf: ready (%s)", action)
+	return fmt.Sprintf("shelf: ready (%s) at %s", action, s.Endpoint)
 }
 
 // hasMarkdown reports whether folder contains a *.md file at any depth. Matches

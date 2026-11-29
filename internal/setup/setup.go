@@ -17,6 +17,7 @@ import (
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/scaffold"
+	"github.com/oXpace/orai/internal/style"
 )
 
 // Run plans and applies `orai setup` on root, then reports tool steps and a diagnosis to
@@ -41,14 +42,14 @@ func Run(
 		return 1, err
 	}
 
-	fmt.Fprintf(out, "Project: %s\n", root)
+	fmt.Fprintf(out, "Project: %s\n", style.Paint(style.Enabled(out), style.Bold, root))
 
 	if dryRun {
 		for _, action := range actions {
-			fmt.Fprintln(out, "Would: "+action.Description)
+			mark(out, "·", style.Dim, "Would: "+action.Description)
 		}
 		for _, note := range notes {
-			fmt.Fprintln(out, "Note: "+note)
+			mark(out, "!", style.Yellow, "Note: "+note)
 		}
 		if len(actions) == 0 {
 			fmt.Fprintln(out, "Already current.")
@@ -59,12 +60,12 @@ func Run(
 	}
 
 	if err := scaffold.Apply(root, actions, func(action scaffold.Action) {
-		fmt.Fprintln(out, "Applied: "+action.Description)
+		mark(out, "✓", style.Green, "Applied: "+action.Description)
 	}); err != nil {
 		return 1, err
 	}
 	if len(actions) == 0 {
-		fmt.Fprintln(out, "Files already current.")
+		mark(out, "✓", style.Green, "Files already current.")
 	}
 
 	proj, err := project.Load(root)
@@ -81,10 +82,10 @@ func Run(
 		lines = []string{"openspec, shelf, codegraph: skipped (--no-tools)"}
 	}
 	for _, line := range lines {
-		fmt.Fprintln(out, line)
+		stepLine(out, line)
 	}
 	for _, note := range notes {
-		fmt.Fprintln(out, "Note: "+note)
+		mark(out, "!", style.Yellow, "Note: "+note)
 	}
 
 	// The same view as `orai doctor`, limited to what still needs attention.

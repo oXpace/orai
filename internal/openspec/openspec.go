@@ -108,7 +108,11 @@ func initialized(root string) bool {
 func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	cfg := p.Config.OpenSpec
 	if cfg == nil {
-		return []doctor.Check{doctor.New(Component, doctor.NotConfigured, "no [integrations.openspec] in orai.toml", "")}
+		next := ""
+		if undeclared(p.Root) {
+			next = undeclaredHint
+		}
+		return []doctor.Check{doctor.New(Component, doctor.NotConfigured, "no [integrations.openspec] in orai.toml", next)}
 	}
 	binary, err := lookPath("openspec")
 	if err != nil {
@@ -182,6 +186,9 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 func SetupStep(p *project.Project) string {
 	cfg := p.Config.OpenSpec
 	if cfg == nil {
+		if undeclared(p.Root) {
+			return "openspec: not configured (" + undeclaredHint + ")"
+		}
 		return "openspec: not configured"
 	}
 	binary, err := lookPath("openspec")
@@ -203,4 +210,13 @@ func SetupStep(p *project.Project) string {
 		return "openspec: init failed: " + err.Error()
 	}
 	return "openspec: set up (specs in " + config.OpenSpecSpecs + ", workflow in the Orai skill)"
+}
+
+// undeclaredHint is said when a project keeps OpenSpec files but does not declare it:
+// setup never edits an existing orai.toml, so the table has to be added by hand.
+const undeclaredHint = "openspec/ is here: add `[integrations.openspec]` to orai.toml for spec checks and quiet role sessions"
+
+func undeclared(root string) bool {
+	info, err := os.Stat(filepath.Join(root, config.OpenSpecDir))
+	return err == nil && info.IsDir()
 }
