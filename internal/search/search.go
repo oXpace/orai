@@ -124,6 +124,9 @@ func docs(p *project.Project, o Options, asked bool, r *Result) Source {
 	if out.Missing != "" {
 		src.Notes = append(src.Notes, out.Missing+": orai doctor")
 	}
+	if out.Skipped > 0 {
+		src.Notes = append(src.Notes, fmt.Sprintf("%d document(s) are in paths QMD does not index (node_modules, vendor, dist, build, dot names) and were not searched: use rg for those", out.Skipped))
+	}
 	if n := len(out.Stale); n > 0 {
 		src.Notes = append(src.Notes, fmt.Sprintf("%d document(s) changed since the last sync, so the index may be behind (%s): orai shelf sync",
 			n, strings.Join(first(out.Stale, 3), ", ")))

@@ -33,6 +33,8 @@ type SearchOutcome struct {
 	Fix    string   `json:"fix,omitempty"`
 	Stale  []string `json:"stale,omitempty"` // documents changed since the last sync
 	Port   int      `json:"port,omitempty"`
+	// QMD only: documents in paths QMD never indexes, which it therefore cannot return.
+	Skipped int `json:"skipped,omitempty"`
 	// Built-in search only: declared collection folders that do not exist.
 	Missing string `json:"missing,omitempty"`
 	Hits    []Hit  `json:"hits"`
@@ -67,6 +69,7 @@ func Search(s *Settings, query string, limit int, also ...string) SearchOutcome 
 	hits, reason, fix := engineSearch(s, phrasings, limit)
 	if reason == "" {
 		outcome.Mode, outcome.Hits = "engine", hits
+		_, outcome.Skipped = s.qmdDocuments()
 		return outcome
 	}
 	outcome.Mode, outcome.Reason, outcome.Fix = "keyword", reason, fix
@@ -94,6 +97,9 @@ func engineSearch(s *Settings, phrasings []string, limit int) ([]Hit, string, st
 		return nil, fmt.Sprintf("the shelf server did not answer: %v", err), "orai shelf stop && orai shelf recover"
 	}
 	if mismatch := identity(status, s); mismatch != "" {
+		if reason, next, empty := unidentifiable(status, s); empty {
+			return nil, reason, next
+		}
 		return nil, fmt.Sprintf("port %d serves another index (%s)", s.Port, mismatch), "orai doctor"
 	}
 	if absent := unindexed(status, s); len(absent) > 0 {
@@ -179,9 +185,82 @@ func (s *Settings) Documents() []string {
 }
 
 // MatchPattern reports whether a slash-separated path inside a collection matches its
-// pattern: path.Match per segment, with "**" standing for any number of folders.
+// pattern as QMD reads it: alternatives separated by top-level commas, {a,b} expanded,
+// then path.Match per segment with "**" standing for any number of folders.
 func MatchPattern(pattern, rel string) bool {
-	return matchSegments(strings.Split(pattern, "/"), strings.Split(rel, "/"))
+	parts := strings.Split(rel, "/")
+	for _, alternative := range splitTop(pattern, ',') {
+		alternative = strings.TrimSpace(alternative) // QMD trims each part
+		if alternative == "" {
+			continue
+		}
+		for _, expanded := range expandBraces(alternative) {
+			if matchSegments(strings.Split(expanded, "/"), parts) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// splitTop splits s at sep outside {} and [] (QMD's splitGlobMask).
+func splitTop(s string, sep rune) []string {
+	var parts []string
+	braces, brackets, start := 0, 0, 0
+	for i, ch := range s {
+		switch {
+		case ch == '{':
+			braces++
+		case ch == '}' && braces > 0:
+			braces--
+		case ch == '[':
+			brackets++
+		case ch == ']' && brackets > 0:
+			brackets--
+		case ch == sep && braces == 0 && brackets == 0:
+			parts = append(parts, s[start:i])
+			start = i + len(string(sep))
+		}
+	}
+	return append(parts, s[start:])
+}
+
+// expandBraces expands the first {a,b} group with a top-level comma, recursively. A group
+// without one, such as "{a}", stays literal, as in fast-glob.
+func expandBraces(s string) []string {
+	for open := 0; open < len(s); open++ {
+		if s[open] == '[' {
+			if end := strings.IndexByte(s[open+1:], ']'); end >= 0 {
+				open += end + 1
+			}
+			continue
+		}
+		if s[open] != '{' {
+			continue
+		}
+		depth := 0
+		for end := open; end < len(s); end++ {
+			switch s[end] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+			}
+			if depth != 0 {
+				continue
+			}
+			options := splitTop(s[open+1:end], ',')
+			if len(options) < 2 {
+				break
+			}
+			var out []string
+			for _, option := range options {
+				out = append(out, expandBraces(s[:open]+option+s[end+1:])...)
+			}
+			return out
+		}
+	}
+	return []string{s}
 }
 
 func matchSegments(pattern, parts []string) bool {
@@ -222,7 +301,8 @@ func (s *Settings) staleDocuments() []string {
 		}
 	}
 	var stale []string
-	for _, path := range s.Documents() {
+	indexable, _ := s.qmdDocuments()
+	for _, path := range indexable {
 		if doc, err := os.Stat(path); err == nil && doc.ModTime().After(info.ModTime()) {
 			if rel, err := filepath.Rel(s.Project.Root, path); err == nil {
 				stale = append(stale, filepath.ToSlash(rel))

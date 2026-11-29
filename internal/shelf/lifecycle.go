@@ -61,6 +61,9 @@ var ownServerRunning = func(s *Settings) (bool, error) {
 		return false, err
 	}
 	if mismatch := identity(status, s); mismatch != "" {
+		if reason, next, empty := unidentifiable(status, s); empty {
+			return false, fmt.Errorf("%s. Left untouched. %s", reason, next)
+		}
 		return false, fmt.Errorf("port %d serves another index (%s). Left untouched; set integrations.shelf.port.",
 			s.Port, mismatch)
 	}
@@ -91,6 +94,9 @@ func Lifecycle(p *project.Project, action string, out io.Writer) error {
 // keeps the engine's output out of the role's terminal.
 func lifecycle(s *Settings, action string, out io.Writer) error {
 	for _, name := range s.collectionNames() {
+		if action == "stop" {
+			break // stopping a server needs no documents, and doctor advises it
+		}
 		path := s.Collections[name]
 		info, err := os.Stat(path)
 		if err != nil || !info.IsDir() {

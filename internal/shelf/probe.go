@@ -23,7 +23,11 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	}
 	s := NewSettings(p)
 	if !s.usesQMD() {
-		return diagnoseBuiltIn(s, deep)
+		checks := diagnoseBuiltIn(s, deep)
+		if left, found := leftoverServer(s); found {
+			checks = append(checks, left)
+		}
+		return checks
 	}
 	// The index and server first, then what the project's own MCP settings say about it.
 	return append(diagnose(s, deep), registration(s, deep))
@@ -98,9 +102,12 @@ var probe = func(s *Settings, deep bool) []doctor.Check {
 	checks = append(checks, doctor.New(c+".mcp", doctor.Healthy, "MCP initialize and status succeeded", ""))
 
 	if mismatch := identity(status, s); mismatch != "" {
-		checks = append(checks, doctor.New(c+".identity", doctor.Blocked,
-			fmt.Sprintf("port %d serves another index: %s", s.Port, mismatch),
-			"That server is left untouched. Set integrations.shelf.port in orai.toml to a free port, then `orai shelf recover`"))
+		reason, next, empty := unidentifiable(status, s)
+		if !empty {
+			reason = fmt.Sprintf("port %d serves another index: %s", s.Port, mismatch)
+			next = "That server is left untouched. Set integrations.shelf.port in orai.toml to a free port, then `orai shelf recover`"
+		}
+		checks = append(checks, doctor.New(c+".identity", doctor.Blocked, reason, next))
 		return checks
 	}
 	checks = append(checks, doctor.New(c+".identity", doctor.Healthy, "server indexes this project's collections", ""))

@@ -242,7 +242,7 @@ func identity(status map[string]any, s *Settings) string {
 const unindexedFix = "orai shelf sync (after adding a collection: orai shelf stop && orai shelf refresh)"
 
 // unindexed lists declared collections that have documents on disk but none in the
-// index. QMD skips blank files, so those are not documents it could have indexed.
+// index. QMD skips blank files and some paths (skippedByQMD), so those do not count.
 func unindexed(status map[string]any, s *Settings) []string {
 	list, _ := status["collections"].([]any)
 	have := map[string]bool{}
@@ -258,7 +258,8 @@ func unindexed(status map[string]any, s *Settings) []string {
 		}
 		only := *s
 		only.Collections = map[string]string{name: s.Collections[name]}
-		for _, path := range only.Documents() {
+		indexable, _ := only.qmdDocuments()
+		for _, path := range indexable {
 			// A file that cannot be read is not known to be blank, so it counts.
 			if data, err := os.ReadFile(path); err != nil || strings.TrimSpace(string(data)) != "" {
 				names = append(names, name)
