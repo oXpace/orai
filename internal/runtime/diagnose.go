@@ -78,8 +78,12 @@ func Diagnose(p *project.Project) []doctor.Check {
 		checks = append(checks, doctor.New("project", doctor.Healthy, reason, "").WithDetail(detail))
 	}
 	if len(p.Config.Roles) == 0 {
-		return append(checks, doctor.New("mail", doctor.NotConfigured, "no roles in orai.toml yet",
+		checks = append(checks, doctor.New("mail", doctor.NotConfigured, "no roles in orai.toml yet",
 			"`orai setup --role NAME=PROVIDER` adds one (for example --role lead=codex --role dev=claude)"))
+		if check, ok := leftover(p); ok {
+			checks = append(checks, check)
+		}
+		return checks
 	}
 	root := mail.Root(p.MailRoot())
 	switch missing := root.Missing(p.Config.Handles()); {
@@ -135,6 +139,9 @@ func Diagnose(p *project.Project) []doctor.Check {
 			reason, detail["session_id"] = "exact resume ready", saved["session_id"]
 		}
 		checks = append(checks, doctor.New("role."+name, doctor.Healthy, reason, "").WithDetail(detail))
+	}
+	if check, ok := leftover(p); ok {
+		checks = append(checks, check)
 	}
 	return checks
 }
