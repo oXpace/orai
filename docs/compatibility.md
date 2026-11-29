@@ -6,11 +6,12 @@
 
 | 대상 | 범위 |
 |---|---|
-| macOS arm64 | 개발·검증 환경. 코어 테스트와 실제 provider 실행 대상 |
-| Linux x64/arm64 | 코어 테스트(CI) 대상. 실제 Codex/Claude 실행은 미검증 |
-| Windows | 지원하지 않음 (`flock`, POSIX 신호, 파일 권한, `link(2)` 배달에 의존) |
+| macOS arm64 (Apple Silicon) | 1순위. 개발·검증 환경. 코어 테스트와 실제 provider 실행 대상 |
+| Linux x64/arm64 | 2순위. 코어 테스트(CI) 대상. 실제 Codex/Claude 실행은 미검증 |
+| Windows | 예정. 지금은 지원하지 않음 (`flock`, POSIX 신호, 파일 권한, `link(2)` 배달에 의존) |
+| macOS x64 (Intel) | 0.7.0부터 지원하지 않음. 릴리스 바이너리를 만들지 않는다 |
 
-Orai는 Go 단일 실행 파일이다. 릴리스는 darwin/linux × arm64/amd64로 빌드하며(`CGO_ENABLED=0`), 실행에 별도 런타임이 필요 없다. 외부 Go 의존성은 `github.com/BurntSushi/toml`(설정 파싱)과 `github.com/fsnotify/fsnotify`(메일함 변경 감시) 두 개다.
+Orai는 Go 단일 실행 파일이다. 릴리스는 darwin/arm64, linux/amd64, linux/arm64로 빌드하며(`CGO_ENABLED=0`), 실행에 별도 런타임이 필요 없다. 외부 Go 의존성은 `github.com/BurntSushi/toml`(설정 파싱)과 `github.com/fsnotify/fsnotify`(메일함 변경 감시) 두 개다.
 
 ## 개발 도구 (mise 관리)
 
