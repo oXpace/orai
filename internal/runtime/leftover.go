@@ -3,6 +3,7 @@ package runtime
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -27,20 +28,28 @@ func leftover(p *project.Project) (doctor.Check, bool) {
 	}
 	guides := map[string]bool{}
 	for _, role := range p.Config.Roles {
-		guides[filepath.ToSlash(role.Guide)] = true
+		guides[path.Clean(filepath.ToSlash(role.Guide))] = true
 	}
 	var parts []string
 	var mailboxes []string
+	gone := map[string]bool{} // names a removed role left a mailbox or state under
 	root := mail.Root(p.MailRoot())
 	if entries, err := os.ReadDir(root.Path("agents")); err == nil {
 		for _, e := range entries {
 			if !e.IsDir() || declared[e.Name()] {
 				continue
 			}
-			unread, _ := os.ReadDir(root.Path("agents", e.Name(), "inbox", "new"))
+			entries, _ := os.ReadDir(root.Path("agents", e.Name(), "inbox", "new"))
+			unread := 0
+			for _, m := range entries {
+				if m.Type().IsRegular() && strings.HasSuffix(m.Name(), ".md") {
+					unread++
+				}
+			}
 			box := shown(p, root.Path("agents", e.Name(), "inbox", "new"))
-			parts = append(parts, fmt.Sprintf("mailbox %s (%d unread in %s)", e.Name(), len(unread), box))
+			parts = append(parts, fmt.Sprintf("mailbox %s (%d unread in %s)", e.Name(), unread, box))
 			mailboxes = append(mailboxes, e.Name())
+			gone[e.Name()] = true
 		}
 	}
 	if entries, err := os.ReadDir(p.RolesDir()); err == nil {
@@ -50,12 +59,16 @@ func leftover(p *project.Project) (doctor.Check, bool) {
 				continue
 			}
 			parts = append(parts, "saved conversation "+shown(p, filepath.Join(p.RolesDir(), e.Name())))
+			gone[name] = true
 		}
 	}
 	if entries, err := os.ReadDir(filepath.Join(p.Root, filepath.FromSlash(GuideDir))); err == nil {
 		for _, e := range entries {
+			// Only a guide named after a role that left a mailbox or state: other notes
+			// kept there are the project's.
 			rel := GuideDir + "/" + e.Name()
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") && !guides[rel] {
+			name, isGuide := strings.CutSuffix(e.Name(), ".md")
+			if !e.IsDir() && isGuide && gone[name] && !guides[rel] {
 				parts = append(parts, "guide "+rel)
 			}
 		}

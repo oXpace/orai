@@ -42,7 +42,14 @@ func TestDiagnoseNamesWhatAnUndeclaredRoleLeftWithoutRemovingIt(t *testing.T) {
 	_ = os.MkdirAll(filepath.Dir(guide), 0o755)
 	_ = os.WriteFile(guide, []byte("# old\n"), 0o644)
 
+	note := filepath.Join(dir, ".agents", "roles", "README.md")
+	_ = os.WriteFile(note, []byte("notes\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(filepath.Dir(unread), ".DS_Store"), []byte("x"), 0o600)
+
 	got, ok := leftover()
+	if strings.Contains(got, "README.md") {
+		t.Fatalf("a project note was taken for a leftover guide: %q", got)
+	}
 	if !ok || !strings.HasPrefix(got, "degraded|") || !strings.Contains(got, "old") ||
 		!strings.Contains(got, "1 unread") || !strings.Contains(got, ".agents/roles/old.md") ||
 		!strings.Contains(got, "inbox/new") {
@@ -51,6 +58,16 @@ func TestDiagnoseNamesWhatAnUndeclaredRoleLeftWithoutRemovingIt(t *testing.T) {
 	for _, path := range []string{unread, p.RoleFiles("old").State(), guide} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("doctor removed %s", path)
+		}
+	}
+
+	dotted := writeProject(t, t.TempDir(), strings.Replace(twoRoles, `guide = "docs/dev.md"`, `guide = "./.agents/roles/dev.md"`, 1))
+	_ = mail.Init(mail.Root(dotted.MailRoot()), dotted.Config.Handles())
+	_ = os.MkdirAll(filepath.Join(dotted.Root, ".agents", "roles"), 0o755)
+	_ = os.WriteFile(filepath.Join(dotted.Root, ".agents", "roles", "dev.md"), []byte("# dev\n"), 0o644)
+	for _, c := range Diagnose(dotted) {
+		if c.Component == "roles.leftover" {
+			t.Fatalf("a guide written as ./path was taken for a leftover: %+v", c)
 		}
 	}
 
