@@ -15,7 +15,6 @@ jobs:
       matrix:
         include:
           - { goos: darwin, goarch: arm64 }
-          - { goos: darwin, goarch: amd64 }
           - { goos: linux, goarch: amd64 }
           - { goos: linux, goarch: arm64 }
     runs-on: ubuntu-24.04
