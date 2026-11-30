@@ -67,6 +67,10 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   history/                  --fresh나 /clear로 교체된 이전 상태
   backups/<stamp>/          setup이 수정한 파일의 원본
   shelf/                    QMD를 켰을 때 이 프로젝트 전용 설정·DB
+  jobs/run.lock             job 실행 자리 (flock; mise와 task 자식에 상속, 내용은 보유 job ID)
+  jobs/<ID>/job.json        job 기록: task, 역할, worktree, 상태, 시각, task 종료 코드, HEAD·내용 해시
+  jobs/<ID>/alive.lock      job을 관리하는 Orai의 생존 표시 (자식에 넘기지 않음)
+  jobs/<ID>/output.log      mise 출력
 .agent-mail/<session>/       프로젝트 메일함 (AMQ schema 1 호환, 0700/0600)
   meta/config.json          {"agents": [...], "created_utc", "version": 1}
   agents/<handle>/inbox/{tmp,new,cur}/<id>.md
@@ -166,6 +170,7 @@ orai run <role>
 | `internal/config` | `orai.toml` schema 검증 |
 | `internal/state` | 원자적 저장, 역할 lock, 이전 상태 이력 |
 | `internal/mail` | AMQ 호환 메일함: 전송·답장·목록·수신·읽기, 변경 감시, 받은·보낸 메시지 검색과 보기 |
+| `internal/job` | `orai job`: mise task 실행, 실행 자리와 생존 잠금, 제한 시간, 코드 상태 해시, 기록 |
 | `internal/runtime` | 실행·캡처·재개 검증, status, 프로젝트 진단 |
 | `internal/providers` | Codex·Claude 인자, Codex queue notifier |
 | `internal/channel` | Claude MCP 채널 (`orai _channel`) |

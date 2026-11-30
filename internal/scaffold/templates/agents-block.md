@@ -7,6 +7,7 @@
 | 프로젝트 문서·지난 메시지·코드 찾기 | `orai search` | `.agents/skills/orai/SKILL.md` (결과 자세히: `.agents/skills/orai/references/search.md`) |
 | 찾은 파일 줄이나 메시지 원문 읽기 | `orai read` | `.agents/skills/orai/SKILL.md` |
 | 다른 역할·사용자와 메시지 주고받기 | `orai inbox`, `orai send`, `orai reply` | `.agents/skills/orai/SKILL.md` |
+| 테스트·빌드를 프로젝트에 하나씩 실행하고 결과 공유 | `orai job run`, `orai job show` | `.agents/skills/orai/SKILL.md` |
 | 기능 작업을 시작·인계·보고할 때 (스펙과 테스트 우선) | OpenSpec (`openspec/`가 있을 때), 프로젝트 테스트 | `.agents/skills/orai/references/workflow.md` |
 | 도구 상태 확인·복구 | `orai doctor` | `.agents/skills/orai/references/diagnosis.md` |
 

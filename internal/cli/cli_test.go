@@ -262,3 +262,26 @@ func TestRoleAliasAndVersion(t *testing.T) {
 		t.Fatalf("status %+v", r)
 	}
 }
+
+func TestJobUsageErrorsExitTwo(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	for _, tc := range []struct {
+		argv []string
+		want string
+	}{
+		{[]string{"job", "run", "--project", p.Root}, "exactly one task"},
+		{[]string{"job", "run", "a", "b", "--project", p.Root}, "exactly one task"},
+		{[]string{"job", "run", "a", "--timeout", "soon", "--project", p.Root}, "--timeout"},
+		{[]string{"job", "show", "../../orai.toml", "--project", p.Root}, "not a job ID"},
+		{[]string{"job", "list", "--wait-timeout", "1m", "--project", p.Root}, "orai job run"},
+		{[]string{"job", "stop", "--project", p.Root}, "run|list|show"},
+	} {
+		if r := run("", tc.argv...); r.code != 2 || !strings.Contains(r.errOut, tc.want) {
+			t.Fatalf("%v: %+v", tc.argv, r)
+		}
+	}
+	if r := run("", "job", "list", "--project", p.Root); r.code != 0 || !strings.Contains(r.out, "no jobs yet") {
+		t.Fatalf("empty list: %+v", r)
+	}
+}

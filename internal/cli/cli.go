@@ -30,7 +30,7 @@ import (
 const exitUsage = 2
 
 var commands = map[string]bool{"setup": true, "run": true, "status": true, "doctor": true, "msg": true, "shelf": true,
-	"search": true, "read": true, "inbox": true, "send": true, "reply": true, "code": true,
+	"search": true, "read": true, "inbox": true, "send": true, "reply": true, "code": true, "job": true,
 	"_capture": true, "_channel": true, "help": true, "version": true}
 
 var shelfActions = map[string]bool{"init": true, "recover": true, "sync": true, "refresh": true, "check": true, "stop": true}
@@ -50,6 +50,8 @@ what agents use (inside role sessions or not):
   reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json]
                         Messages (outside a role session add --as user; the body
                         defaults to piped stdin). ` + "`orai msg inbox|send|reply`" + ` is the same
+  job run <task> | job list | job show <ID>
+                        Run a mise task one job at a time per project and keep its result
 
 setting up and operating:
   setup [--role NAME=PROVIDER ...] [--preset NAME[:SLOT=ROLE,...]] [--dry-run] [--no-tools]
@@ -284,7 +286,7 @@ More: ` + doctor.DocsURL + `/operations.md
 // commandHelp is what `orai <command> --help` prints.
 var commandHelp = map[string]string{
 	"setup": setupHelp, "run": runHelp, "status": statusHelp, "doctor": doctorHelp, "msg": msgHelp, "shelf": shelfHelp,
-	"search": searchHelp, "read": readHelp, "inbox": msgHelp, "send": msgHelp, "reply": msgHelp, "code": codeHelp,
+	"search": searchHelp, "read": readHelp, "inbox": msgHelp, "send": msgHelp, "reply": msgHelp, "code": codeHelp, "job": jobHelp,
 }
 
 func init() {
@@ -393,6 +395,8 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 		return runRead(rest, stdout)
 	case "code":
 		return runCode(rest, stdout)
+	case "job":
+		return runJob(rest, stdout, stderr)
 	case "shelf":
 		if o, err := parse(rest, map[string]bool{"project": true}); err == nil && len(o.args) == 0 {
 			fmt.Fprint(stdout, shelfHelp)
@@ -422,7 +426,7 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 // after `--`, and not as the value of the preceding flag, e.g. `--body --help`).
 func wantsHelp(argv []string) bool {
 	o, _ := parse(argv, map[string]bool{"project": true, "preset": true, "branch": true, "role": true, "as": true,
-		"limit": true, "body": true, "file": true, "kind": true, "thread": true, "in": true, "also": true,
+		"limit": true, "body": true, "file": true, "kind": true, "thread": true, "in": true, "also": true, "timeout": true, "wait-timeout": true,
 		"dry-run": false, "no-tools": false, "local": false, "fresh": false, "quiet": false, "q": false, "deep": false, "json": false, "peek": false, "again": false})
 	return o.flag("help")
 }

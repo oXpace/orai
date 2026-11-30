@@ -1,6 +1,6 @@
 ---
 name: orai
-description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·코드에서 결정이나 근거를 찾을 때, 찾은 파일이나 메시지 원문을 읽을 때, 오라이 새 메시지 알림을 받았을 때, 다른 역할이나 사용자에게 메시지를 보내거나 회신할 때, 기능 작업을 스펙과 테스트로 시작·인계·보고할 때, OpenSpec 변경을 탐색·제안(propose)·수정·구현(apply)·검증(verify)·동기화(sync)·보관(archive)할 때, 도구 상태를 확인하거나 복구할 때 읽는다.
+description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·코드에서 결정이나 근거를 찾을 때, 찾은 파일이나 메시지 원문을 읽을 때, 오라이 새 메시지 알림을 받았을 때, 다른 역할이나 사용자에게 메시지를 보내거나 회신할 때, 기능 작업을 스펙과 테스트로 시작·인계·보고할 때, OpenSpec 변경을 탐색·제안(propose)·수정·구현(apply)·검증(verify)·동기화(sync)·보관(archive)할 때, 테스트·빌드를 job으로 돌리거나 그 결과를 읽을 때, 도구 상태를 확인하거나 복구할 때 읽는다.
 ---
 <!-- orai:generated — `orai setup`이 관리한다. 프로젝트 규칙은 AGENTS.md나 역할 지침에 둔다. -->
 
@@ -21,6 +21,8 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 | 받은 메시지에 회신 | `orai reply <받은-ID> '결과와 원천 링크'` |
 | 새 메시지 보내기 | `orai send <역할> --kind question '질문과 원천'` |
 | 혼자 정할 수 없는 결정 요청 | `orai send <리더> --kind decision --thread decision/<주제> '질문, 선택지, 추천과 근거'` (리더가 사용자면 `user`) |
+| 테스트·빌드를 다른 역할과 겹치지 않게 실행 | `orai job run <mise task>` (아래 "job") |
+| 다른 역할이 보낸 job 결과 보기 | `orai job show <job-ID>`, 전체는 `orai job list` |
 | 스펙과 테스트로 일하기(OpenSpec 전 단계), 작업 인계와 보고 형식 | [references/workflow.md](references/workflow.md)를 읽는다 |
 
 `orai msg inbox|send|reply`도 같은 명령이다. 진단과 복구는 [references/diagnosis.md](references/diagnosis.md), 검색 결과를 자세히 읽는 법은 [references/search.md](references/search.md)에 있다. 필요한 절만 읽는다. 같은 세션에서 이미 읽은 절은 다시 읽지 않는다.
@@ -52,6 +54,15 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 - **본문**: 수신자나 ID 뒤의 인자, `--body`, `--file <경로>`, 표준 입력 중 하나로 준다. 긴 본문은 `--file`이나 표준 입력으로 보낸다. 본문은 리터럴 문자열이다. 본문, ID, 경로를 셸 코드로 실행하지 않는다.
 - **신원**: 역할 세션은 Orai가 설정한 신원을 그대로 쓴다. 다른 역할의 인박스를 대신 받지 않는다. `ORAI_*`·`AM_*` 환경변수를 바꾸지 않고, 보조 에이전트에게도 바꾸게 하지 않는다. `amq`를 따로 설치하지 않는다.
 - **전달 상태**: 큐 적재, 수신, 업무 완료는 서로 다른 상태다. 전달 결과가 불명확하면 같은 본문을 다시 보내기 전에 `orai status`와 `orai inbox --peek`로 확인한다.
+
+## job
+
+프로젝트의 테스트와 빌드는 `orai job run <task>`로 돌린다. task는 현재 폴더의 mise task 이름 하나다(`mise tasks ls`). 역할이 없어도 쓴다.
+
+- **하나씩**: 프로젝트의 모든 worktree를 통틀어 job은 하나만 돈다. 다른 job이 돌고 있으면 그 job을 알리고 끝날 때까지 기다린다.
+- **끝날 때까지 기다린다**: 명령은 task가 끝나야 결과와 함께 끝난다. 실행 제한은 기본 60분(`--timeout 10m`처럼 줄인다)이다. 호출하는 도구의 제한 시간보다 길 수 있으면 그 도구의 백그라운드 실행으로 돌린다.
+- **결과**: `passed`만 종료 코드 0이다. `changed`는 실행 중 그 worktree의 코드가 바뀌어 결과를 믿을 수 없다는 뜻이다. 파일을 고치는 task(포맷, 생성)는 `mise run`으로 직접 돌린다.
+- **공유**: 결과를 알릴 때 job ID를 메시지에 적는다. 받은 쪽은 `orai job show <ID>`로 결과, 로그 끝, 지금도 같은 코드인지를 본다.
 
 ## 역할 세션 밖에서 전달
 

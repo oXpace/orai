@@ -45,6 +45,11 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise.toml`의 버전을 이전 번호로 바꾸고 `orai setup`을 다시 실행한다.
 
+### 0.7.x → 0.8.0
+
+- `job`이 예약어가 됐다. 역할 이름이 `job`이면 `orai.toml`에서 이름을 바꾼다(메일함과 대화는 옛 이름에 남는다).
+- 그 밖에는 공통 절차(`orai setup`)만 하면 된다.
+
 ### 0.6.0 → 0.7.0
 
 0.3 이하에서는 바로 올릴 수 없다([0.3 이하에서 올릴 때](#03-이하에서-올릴-때)).
@@ -301,6 +306,22 @@ orai reply <받은-ID> [본문] [--kind K]
 `orai msg inbox|send|reply`도 같은 명령이고 출력도 같다. 이미 받은 메시지를 ID로 다시 받으면 본문 없이 머리말과 `already received`, 받은 시각만 나온다(`--json`은 `"already_received": true`). 알림은 보낸 뒤 회수할 수 없어서, 에이전트가 전체 수신으로 먼저 받은 메시지의 알림이 뒤늦게 도착할 수 있다. 이때 같은 일을 두 번 하지 않게 하기 위해서다. 일부러 다시 읽으려면 `orai read <ID>`나 `--again`을 쓴다.
 
 역할 세션 밖(Desktop)에서는 사용자 권한으로 `--as user`를 붙인다. 역할 세션 안에서는 `--as`를 쓸 수 없다. 본문 없이 대화형 터미널에서 실행하면 기다리지 않고 바로 오류를 낸다. 결과는 글로 출력한다. 메시지는 `orai read`와 같은 모양이고 보내기와 회신은 한 줄이다. `--json`을 붙이면 기록 전체를 JSON으로 출력한다(형태는 AMQ의 `send`/`list`/`drain`/`read`/`reply` 출력과 같다). 성공 0, 실패 1, 사용법 오류 2로 끝난다.
+
+## job (테스트·빌드 실행)
+
+```sh
+orai job run <task> [--timeout 60m] [--wait-timeout D]   # 현재 폴더의 mise task 하나
+orai job list
+orai job show <job-ID>
+```
+
+- 프로젝트의 모든 worktree를 통틀어 job은 하나씩 돈다. task 이름은 `mise tasks ls`의 이름과 정확히 같아야 하고, 패턴·여러 task·추가 인자는 받지 않는다(종료 코드 2). 의존 task는 mise가 같은 job 안에서 돌린다.
+- 명령은 호출한 프로세스의 자식으로, 호출한 폴더와 권한에서 돈다. 표준 입력은 받지 않는다. 출력은 `.orai/jobs/<ID>/output.log`에 쓰면서 화면에 보여 준다.
+- 기다림: 앞 job의 Orai가 살아 있거나 실행 기한 안이면 끝날 때까지 기다린다. 앞 job이 이미 끝났거나 Orai 없이 기한을 넘겼는데 자리가 1분 넘게 잡혀 있으면 `wait_timeout`으로 끝나고 `lsof .orai/jobs/run.lock`으로 남은 프로세스를 찾으라고 알린다. Orai는 그 프로세스를 죽이지 않는다.
+- 결과: `passed`(0), `failed`, `changed`(실행 중 HEAD나 무시되지 않는 파일이 바뀜), `timeout`, `wait_timeout`, `interrupted`, `error`(1). 다시 실행하지 않는다. `list`와 `show`는 지금 그 worktree가 같은 코드인지 함께 보여 준다.
+- 공유: job ID를 `orai send`나 `reply` 본문에 적는다.
+- 기록은 자동으로 지우지 않는다. 필요 없으면 `.orai/jobs/<ID>/`를 지운다. 실행 중이거나 기다리는 job의 폴더는 지우지 않는다.
+- 신뢰되지 않은 mise 설정은 `mise tasks ls`가 실패해 `error`로 끝난다. 그 worktree에서 `mise trust`를 실행한다.
 
 ## 진단
 

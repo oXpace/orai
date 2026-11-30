@@ -17,7 +17,7 @@ Orai는 Go 단일 실행 파일이다. 릴리스는 darwin/arm64, linux/amd64, l
 
 | 도구 | 버전 | 출처 |
 |---|---|---|
-| mise | 2026.10.0에서 확인 (`min_version` 2026.9.0) | 사용자 설치 |
+| mise | 2026.10.0에서 확인 (`min_version` 2026.9.0). `orai job`은 2026.11.14에서 `tasks ls --local --json`, `run --timeout`(SIGTERM 뒤 5초에 SIGKILL), task 종료 코드 전달, 실행 자리 fd 상속을 확인 | 사용자 설치 |
 | Go | 1.27.1 | `core:go`, `mise.lock` |
 | Orai (소비 프로젝트) | 프로젝트 `mise.toml` 고정 | `github:oXpace/orai` (mise github backend, GitHub Release의 바이너리) |
 

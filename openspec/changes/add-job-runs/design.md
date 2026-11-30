@@ -5,7 +5,7 @@
 - Orai에는 상주 프로세스가 없고, 역할은 각자의 worktree와 provider 권한에서 일한다.
 - 역할 실행은 `--add-dir <프로젝트 루트>`를 넘기므로 역할 worktree에서도 루트의 `.orai/`를 쓸 수 있다고 본다. 격리한 Codex 샌드박스에 같은 쓰기 범위를 준 실험에서는 flock이 됐고, 실제 역할 세션은 미검증이다.
 - mise task는 이미 프로젝트가 테스트와 빌드를 선언하는 자리다.
-- 아래 mise 동작은 2026.11.11(macOS)에서 실측했다. 2026.9.0은 `tasks ls --local --json`과 `run --timeout`이 문서에 있는 것만 확인했다.
+- 아래 mise 동작은 2026.11.11(macOS)에서 실측했고, 2026.11.14에서 종료 코드 전달과 `--timeout`(SIGTERM 뒤 5초에 SIGKILL)을 다시 확인했다(2026-11-30). 2026.9.0은 `tasks ls --local --json`과 `run --timeout`이 문서에 있는 것만 확인했다.
 
 ## Goals / Non-Goals
 
