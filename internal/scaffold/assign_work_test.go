@@ -87,3 +87,13 @@ func TestWorkflowHasTheManagerMergeAndArchive(t *testing.T) {
 		t.Error("manager guide does not merge")
 	}
 }
+
+// 시나리오: 생성된 스킬 (job)
+func TestSkillExplainsJobs(t *testing.T) {
+	skill := scaffold.Template("skill.md")
+	for _, want := range []string{"orai job run <task>", "끝날 때까지 기다린다", "백그라운드 실행", "orai job show <job-ID>"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("skill lacks %q", want)
+		}
+	}
+}

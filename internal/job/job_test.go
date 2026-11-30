@@ -345,3 +345,57 @@ func TestShort(t *testing.T) {
 		}
 	}
 }
+
+// holdSlot makes the slot look taken by a job whose Orai is gone: the record says
+// running until deadline, the slot names it, and this test holds the flock.
+func holdSlot(t *testing.T, l lab, deadline time.Time) {
+	t.Helper()
+	id := "2026-11-30T00-00-00.000Z_pid1_0badc0de"
+	r := &Record{Schema: 1, ID: id, Task: "ghost", Status: Running, Cwd: l.p.Root, Worktree: l.p.Root,
+		DeadlineAt: stamp(deadline)}
+	if err := write(l.p, r); err != nil {
+		t.Fatal(err)
+	}
+	f, err := openLock(runLock(l.p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	if ok, err := tryLock(f); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	f.Truncate(0)
+	f.WriteAt([]byte(id+"\n"), 0)
+}
+
+func TestDeadHolderIsWaitedForUntilItsDeadline(t *testing.T) {
+	l := newLab(t, true)
+	l.task(t, "next", "true")
+	holdSlot(t, l, time.Now().Add(600*time.Millisecond))
+	start := time.Now()
+	r, out, err := l.run(t, "next", Options{})
+	if err != nil || r.Status != WaitTimeout || !strings.Contains(out, "lsof") {
+		t.Fatalf("got %+v %v %q", r, err, out)
+	}
+	// Deadline (600ms) then StaleGrace (300ms): not the grace alone.
+	if waited := time.Since(start); waited < 800*time.Millisecond {
+		t.Fatalf("gave up after %v, before the holder's deadline and grace", waited)
+	}
+}
+
+func TestDeadHolderPastItsDeadlineEndsAfterTheGrace(t *testing.T) {
+	l := newLab(t, true)
+	l.task(t, "next", "true")
+	holdSlot(t, l, time.Now().Add(-time.Second))
+	start := time.Now()
+	r, _, err := l.run(t, "next", Options{})
+	if err != nil || r.Status != WaitTimeout {
+		t.Fatalf("got %+v %v", r, err)
+	}
+	if waited := time.Since(start); waited > 700*time.Millisecond {
+		t.Fatalf("waited %v for a holder past its deadline", waited)
+	}
+	if v, _ := Show(l.p, "2026-11-30T00-00-00.000Z_pid1_0badc0de"); v.Status != Interrupted || !v.LockHeld {
+		t.Fatalf("the dead holder: %+v", v)
+	}
+}

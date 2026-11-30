@@ -260,6 +260,18 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 ## 검증 기록
 
+### 2026-11-30, `orai job`과 `orai todo`·`orai review` (macOS, 0.8.0 개발 중)
+
+브랜치 `claude/project-thread-8r17bm`의 빌드를 격리한 HOME과 임시 프로젝트에서 실행했다.
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check` (job 18개, work 5개, CLI 테스트 포함) | 가짜 mise·임시 메일함 | 통과 |
+| `job run`: 통과, 실패(종료 코드 7 기록), 파일 생성 task의 `changed`, 패턴·없는 이름(2), job 안의 job, 두 job의 대기, `--timeout 2s`, `--wait-timeout 2s`, SIGINT, 자식이 자리를 잡은 채 남는 task, 의존 task | 실제 mise 2026.11.14 | 설계대로 동작 |
+| `todo`·`review` 형식, 회신 제한, `todo list` | 임시 메일함 | 통과 |
+
+미검증: 실제 역할 세션(Codex·Claude 샌드박스) 안의 `.orai` 쓰기와 도구 제한 시간, Linux, mise 2026.9.0, 실제 역할 사이의 `todo`·`review` 흐름. 이슈 후보다.
+
 ### 2026-11-22, QMD 경계 상태 (macOS)
 
 `2322fcd` 위의 브랜치 빌드와 실제 QMD 2.8.3을 격리한 HOME과 임시 프로젝트에서 실행했다.

@@ -96,7 +96,7 @@ func aliveLock(p *project.Project, id string) string {
 
 var idPattern = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z_pid\d+_[0-9a-f]{8}$`)
 
-func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+func stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z07:00") }
 
 func write(p *project.Project, r *Record) error {
 	return state.WriteJSON(filepath.Join(recordDir(p, r.ID), "job.json"), r)
@@ -158,15 +158,15 @@ func held(path string) bool {
 		return false
 	}
 	defer f.Close()
-	ok, err := tryLock(f)
-	if err != nil {
-		return false
+	// Shared, so two readers probing at once do not see each other as the holder.
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return true
 	}
-	if ok {
+	if err == nil {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		return false
 	}
-	return true
+	return false
 }
 
 // Run executes opt.Task in cwd as a job of p and returns its record. A *UsageError
@@ -176,6 +176,10 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	if strings.TrimSpace(opt.Task) == "" {
 		return nil, &UsageError{"usage: orai job run <task>"}
 	}
+	// From the start, so an interrupt while checking or waiting is recorded, not fatal.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(signals)
 	if located, err := project.Locate(cwd); err != nil || located != p.Root {
 		return nil, &UsageError{fmt.Sprintf("%s is not in the project %s or one of its worktrees", cwd, p.Root)}
 	}
@@ -214,10 +218,6 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 		_ = write(p, r)
 		return r, err
 	}
-
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(signals)
 
 	slot, err := openLock(runLock(p))
 	if err != nil {
@@ -461,7 +461,22 @@ type View struct {
 	LockHeld bool  `json:"lock_held"`
 }
 
-func view(p *project.Project, r *Record) View {
+// snapshots computes each worktree's current code once per listing.
+type snapshots map[string]*Source
+
+func (s snapshots) of(dir string) *Source {
+	if src, ok := s[dir]; ok {
+		return src
+	}
+	src, err := Snapshot(dir)
+	if err != nil {
+		src = nil
+	}
+	s[dir] = src
+	return src
+}
+
+func view(p *project.Project, r *Record, now snapshots) View {
 	v := View{Record: *r}
 	if !Terminal(r.Status) && !held(aliveLock(p, r.ID)) {
 		v.Status = Interrupted
@@ -470,8 +485,8 @@ func view(p *project.Project, r *Record) View {
 		v.LockHeld = held(runLock(p))
 	}
 	if r.Source != nil {
-		if now, err := Snapshot(r.Cwd); err == nil && now != nil {
-			same := *now == *r.Source
+		if current := now.of(r.Cwd); current != nil {
+			same := *current == *r.Source
 			v.Current = &same
 		}
 	}
@@ -484,7 +499,7 @@ func Show(p *project.Project, id string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return view(p, r), nil
+	return view(p, r, snapshots{}), nil
 }
 
 // List returns every recorded job, oldest first.
@@ -503,13 +518,13 @@ func List(p *project.Project) ([]View, error) {
 		}
 	}
 	sort.Strings(ids)
-	views := []View{}
+	views, now := []View{}, snapshots{}
 	for _, id := range ids {
 		r, err := Load(p, id)
 		if err != nil {
 			continue // a job still writing its first record
 		}
-		views = append(views, view(p, r))
+		views = append(views, view(p, r, now))
 	}
 	return views, nil
 }

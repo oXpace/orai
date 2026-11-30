@@ -33,7 +33,8 @@ line, the state line), you write only the content.
                         state (대기 until answered). Reads only your mailbox
 
 Outside a role session add --as user. The answers are status messages whose second line
-is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still works.
+is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still works, and is the way to
+reach a role named like an action here (list, accept, reject, block, done).
 `
 
 const reviewHelp = `usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--again <ID>]
@@ -49,7 +50,8 @@ Ask for a review of committed work and give the verdict; Orai writes the format.
   changes <ID>          ask for changes; the body says what must change
 
 Outside a role session add --as user. Verdicts are review_response messages whose second
-line is 판정: 승인|수정 요청.
+line is 판정: 승인|수정 요청. A role named approve or changes is reached with
+` + "`orai send --kind review_request`" + `.
 `
 
 var todoAnswers = map[string]bool{"accept": true, "reject": true, "block": true, "done": true}
@@ -105,16 +107,17 @@ func knownHandle(p *project.Project, target string) error {
 }
 
 // callerWorktree is the worktree the command runs in: where the change and the commit
-// are read. Outside Git it is the project folder.
+// are read. It must belong to the project; outside Git it is the project folder.
 func callerWorktree(p *project.Project) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
+	if located, err := project.Locate(cwd); err != nil || located != p.Root {
+		return "", usagef("run this in the project %s or one of its worktrees (now in %s)", p.Root, cwd)
+	}
 	if top := project.WorktreeRoot(cwd); top != "" {
-		if located, err := project.Locate(top); err == nil && located == p.Root {
-			return top, nil
-		}
+		return top, nil
 	}
 	return p.Root, nil
 }
@@ -195,7 +198,7 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if ref.Change != "" {
 		worktree, err := callerWorktree(p)
 		if err != nil {
-			return 1, err
+			return exitUsage, err
 		}
 		if err := work.CheckChange(worktree, ref.Change); err != nil {
 			return workErr(err)
@@ -259,7 +262,7 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	}
 	worktree, err := callerWorktree(p)
 	if err != nil {
-		return 1, err
+		return exitUsage, err
 	}
 	body, err := workBody(o, 2, stdin, false)
 	if err != nil {

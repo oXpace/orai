@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,22 +86,35 @@ func Snapshot(dir string) (*Source, error) {
 	}
 	for _, path := range append(tracked, split(out)...) {
 		fmt.Fprintf(sum, "\x00file %s\x00", path)
-		data, err := os.ReadFile(filepath.Join(top, path))
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			sum.Write([]byte("missing"))
-		case err != nil:
-			// A directory (nested repository) or unreadable file: hash what it is.
-			if info, statErr := os.Lstat(filepath.Join(top, path)); statErr == nil {
-				fmt.Fprintf(sum, "%v", info.Mode())
-				continue
-			}
+		if err := hashFile(sum, filepath.Join(top, path)); err != nil {
 			return nil, err
-		default:
-			sum.Write(data)
 		}
 	}
 	return &Source{Head: head, Hash: hex.EncodeToString(sum.Sum(nil))}, nil
+}
+
+// hashFile streams a file into sum; a missing file, a directory (nested repository)
+// or another non-regular entry is hashed by what it is.
+func hashFile(sum io.Writer, path string) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		_, err = sum.Write([]byte("missing"))
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		_, err = fmt.Fprintf(sum, "%v", info.Mode().Type())
+		return err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = io.Copy(sum, f)
+	return err
 }
 
 func split(out []byte) []string {

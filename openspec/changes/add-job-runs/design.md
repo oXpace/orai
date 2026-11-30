@@ -97,6 +97,23 @@
 
 provider의 도구 제한 시간이 더 짧으면 먼저 끊긴다(예: Claude Code Bash는 기본 2분, foreground 최대 10분. Codex의 unified exec는 main 소스 기준 최대 30초 뒤 제어를 돌려주며, 설치된 0.171.0의 동작은 미검증이다). 스킬은 그 도구의 백그라운드 실행을 쓰라고 안내한다. Orai가 신호를 받으면 D4로 기록하고, SIGKILL이면 기록하지 못하므로 D3의 읽는 쪽 판정에 기댄다.
 
+### D9. 기록 보관과 `changed` (제안값, 2026-11-30 조사)
+
+| 도구 | 기록·로그 보관 | 출처 |
+|---|---|---|
+| GitHub Actions | 로그·아티팩트 기본 90일 뒤 자동 삭제(공개 저장소 1~90일, 비공개 1~400일) | docs.github.com, "Configuring the retention period for GitHub Actions artifacts and logs in your organization" |
+| GitLab CI | 아티팩트 `expire_in` 미지정 시 인스턴스 기본값, 기본 30일. 작업 로그는 문서에 없음 | docs.gitlab.com/ci/yaml, administration/settings/continuous_integration |
+| Buildkite | 아티팩트 30·90·180일, 빌드 30·90·365일(요금제별) | buildkite.com/docs/platform/limits |
+
+- CI는 모두 기한을 두고 자동으로 지운다. Orai는 자동 삭제를 하지 않는다. 기록은 이 컴퓨터의 작은 파일이고, 다른 역할이 메시지의 job ID로 나중에 읽는다. 지우는 시점은 사용자가 정한다(`.orai/jobs/<ID>/`를 지운다). 쌓이는 양이 문제가 되면 기한을 더한다. 사용자 확인 전이다.
+
+| 도구 | 실행이 파일을 고칠 때 | 출처 |
+|---|---|---|
+| pre-commit | 파일을 고친 hook은 `Failed`와 "Files were modified by this hook"으로 실패한다 | pre-commit.com |
+| mise | `sources`·`outputs`는 다시 실행할지만 정한다. 고친 것을 실패로 보는 규칙은 없다 | mise.jdx.dev/tasks/task-configuration.html |
+
+- `changed`는 pre-commit과 같은 쪽이다. 검증 결과가 실행 전 코드의 것인지 보장할 수 없으므로 통과로 보지 않는다.
+
 ### D8. 전달은 기존 메일
 
 역할이 `orai send`나 `reply`에 job ID를 적는다. 메일 종류를 더하면 AMQ 호환이 깨지고, 자동 알림은 이 범위에 없다.

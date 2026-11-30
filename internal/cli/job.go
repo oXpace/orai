@@ -197,8 +197,8 @@ func jobLine(p *project.Project, v job.View) string {
 		who = " " + v.Role
 	}
 	line := fmt.Sprintf("%s  %-12s %s%s  %s  %s", v.ID, v.Status, v.Task, who, where, codeNote(v))
-	if v.LockHeld {
-		line += "  [still holds the job slot]"
+	if v.LockHeld && job.Terminal(v.Status) {
+		line += "  [what it started still holds the job slot]"
 	}
 	return line
 }
@@ -225,7 +225,7 @@ func printJobView(out io.Writer, p *project.Project, v job.View) {
 		fmt.Fprintf(out, "  head:     %s\n", head)
 	}
 	fmt.Fprintf(out, "  %s\n", codeNote(v))
-	if v.LockHeld {
+	if v.LockHeld && job.Terminal(v.Status) {
 		fmt.Fprintf(out, "  the job slot is still held by what it started; find it with: lsof %s\n", job.RunLockPath(p))
 	}
 	fmt.Fprintf(out, "  log:      %s\n", v.Log)

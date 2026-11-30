@@ -31,4 +31,4 @@
 ## Impact
 
 - 새 CLI 명령 두 묶음과 JSON 출력. 메일 형식은 바뀌지 않는다(AMQ schema 1).
-- `add-job-runs`, `add-role-migration`도 같은 예약어 요구를 고치므로 보관 순서를 맞춘다.
+- 예약어 요구는 `add-job-runs`의 `job`을 포함해 고친다. `add-job-runs`를 먼저 보관하고 이 change를 보관한다(`x-after`). `add-role-migration`도 같은 요구를 고치므로 그 뒤에 맞춘다.
