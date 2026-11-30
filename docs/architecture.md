@@ -170,6 +170,7 @@ orai run <role>
 | `internal/config` | `orai.toml` schema 검증 |
 | `internal/state` | 원자적 저장, 역할 lock, 이전 상태 이력 |
 | `internal/mail` | AMQ 호환 메일함: 전송·답장·목록·수신·읽기, 변경 감시, 받은·보낸 메시지 검색과 보기 |
+| `internal/work` | `orai todo`, `orai review`: 맡기기·회신·검토 요청·판정의 형식, 자기 메일함의 todo 목록 |
 | `internal/job` | `orai job`: mise task 실행, 실행 자리와 생존 잠금, 제한 시간, 코드 상태 해시, 기록 |
 | `internal/runtime` | 실행·캡처·재개 검증, status, 프로젝트 진단 |
 | `internal/providers` | Codex·Claude 인자, Codex queue notifier |

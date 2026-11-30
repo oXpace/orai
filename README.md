@@ -94,6 +94,8 @@ orai read docs/architecture.md:94-96
 
 # 메시지 (역할 세션 밖에서는 --as user)
 orai send dev --as user --kind todo '요청 내용'
+orai todo dev add-export:1.2 '시나리오 2'       # 작업 맡기기 (형식은 Orai가 쓴다)
+orai review lead add-export                     # 커밋한 HEAD로 검토 요청
 
 # 테스트·빌드 (프로젝트의 모든 worktree를 통틀어 하나씩, 결과는 job ID로 공유)
 orai job run check

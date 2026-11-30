@@ -285,3 +285,41 @@ func TestJobUsageErrorsExitTwo(t *testing.T) {
 		t.Fatalf("empty list: %+v", r)
 	}
 }
+
+func TestTodoCommandsWriteTheFormat(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	if err := os.MkdirAll(filepath.Join(p.Root, "openspec", "changes", "add-x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asRole(t, p, "lead")
+	if r := run("", "todo", "dev", "add-y"); r.code != 2 || !strings.Contains(r.errOut, "no change add-y") {
+		t.Fatalf("missing change: %+v", r)
+	}
+	if r := run("", "todo", "nobody", "add-x"); r.code != 2 {
+		t.Fatalf("unknown recipient: %+v", r)
+	}
+	r := run("", "todo", "dev", "add-x:1.2", "시나리오 1", "--json")
+	if r.code != 0 {
+		t.Fatalf("assign: %+v", r)
+	}
+	var sent mail.SendResult
+	if err := json.Unmarshal([]byte(r.out), &sent); err != nil || sent.Thread != "change/add-x" || sent.Kind != "todo" {
+		t.Fatalf("assign: %v %+v", err, sent)
+	}
+	asRole(t, p, "dev")
+	if r := run("", "todo", "reject", sent.ID); r.code != 2 || !strings.Contains(r.errOut, "why") {
+		t.Fatalf("reject without reason: %+v", r)
+	}
+	if r := run("", "todo", "accept", sent.ID); r.code != 0 || !strings.Contains(r.out, "replied") {
+		t.Fatalf("accept: %+v", r)
+	}
+	if r := run("", "todo", "list"); r.code != 0 || !strings.Contains(r.out, "수락") || !strings.Contains(r.out, "from lead") {
+		t.Fatalf("list: %+v", r)
+	}
+	asRole(t, p, "lead")
+	if r := run("", "todo", "list"); !strings.Contains(r.out, "to dev") || !strings.Contains(r.out, "수락") {
+		t.Fatalf("lead list: %+v", r)
+	}
+}

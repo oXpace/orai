@@ -16,7 +16,7 @@
 - **THEN** 아무 메시지도 보내지 않고 0이 아닌 코드로 끝난다
 
 ### Requirement: 받은 todo에 상태로 회신한다
-`orai todo accept|reject|block|done <ID>`는 자기가 받은 kind `todo` 메시지에만, 원본의 첫 줄과 `상태: 수락|반려|막힘|완료` 줄로 kind `status` 회신을 보내야 한다(SHALL). `reject`와 `block`은 본문이 없으면 거부해야 한다(MUST).
+`orai todo accept|reject|block|done <ID>`는 자기가 받은 kind `todo` 메시지에만, 원본의 첫 줄과 `상태: 수락|반려|막힘|완료` 줄로 kind `status` 회신을 보내야 한다(SHALL). `reject`, `block`, `done`은 본문(이유, 필요한 것, 보고)이 없으면 거부해야 한다(MUST).
 
 #### Scenario: 완료 회신
 - **GIVEN** 받은 todo의 첫 줄이 `change: add-x task: 1.2`다

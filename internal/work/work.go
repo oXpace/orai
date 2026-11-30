@@ -1,0 +1,290 @@
+// Package work writes the formats of handing work over and reviewing it, so agents give
+// only the content: kind, thread, first line and the state or verdict line come from
+// here. Messages stay AMQ schema 1 with the existing kinds; nothing reads another
+// role's mailbox.
+package work
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/oXpace/orai/internal/mail"
+)
+
+// UsageError is a mistake in what was asked; nothing was sent.
+type UsageError struct{ msg string }
+
+func (e *UsageError) Error() string { return e.msg }
+
+func usagef(format string, args ...any) error { return &UsageError{fmt.Sprintf(format, args...)} }
+
+// Answers to a todo and their state lines (0.7.0 contract: `상태: 수락|반려|막힘|완료`).
+var States = map[string]string{"accept": "수락", "reject": "반려", "block": "막힘", "done": "완료"}
+
+// Verdicts on a review request.
+var Verdicts = map[string]string{"approve": "승인", "changes": "수정 요청"}
+
+// needsReason lists the answers that are refused without a body.
+var needsReason = map[string]bool{"reject": true, "block": true, "done": true, "changes": true}
+
+// NeedsBody reports whether action is refused without a body.
+func NeedsBody(action string) bool { return needsReason[action] }
+
+const (
+	stateLine   = "상태: "
+	verdictLine = "판정: "
+	// Pending is a todo nobody has answered yet.
+	Pending = "대기"
+)
+
+var (
+	changePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	taskPattern   = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
+	namePattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+)
+
+// Ref is what a todo is about: a change (and optionally one task of it), or a short
+// name for work without a change.
+type Ref struct {
+	Change, Task, Name string
+}
+
+// ParseRef reads `<change>` or `<change>:<task>`.
+func ParseRef(text string) (Ref, error) {
+	change, task, hasTask := strings.Cut(text, ":")
+	if !changePattern.MatchString(change) || change == "archive" {
+		return Ref{}, usagef("%q is not a change name (openspec/changes/<name>)", change)
+	}
+	if hasTask && !taskPattern.MatchString(task) {
+		return Ref{}, usagef("%q is not a task number from tasks.md, such as 1.2", task)
+	}
+	return Ref{Change: change, Task: task}, nil
+}
+
+// NameRef is work without a change.
+func NameRef(name string) (Ref, error) {
+	if !namePattern.MatchString(name) {
+		return Ref{}, usagef("--name takes a short name of lowercase letters, digits and -, got %q", name)
+	}
+	return Ref{Name: name}, nil
+}
+
+func (r Ref) Thread() string {
+	if r.Name != "" {
+		return "todo/" + r.Name
+	}
+	return "change/" + r.Change
+}
+
+func (r Ref) FirstLine() string {
+	switch {
+	case r.Name != "":
+		return "todo: " + r.Name
+	case r.Task != "":
+		return "change: " + r.Change + " task: " + r.Task
+	default:
+		return "change: " + r.Change
+	}
+}
+
+// CheckChange requires the change in the caller's worktree, where the recipient will
+// read it from once it is committed.
+func CheckChange(worktree, change string) error {
+	info, err := os.Stat(filepath.Join(worktree, "openspec", "changes", change))
+	if err != nil || !info.IsDir() {
+		return usagef("no change %s in %s (openspec/changes/%s)", change, worktree, change)
+	}
+	return nil
+}
+
+func compose(first, line, body string) string {
+	text := first + "\n"
+	if line != "" {
+		text += line + "\n"
+	}
+	if body = strings.TrimSpace(body); body != "" {
+		text += "\n" + body + "\n"
+	}
+	return text
+}
+
+func firstLine(body string) string {
+	line, _, _ := strings.Cut(strings.TrimLeft(body, "\n"), "\n")
+	return strings.TrimSpace(line)
+}
+
+// lineAfterFirst returns the value of the second line when it starts with prefix.
+func lineAfterFirst(body, prefix string) string {
+	lines := strings.SplitN(strings.TrimLeft(body, "\n"), "\n", 3)
+	if len(lines) < 2 || !strings.HasPrefix(lines[1], prefix) {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(lines[1], prefix))
+}
+
+// Assign sends a todo about ref.
+func Assign(root mail.Root, me, to string, ref Ref, body string) (mail.SendResult, error) {
+	if ref.Name != "" && strings.TrimSpace(body) == "" {
+		return mail.SendResult{}, usagef("a todo without a change needs its completion conditions as the body")
+	}
+	return root.Send(me, []string{to}, compose(ref.FirstLine(), "", body),
+		mail.SendOptions{Kind: "todo", Thread: ref.Thread()})
+}
+
+func original(root mail.Root, me, id, kind, what string) (mail.Message, error) {
+	msg, err := root.Original(me, id)
+	if errors.Is(err, mail.ErrNotFound) {
+		return mail.Message{}, usagef("no message %s in your inbox; answer only what you received", id)
+	}
+	if err != nil {
+		return mail.Message{}, err
+	}
+	if msg.Header.Kind != kind {
+		return mail.Message{}, usagef("message %s is a %s, not a %s; %s answers only those", id, orNone(msg.Header.Kind), kind, what)
+	}
+	return msg, nil
+}
+
+func orNone(kind string) string {
+	if kind == "" {
+		return "message without kind"
+	}
+	return kind
+}
+
+// Answer replies to a received todo with its first line and a state line.
+func Answer(root mail.Root, me, id, action, body string) (mail.SendResult, error) {
+	state, ok := States[action]
+	if !ok {
+		return mail.SendResult{}, usagef("unknown answer %q (accept, reject, block, done)", action)
+	}
+	if needsReason[action] && strings.TrimSpace(body) == "" {
+		return mail.SendResult{}, usagef("`todo %s` needs a body: %s", action, map[string]string{
+			"reject": "why it is refused", "block": "what is needed to continue", "done": "the report"}[action])
+	}
+	msg, err := original(root, me, id, "todo", "`orai todo "+action+"`")
+	if err != nil {
+		return mail.SendResult{}, err
+	}
+	return root.Reply(me, id, compose(firstLine(msg.Body), stateLine+state, body), "status")
+}
+
+// Git reads the worktree without taking optional locks.
+func git(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+// RequestReview sends a review request for the committed HEAD of worktree. again names
+// the verdict this request answers (a re-review).
+func RequestReview(root mail.Root, me, to, worktree, change, again, body string) (mail.SendResult, error) {
+	if err := CheckChange(worktree, change); err != nil {
+		return mail.SendResult{}, err
+	}
+	head, err := git(worktree, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+	if err != nil || head == "" {
+		return mail.SendResult{}, usagef("a review names a commit; %s has none", worktree)
+	}
+	status, err := git(worktree, "status", "--porcelain")
+	if err != nil {
+		return mail.SendResult{}, fmt.Errorf("git status in %s: %v", worktree, err)
+	}
+	if status != "" {
+		return mail.SendResult{}, usagef("%s has uncommitted changes; commit them so the reviewer reads what you mean:\n%s", worktree, status)
+	}
+	var refs []string
+	if again != "" {
+		if _, err := original(root, me, again, "review_response", "--again"); err != nil {
+			return mail.SendResult{}, err
+		}
+		refs = []string{again}
+	}
+	return root.Send(me, []string{to}, compose("change: "+change+" commit: "+head, "", body),
+		mail.SendOptions{Kind: "review_request", Thread: "change/" + change, Refs: refs})
+}
+
+// Judge replies to a received review request with its first line and a verdict line.
+func Judge(root mail.Root, me, id, action, body string) (mail.SendResult, error) {
+	verdict, ok := Verdicts[action]
+	if !ok {
+		return mail.SendResult{}, usagef("unknown verdict %q (approve, changes)", action)
+	}
+	if needsReason[action] && strings.TrimSpace(body) == "" {
+		return mail.SendResult{}, usagef("`review changes` needs a body: what must change")
+	}
+	msg, err := original(root, me, id, "review_request", "`orai review "+action+"`")
+	if err != nil {
+		return mail.SendResult{}, err
+	}
+	return root.Reply(me, id, compose(firstLine(msg.Body), verdictLine+verdict, body), "review_response")
+}
+
+// Item is one todo in the caller's mailbox with its latest answer.
+type Item struct {
+	ID         string `json:"id"`
+	Direction  string `json:"direction"` // received or sent
+	With       string `json:"with"`      // who sent it, or to whom
+	Thread     string `json:"thread"`
+	Line       string `json:"line"` // first line of the todo
+	State      string `json:"state"`
+	Created    string `json:"created"`
+	AnsweredAt string `json:"answered_at,omitempty"`
+}
+
+// List reads the caller's own mailbox only: todos received (answered by what the caller
+// sent) and todos sent (answered by what the caller received).
+func List(root mail.Root, me string) ([]Item, error) {
+	received, sent, err := root.Mailbox(me)
+	if err != nil {
+		return nil, err
+	}
+	items := []Item{}
+	collect := func(todos, answers []mail.Message, direction string) {
+		for _, m := range todos {
+			h := m.Header
+			if h.Kind != "todo" {
+				continue
+			}
+			item := Item{ID: h.ID, Direction: direction, Thread: h.Thread, Line: firstLine(m.Body), State: Pending, Created: h.Created}
+			if direction == "received" {
+				item.With = h.From
+			} else {
+				item.With = strings.Join(h.To, ", ")
+			}
+			var latest time.Time
+			for _, a := range answers {
+				state := lineAfterFirst(a.Body, stateLine)
+				if state == "" || !contains(a.Header.Refs, h.ID) {
+					continue
+				}
+				at, _ := time.Parse(time.RFC3339Nano, a.Header.Created)
+				if item.AnsweredAt == "" || at.After(latest) {
+					latest, item.State, item.AnsweredAt = at, state, a.Header.Created
+				}
+			}
+			items = append(items, item)
+		}
+	}
+	collect(received, sent, "received")
+	collect(sent, received, "sent")
+	sort.SliceStable(items, func(i, j int) bool { return items[i].ID < items[j].ID }) // IDs start with the UTC time
+	return items, nil
+}
+
+func contains(list []string, value string) bool {
+	for _, v := range list {
+		if v == value {
+			return true
+		}
+	}
+	return false
+}

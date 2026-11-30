@@ -526,3 +526,27 @@ func (r Root) Watch(ctx context.Context, me string, fallback time.Duration, wake
 		}
 	}
 }
+
+// Original reads a message in the handle's inbox, unread or received, without
+// receiving it.
+func (r Root) Original(me, id string) (Message, error) {
+	path, _, err := r.find(me, id)
+	if err != nil {
+		return Message{}, err
+	}
+	return readMessage(path)
+}
+
+// Mailbox returns the handle's messages without changing anything: everything in its
+// inbox (unread and received) and everything it sent. Unreadable files are skipped.
+func (r Root) Mailbox(me string) (received, sent []Message, err error) {
+	for _, leaf := range []string{"inbox/new", "inbox/cur"} {
+		messages, err := r.messagesIn(r.box(me, leaf))
+		if err != nil {
+			return nil, nil, err
+		}
+		received = append(received, messages...)
+	}
+	sent, err = r.messagesIn(r.box(me, "outbox/sent"))
+	return received, sent, err
+}

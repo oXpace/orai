@@ -26,7 +26,7 @@
 
 ### D2. 회신은 받은 사람만 한다
 
-`accept|reject|block|done`과 `approve|changes`는 자기 받은편지함에 있는 메시지 ID만 받는다. kind가 맞지 않으면(todo가 아닌 메시지에 `todo done`) 거부한다. 같은 todo에 여러 번 회신할 수 있다(수락 뒤 막힘, 다시 완료).
+`accept|reject|block|done`과 `approve|changes`는 자기 받은편지함에 있는 메시지 ID만 받는다. kind가 맞지 않으면(todo가 아닌 메시지에 `todo done`) 거부한다. 같은 todo에 여러 번 회신할 수 있다(수락 뒤 막힘, 다시 완료). `reject`, `block`, `done`과 `changes`는 본문이 없으면 거부한다(완료는 보고 형식이 본문이다). 회신은 원본을 받음 처리하지 않는다.
 
 ### D3. 상태는 본문 줄에 싣는다
 

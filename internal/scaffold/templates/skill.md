@@ -20,6 +20,8 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 | 받지 않고 목록만 보기 | `orai inbox --peek` |
 | 받은 메시지에 회신 | `orai reply <받은-ID> '결과와 원천 링크'` |
 | 새 메시지 보내기 | `orai send <역할> --kind question '질문과 원천'` |
+| 작업 맡기기와 회신 | `orai todo <역할> <change>:<번호>`, `orai todo accept|reject|block|done <ID>`, `orai todo list` ([references/workflow.md](references/workflow.md)) |
+| 검토 요청과 판정 | `orai review <역할> <change>`, `orai review approve|changes <ID>` |
 | 혼자 정할 수 없는 결정 요청 | `orai send <리더> --kind decision --thread decision/<주제> '질문, 선택지, 추천과 근거'` (리더가 사용자면 `user`) |
 | 테스트·빌드를 다른 역할과 겹치지 않게 실행 | `orai job run <mise task>` (아래 "job") |
 | 다른 역할이 보낸 job 결과 보기 | `orai job show <job-ID>`, 전체는 `orai job list` |

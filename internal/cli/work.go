@@ -1,0 +1,276 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/oXpace/orai/internal/mail"
+	"github.com/oXpace/orai/internal/project"
+	"github.com/oXpace/orai/internal/work"
+)
+
+const todoHelp = `usage: orai todo <role|user> <change>[:<task>] [BODY | --body TEXT | --file PATH]
+       orai todo <role|user> --name <short name> (BODY | --body TEXT | --file PATH)
+       orai todo accept|reject|block|done <ID> [BODY | --body TEXT | --file PATH]
+       orai todo list [--json]
+
+Hand work over and answer it; Orai writes the format (kind todo, the thread, the first
+line, the state line), you write only the content.
+
+  <role> <change>[:<task>]   hand over a change of this worktree (openspec/changes/<change>),
+                        or one task of it by its tasks.md number (add-x:1.2). The body,
+                        optional, says which scenarios to satisfy
+  <role> --name N       hand over work without a change; the body gives the completion
+                        conditions (thread todo/N)
+  accept <ID>           take a received todo (body optional)
+  reject <ID>           refuse it; the body says why
+  block <ID>            say you are stuck; the body says what you need
+  done <ID>             report it finished; the body is the report
+  list                  todos in your own mailbox, received and sent, with their latest
+                        state (대기 until answered). Reads only your mailbox
+
+Outside a role session add --as user. The answers are status messages whose second line
+is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still works.
+`
+
+const reviewHelp = `usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--again <ID>]
+       orai review approve|changes <ID> [BODY | --body TEXT | --file PATH]
+
+Ask for a review of committed work and give the verdict; Orai writes the format.
+
+  <role> <change>       ask for a review of this worktree's HEAD (named in the first
+                        line, change: <change> commit: <SHA>). Refused while the worktree
+                        has uncommitted changes
+  --again <ID>          a new round: names the verdict you received and addressed
+  approve <ID>          approve a received review request (body optional)
+  changes <ID>          ask for changes; the body says what must change
+
+Outside a role session add --as user. Verdicts are review_response messages whose second
+line is 판정: 승인|수정 요청.
+`
+
+var todoAnswers = map[string]bool{"accept": true, "reject": true, "block": true, "done": true}
+var reviewVerdicts = map[string]bool{"approve": true, "changes": true}
+
+// workBody reads the body given after the leading arguments: a positional argument,
+// --body or --file, or piped stdin when the answer needs a body. Whether an empty body
+// is acceptable is the work package's call.
+func workBody(o options, lead int, stdin io.Reader, readStdin bool) (string, error) {
+	if len(o.args) > lead+1 {
+		return "", usagef("too many arguments; quote the body or use --body or --file")
+	}
+	positional := len(o.args) == lead+1
+	given := 0
+	for _, g := range []bool{positional, o.has("body"), o.has("file")} {
+		if g {
+			given++
+		}
+	}
+	switch {
+	case given > 1:
+		return "", usagef("give the body once: as an argument, --body, or --file")
+	case positional:
+		return o.args[lead], nil
+	case o.has("body"):
+		return o.get("body"), nil
+	case o.has("file"):
+		data, err := os.ReadFile(o.get("file"))
+		return string(data), err
+	case readStdin && !isTerminal(stdin):
+		data, err := io.ReadAll(stdin)
+		return string(data), err
+	}
+	return "", nil
+}
+
+func workErr(err error) (int, error) {
+	var usage *work.UsageError
+	if errors.As(err, &usage) {
+		return exitUsage, usagef("%s", usage.Error())
+	}
+	return 1, err
+}
+
+func knownHandle(p *project.Project, target string) error {
+	handles := p.Config.Handles()
+	for _, h := range handles {
+		if h == target {
+			return nil
+		}
+	}
+	return usagef("unknown recipient %q; choose from %s", target, strings.Join(handles, ", "))
+}
+
+// callerWorktree is the worktree the command runs in: where the change and the commit
+// are read. Outside Git it is the project folder.
+func callerWorktree(p *project.Project) (string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if top := project.WorktreeRoot(cwd); top != "" {
+		if located, err := project.Locate(top); err == nil && located == p.Root {
+			return top, nil
+		}
+	}
+	return p.Root, nil
+}
+
+func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
+	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "name": true})
+	if err != nil {
+		return exitUsage, err
+	}
+	if len(o.args) == 0 {
+		fmt.Fprint(stdout, todoHelp)
+		return exitUsage, nil
+	}
+	p, me, code, err := mailIdentity(o, true)
+	if err != nil {
+		return code, err
+	}
+	root := mail.Root(p.MailRoot())
+	action := o.args[0]
+	switch {
+	case action == "list":
+		if len(o.args) != 1 || o.has("name") || o.has("body") || o.has("file") {
+			return exitUsage, usagef("usage: orai todo list [--json]")
+		}
+		items, err := work.List(root, me)
+		if err != nil {
+			return 1, err
+		}
+		if o.flag("json") {
+			return 0, printJSON(stdout, items)
+		}
+		if len(items) == 0 {
+			fmt.Fprintln(stdout, "no todos in your mailbox")
+			return 0, nil
+		}
+		for _, it := range items {
+			arrow := "from " + it.With
+			if it.Direction == "sent" {
+				arrow = "to " + it.With
+			}
+			fmt.Fprintf(stdout, "%s  %-8s %-4s %s  %s\n", it.ID, it.Direction, it.State, arrow, it.Line)
+		}
+		return 0, nil
+	case todoAnswers[action]:
+		if len(o.args) < 2 || o.has("name") {
+			return exitUsage, usagef("usage: orai todo %s <ID> [BODY | --body TEXT | --file PATH]", action)
+		}
+		body, err := workBody(o, 2, stdin, work.NeedsBody(action))
+		if err != nil {
+			return workErr(err)
+		}
+		result, err := work.Answer(root, me, o.args[1], action, body)
+		if err != nil {
+			return workErr(err)
+		}
+		if o.flag("json") {
+			return 0, printJSON(stdout, result)
+		}
+		return 0, printSent(stdout, "replied", result, "")
+	}
+	// Handing over: <role> <change>[:<task>] or <role> --name N.
+	if err := knownHandle(p, action); err != nil {
+		return exitUsage, err
+	}
+	var ref work.Ref
+	lead := 2
+	if o.has("name") {
+		ref, err = work.NameRef(o.get("name"))
+		lead = 1
+	} else if len(o.args) < 2 {
+		return exitUsage, usagef("usage: orai todo <role|user> <change>[:<task>] (or --name <short name>)")
+	} else {
+		ref, err = work.ParseRef(o.args[1])
+	}
+	if err != nil {
+		return workErr(err)
+	}
+	if ref.Change != "" {
+		worktree, err := callerWorktree(p)
+		if err != nil {
+			return 1, err
+		}
+		if err := work.CheckChange(worktree, ref.Change); err != nil {
+			return workErr(err)
+		}
+	}
+	body, err := workBody(o, lead, stdin, ref.Name != "")
+	if err != nil {
+		return workErr(err)
+	}
+	result, err := work.Assign(root, me, action, ref, body)
+	if err != nil {
+		return workErr(err)
+	}
+	if o.flag("json") {
+		return 0, printJSON(stdout, result)
+	}
+	return 0, printSent(stdout, "sent", result, "todo")
+}
+
+func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
+	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "again": true})
+	if err != nil {
+		return exitUsage, err
+	}
+	if len(o.args) == 0 {
+		fmt.Fprint(stdout, reviewHelp)
+		return exitUsage, nil
+	}
+	p, me, code, err := mailIdentity(o, true)
+	if err != nil {
+		return code, err
+	}
+	root := mail.Root(p.MailRoot())
+	action := o.args[0]
+	if reviewVerdicts[action] {
+		if len(o.args) < 2 || o.has("again") {
+			return exitUsage, usagef("usage: orai review %s <ID> [BODY | --body TEXT | --file PATH]", action)
+		}
+		body, err := workBody(o, 2, stdin, work.NeedsBody(action))
+		if err != nil {
+			return workErr(err)
+		}
+		result, err := work.Judge(root, me, o.args[1], action, body)
+		if err != nil {
+			return workErr(err)
+		}
+		if o.flag("json") {
+			return 0, printJSON(stdout, result)
+		}
+		return 0, printSent(stdout, "replied", result, "")
+	}
+	if err := knownHandle(p, action); err != nil {
+		return exitUsage, err
+	}
+	if len(o.args) < 2 {
+		return exitUsage, usagef("usage: orai review <role|user> <change> [BODY] [--again <ID>]")
+	}
+	ref, err := work.ParseRef(o.args[1])
+	if err != nil || ref.Task != "" {
+		return exitUsage, usagef("usage: orai review <role|user> <change> (a change name, without a task)")
+	}
+	worktree, err := callerWorktree(p)
+	if err != nil {
+		return 1, err
+	}
+	body, err := workBody(o, 2, stdin, false)
+	if err != nil {
+		return workErr(err)
+	}
+	result, err := work.RequestReview(root, me, action, worktree, ref.Change, o.get("again"), body)
+	if err != nil {
+		return workErr(err)
+	}
+	if o.flag("json") {
+		return 0, printJSON(stdout, result)
+	}
+	return 0, printSent(stdout, "sent", result, "review_request")
+}

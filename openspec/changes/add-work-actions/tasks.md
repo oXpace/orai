@@ -6,17 +6,17 @@
 
 ## 2. todo
 
-- [ ] 2.1 맡기기(`<change>[:<task>]`, `--name`)를 구현한다 (D1)
-- [ ] 2.2 `accept|reject|block|done` 회신을 구현한다 (D2, D3)
-- [ ] 2.3 `todo list`와 `--json`을 구현한다 (D5)
+- [x] 2.1 맡기기(`<change>[:<task>]`, `--name`)를 구현한다 (D1)
+- [x] 2.2 `accept|reject|block|done` 회신을 구현한다 (D2, D3)
+- [x] 2.3 `todo list`와 `--json`을 구현한다 (D5)
 
 ## 3. review
 
-- [ ] 3.1 커밋을 고정한 검토 요청과 `--again`을 구현한다 (D4)
-- [ ] 3.2 `approve|changes` 판정 회신을 구현한다 (D2, D3)
+- [x] 3.1 커밋을 고정한 검토 요청과 `--again`을 구현한다 (D4)
+- [x] 3.2 `approve|changes` 판정 회신을 구현한다 (D2, D3)
 
 ## 4. 이름과 안내
 
-- [ ] 4.1 `todo`, `review`를 예약어로 더한다
-- [ ] 4.2 도움말, Orai 스킬, `workflow.md`, 역할 지침 템플릿을 새 명령으로 바꾸고 생성 파일을 갱신한다
-- [ ] 4.3 README, architecture, operations(마이그레이션 포함)를 고친다
+- [x] 4.1 `todo`, `review`를 예약어로 더한다
+- [x] 4.2 도움말, Orai 스킬, `workflow.md`, 역할 지침 템플릿을 새 명령으로 바꾸고 생성 파일을 갱신한다
+- [x] 4.3 README, architecture, operations(마이그레이션 포함)를 고친다

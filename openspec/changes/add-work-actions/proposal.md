@@ -9,7 +9,7 @@
 ## What Changes
 
 - `orai todo <역할> <change>[:<task>]`와 `orai todo <역할> --name <짧은 이름>`: 맡기기. kind `todo`, thread, 첫 줄을 명령이 쓴다.
-- `orai todo accept|reject|block|done <ID>`: 받은 todo에 회신한다. 첫 줄과 `상태:` 줄을 명령이 쓴다. `reject`와 `block`은 이유가 있어야 한다.
+- `orai todo accept|reject|block|done <ID>`: 받은 todo에 회신한다. 첫 줄과 `상태:` 줄을 명령이 쓴다. `reject`, `block`, `done`은 본문(이유, 필요한 것, 보고)이 있어야 한다.
 - `orai todo list`: 자기 메일함의 받은 todo와 보낸 todo, 각각의 마지막 상태를 보여 준다. 다른 역할의 메일함은 읽지 않는다.
 - `orai review <역할> <change>`: 검토를 요청한다. kind `review_request`, `change/<이름>` thread, 첫 줄에 커밋 SHA를 쓴다. 커밋은 호출한 worktree의 HEAD이고, 커밋하지 않은 변경이 있으면 거부한다.
 - `orai review approve|changes <ID>`: 받은 검토 요청에 `판정: 승인|수정 요청` 줄로 회신한다. `changes`는 이유가 있어야 한다.
@@ -26,7 +26,7 @@
 ### Modified Capabilities
 
 - `message-commands`: 예약어에 `todo`, `review`를 더한다
-- `agent-workflow-guide`: 역할 사이의 형식을 명령으로 안내한다(구현 단계에서 델타를 쓴다)
+- `agent-workflow-guide`: 맡기기와 검토를 `orai todo`, `orai review`로 안내한다
 
 ## Impact
 
