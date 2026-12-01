@@ -130,21 +130,21 @@ func TestListReadsOnlyTheOwnMailbox(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x")
 	todo, _ := Assign(root, "manager", "engineer", ref, "")
-	items, err := List(root, "manager")
+	items, err := List(root, "manager", true)
 	if err != nil || len(items) != 1 || items[0].Direction != "sent" || items[0].State != Pending {
 		t.Fatalf("got %+v %v", items, err)
 	}
 	Answer(root, "engineer", todo.ID, "accept", "")
 	Answer(root, "engineer", todo.ID, "block", "환경 변수 이름이 필요하다")
-	items, _ = List(root, "manager")
+	items, _ = List(root, "manager", true)
 	if items[0].State != "막힘" || items[0].With != "engineer" || items[0].Line != "change: add-x" {
 		t.Fatalf("latest answer wins: %+v", items)
 	}
-	mine, _ := List(root, "engineer")
+	mine, _ := List(root, "engineer", true)
 	if len(mine) != 1 || mine[0].Direction != "received" || mine[0].State != "막힘" {
 		t.Fatalf("engineer: %+v", mine)
 	}
-	if others, _ := List(root, "user"); len(others) != 0 {
+	if others, _ := List(root, "user", true); len(others) != 0 {
 		t.Fatalf("another handle saw them: %+v", others)
 	}
 	// Listing receives nothing.
@@ -208,7 +208,7 @@ func TestTodoToOneselfIsFiledAsReceived(t *testing.T) {
 	if pending, _ := root.Pending("engineer"); len(pending) != 0 {
 		t.Fatalf("a note to oneself is pending: %v", pending)
 	}
-	items, err := List(root, "engineer")
+	items, err := List(root, "engineer", true)
 	if err != nil || len(items) != 1 || items[0].Direction != "received" || items[0].State != Pending {
 		t.Fatalf("listed: %+v %v", items, err)
 	}
@@ -235,7 +235,8 @@ func TestUnansweredCountsRequestsWithoutAnAnswer(t *testing.T) {
 	ref, _ := ParseRef("add-x")
 	todo, _ := Assign(root, "manager", "engineer", ref, "")
 	Assign(root, "manager", "engineer", ref, "")
-	root.Send("manager", []string{"engineer"}, "change: add-x commit: abc", mail.SendOptions{Kind: "review_request"})
+	root.Send("manager", []string{"engineer"}, "change: add-x commit: abc1234", mail.SendOptions{Kind: "review_request"})
+	root.Send("manager", []string{"engineer"}, "예전 형식의 todo", mail.SendOptions{Kind: "todo"}) // not tracked
 	if todos, reviews, _ := Unanswered(root, "engineer"); todos != 2 || reviews != 1 {
 		t.Fatalf("got %d todo, %d review", todos, reviews)
 	}
@@ -243,5 +244,19 @@ func TestUnansweredCountsRequestsWithoutAnAnswer(t *testing.T) {
 	root.Reply("engineer", todo.ID, "그냥 회신", "") // a reply without a state line is not an answer
 	if todos, _, _ := Unanswered(root, "engineer"); todos != 1 {
 		t.Fatalf("after one answer: %d", todos)
+	}
+}
+
+func TestListHidesClosedTodosUnlessAll(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := ParseRef("add-x")
+	done, _ := Assign(root, "manager", "engineer", ref, "")
+	Assign(root, "manager", "engineer", ref, "")
+	Answer(root, "engineer", done.ID, "done", "보고")
+	if open, _ := List(root, "manager", false); len(open) != 1 {
+		t.Fatalf("open: %+v", open)
+	}
+	if all, _ := List(root, "manager", true); len(all) != 2 {
+		t.Fatalf("all: %+v", all)
 	}
 }

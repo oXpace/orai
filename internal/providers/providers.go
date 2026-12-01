@@ -44,11 +44,12 @@ func Fresh(pending func() ([]string, error), announced map[string]bool) ([]strin
 }
 
 func Notice(ids []string) string {
-	sorted := make([]string, len(ids))
-	for i, id := range ids {
+	full := append([]string(nil), ids...)
+	sort.Strings(full) // full IDs start with the time: arrival order
+	sorted := make([]string, len(full))
+	for i, id := range full {
 		sorted[i] = mail.ShortID(id) // orai inbox, read and reply take the short form
 	}
-	sort.Strings(sorted)
 	return NoticePrefix + strings.Join(sorted, ", ")
 }
 

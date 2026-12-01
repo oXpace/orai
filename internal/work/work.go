@@ -45,6 +45,10 @@ const (
 )
 
 var (
+	// todoLine and reviewLine are the first lines the commands write; messages without
+	// them (mail from before 0.8, free-form todos) are not tracked as open requests.
+	todoLine      = regexp.MustCompile(`^(change: [a-z0-9][a-z0-9-]*( task: [0-9.]+)?|todo: [a-z0-9][a-z0-9-]*)$`)
+	reviewLine    = regexp.MustCompile(`^change: [a-z0-9][a-z0-9-]* commit: [0-9a-f]{7,64}$`)
 	changePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	taskPattern   = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
 	namePattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -246,9 +250,13 @@ type Item struct {
 	AnsweredAt string `json:"answered_at,omitempty"`
 }
 
+// Closed reports whether a todo's latest state ends it.
+func Closed(state string) bool { return state == States["done"] || state == States["reject"] }
+
 // List reads the caller's own mailbox only: todos received (answered by what the caller
-// sent) and todos sent (answered by what the caller received).
-func List(root mail.Root, me string) ([]Item, error) {
+// sent) and todos sent (answered by what the caller received). Only todos in the
+// format `orai todo` writes are listed; all=false leaves out done and refused ones.
+func List(root mail.Root, me string, all bool) ([]Item, error) {
 	received, sent, err := root.Mailbox(me)
 	if err != nil {
 		return nil, err
@@ -257,8 +265,8 @@ func List(root mail.Root, me string) ([]Item, error) {
 	collect := func(todos, answers []mail.Message, direction string) {
 		for _, m := range todos {
 			h := m.Header
-			if h.Kind != "todo" || (direction == "sent" && len(h.To) == 1 && h.To[0] == me) {
-				continue // a todo to oneself is listed once, as received
+			if h.Kind != "todo" || !todoLine.MatchString(firstLine(m.Body)) || (direction == "sent" && len(h.To) == 1 && h.To[0] == me) {
+				continue // free-form or older todos are not tracked; a todo to oneself is listed once
 			}
 			item := Item{ID: h.ID, Direction: direction, Thread: h.Thread, Line: firstLine(m.Body), State: Pending, Created: h.Created}
 			if direction == "received" {
@@ -277,7 +285,9 @@ func List(root mail.Root, me string) ([]Item, error) {
 					latest, item.State, item.AnsweredAt = at, state, a.Header.Created
 				}
 			}
-			items = append(items, item)
+			if all || !Closed(item.State) {
+				items = append(items, item)
+			}
 		}
 	}
 	collect(received, sent, "received")
@@ -315,10 +325,11 @@ func Unanswered(root mail.Root, me string) (todos, reviews int, err error) {
 		if answered[m.Header.ID] || m.Header.From == me {
 			continue
 		}
-		switch m.Header.Kind {
-		case "todo":
+		line := firstLine(m.Body)
+		switch {
+		case m.Header.Kind == "todo" && todoLine.MatchString(line):
 			todos++
-		case "review_request":
+		case m.Header.Kind == "review_request" && reviewLine.MatchString(line):
 			reviews++
 		}
 	}

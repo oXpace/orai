@@ -33,7 +33,7 @@
 - **THEN** 보내지 않고 todo가 아니라고 알린다
 
 ### Requirement: todo 목록은 자기 메일함만 본다
-`orai todo list`는 자기 메일함의 받은 todo와 보낸 todo를 마지막 상태와 함께 보여 줘야 한다(SHALL). 다른 역할의 메일함을 읽거나 메시지를 받음 처리하지 않아야 한다(MUST).
+`orai todo list`는 자기 메일함의 받은 todo와 보낸 todo 가운데 `orai todo`가 쓰는 첫 줄 형식의 것을 마지막 상태와 함께 보여 줘야 하고, 완료·반려된 것은 `--all`일 때만 보여 줘야 한다(SHALL). 다른 역할의 메일함을 읽거나 메시지를 받음 처리하지 않아야 한다(MUST).
 
 #### Scenario: 보낸 todo의 상태
 - **GIVEN** 보낸 todo에 받는 쪽이 `상태: 수락`으로 회신했다

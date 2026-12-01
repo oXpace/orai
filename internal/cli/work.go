@@ -31,8 +31,10 @@ line, the state line), you write only the content.
   reject <ID>           refuse it; the body says why
   block <ID>            say you are stuck; the body says what you need
   done <ID>             report it finished; the body is the report
-  list                  todos in your own mailbox, received and sent, with their latest
-                        state (대기 until answered). Reads only your mailbox
+  list [--all]          open todos in your own mailbox, received and sent, with their
+                        latest state (대기 until answered); --all adds done and refused
+                        ones. Only todos in the format above are tracked (not older or
+                        free-form ones). Reads only your mailbox
 
 Outside a role session add --as user. The answers are status messages whose second line
 is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still works, and is the way to
@@ -125,7 +127,7 @@ func callerWorktree(p *project.Project) (string, error) {
 }
 
 func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
-	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "name": true, "job": true})
+	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "name": true, "job": true, "all": false})
 	if err != nil {
 		return exitUsage, err
 	}
@@ -144,7 +146,7 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if len(o.args) != 1 || o.has("name") || o.has("body") || o.has("file") || o.has("job") {
 			return exitUsage, usagef("usage: orai todo list [--json]")
 		}
-		items, err := work.List(root, me)
+		items, err := work.List(root, me, o.flag("all"))
 		if err != nil {
 			return 1, err
 		}
@@ -152,7 +154,7 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			return 0, printJSON(stdout, items)
 		}
 		if len(items) == 0 {
-			fmt.Fprintln(stdout, "no todos in your mailbox")
+			fmt.Fprintln(stdout, "no open todos in your mailbox (--all includes done and refused ones)")
 			return 0, nil
 		}
 		for _, it := range items {

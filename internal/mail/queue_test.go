@@ -412,6 +412,10 @@ func TestShortIDsResolveWithinTheOwnMailbox(t *testing.T) {
 	if err != nil || got.Header.ID != sent.ID {
 		t.Fatalf("read by short id: %+v %v", got, err)
 	}
+	again, err := root.Read("dev", short)
+	if err != nil || !again.AlreadyReceived || again.ReceivedAt == "" {
+		t.Fatalf("second read by short id: %+v %v", again, err)
+	}
 	if shown, err := root.Show("lead", short); err != nil || shown.Box != "sent" {
 		t.Fatalf("show sent by short id: %+v %v", shown, err)
 	}
