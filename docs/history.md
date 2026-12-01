@@ -296,6 +296,10 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 미검증: Linux의 실제 QMD, 다른 QMD 버전의 제외 목록.
 
+### 2026-12-01, 0.8.0 배포
+
+`orai job`, `orai todo`·`orai review`, 메시지 흐름 정리(#35), worktree 코드 그래프 복사, 지침 알림, `orai role rename|remove`(PR 49·51·52·54)와 QMD 자동 sync의 파일 핸들 수정(PR 50)을 머지하고, trunk `6e46c6d`(CI 통과)에서 Release `0.8.0`을 게시했다. release 워크플로가 바이너리 세 개를 첨부했다. 빈 폴더에서 격리한 mise로 `mise use github:oXpace/orai@0.8.0` → `orai 0.8.0` → `orai setup --no-tools`를 확인했다. Linux는 프리뷰이고 실제 역할 세션 안의 새 흐름은 확인하지 않았다.
+
 ### 2026-11-29, 0.7.1 배포
 
 0.7.0을 Pockets에 올린 출력에서 나온 정리(내부 명령 숨김, 표시와 색, OpenSpec·엔진 안내, 빈 흔적의 정보 처리)를 PR 33으로 머지하고, trunk `2e9e9e3`(CI 통과)에서 Release `0.7.1`을 게시했다. 바이너리 세 개가 첨부됐고, 빈 폴더에서 격리한 mise로 `mise use github:oXpace/orai@0.7.1` → `orai 0.7.1` → `orai setup --no-tools`(새 `orai.toml`에 `engine = "builtin"`)를 확인했다. Pockets의 실제 출력과 Linux 바이너리 실행은 확인하지 않았다.
