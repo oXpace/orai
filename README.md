@@ -123,19 +123,22 @@ orai status && orai doctor
 orai setup --preset manager-engineer           # manager(codex), engineer(claude), 흐름이 담긴 지침
 orai manager                                   # 터미널 1
 orai engineer                                  # 터미널 2
-orai send manager --as user --kind todo --thread change/add-login 'change: add-login'   # 리더가 change를 넘긴다
+orai todo manager add-login --as user           # 리더가 change를 넘긴다 (형식은 Orai가 쓴다)
 orai inbox --as user                           # 검수 결과, decision 요청을 받는다
 orai reply <ID> --as user '결정: 선택지 B로 간다'
 ```
 
-리더(또는 리더가 맡긴 세션)는 OpenSpec change에 흐름·기능·확인할 사항을 적어 커밋한다. 그 뒤 흐름은 역할 지침과 스킬의 "역할 사이에서"가 안내한다. todo 회신에는 `상태: 수락|반려|막힘|완료`가 붙는다.
+리더(또는 리더가 맡긴 세션)는 OpenSpec change에 흐름·기능·확인할 사항을 적어 커밋한다. 그 뒤 흐름은 역할 지침과 스킬의 "역할 사이에서"가 안내한다. 역할은 `orai todo accept|reject|block|done`으로 답하고(`상태:` 줄이 붙는다), `orai review`로 커밋을 검토받고, 테스트와 빌드는 `orai job run`으로 하나씩 돌려 job ID로 결과를 나눈다.
 
 | 하고 싶은 것 | 방법 |
 |---|---|
 | 문서·지난 메시지·코드에서 근거 찾기 | `orai search '<질문>'` → 결과의 `open:` 줄대로 `orai read` |
-| 역할 없이 한 역할에 일 맡기기 | `orai send <역할> --as user --kind todo --thread todo/<이름> 'todo: <이름>'` |
+| 역할 없이 한 역할에 일 맡기기 | `orai todo <역할> --name <이름> --as user '완료 조건'` |
+| 테스트·빌드를 겹치지 않게 돌리고 결과 나누기 | `orai job run <mise task>`, 받은 쪽은 `orai job show <job-ID>` |
+| 내가 받고 보낸 todo의 상태 | `orai todo list` |
 | 역할을 더하기 | `orai setup --role reviewer=claude` |
-| 역할 이름 바꾸기·지우기 | `orai.toml`의 표를 고친 뒤 `orai setup`. 예전 메일함·대화·지침은 남고 `orai doctor`의 `roles.leftover`가 알린다. 필요한 메시지를 읽고 직접 정리한다 |
+| 역할 이름 바꾸기·지우기 | `orai.toml`의 표를 고친 뒤 `orai role rename <옛> <새>`(메일함·대화·지침을 옮긴다) 또는 `orai role remove <이름>`(`.orai/archive`에 보관) |
+| 하위 세션이 만든 worktree에서 코드 찾기 | 그 안에서 `orai code init` (가장 가까운 그래프를 복사해 맞춘다) |
 | 의미 검색 켜기 | `[integrations.shelf]`의 `engine`을 `"qmd"`로, `orai shelf init` |
 | 문제 확인 | `orai doctor`의 "Next steps"를 순서대로 실행한다 |
 
@@ -166,7 +169,9 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | 실제 QMD 2.8.3을 거친 `orai search`(`--also` 포함), 세션 중 자동 sync, checkout별 `codegraph` MCP(1.6.2) | macOS에서 확인, 역할 세션은 fake provider. 실제 provider 역할 세션은 **미검증** |
 | 실제 OpenSpec 2.1.1 스킬 없는 init, 통합 스킬의 제안·보관 명령, 시작 규칙 주입, 스펙 검증 진단 | macOS에서 통과. Linux 컨테이너는 스킬 통합 전의 init과 규칙 주입까지만 확인했다. 역할 세션의 propose→apply→archive는 **미검증** |
 | 역할 지침 블록 갱신, `guidance`·`roles.leftover` 진단, 기본 역할 흐름 안내 | fake·fixture 테스트 통과. 실제 역할 세션이 흐름대로 움직이는지는 **미검증** |
-| Codex↔Claude 실제 요청·회신, 종료 후 동일 대화 복구 | macOS에서 확인 (실제 업무에 사용 중, 여러 Mac). Linux는 **미검증** |
+| `orai job` (실제 mise 2026.11.14: 실패 코드, changed, 대기, 제한 시간, 중단, 남은 자식), `orai todo`·`orai review`, `orai role rename·remove`, worktree 그래프 복사(실제 CodeGraph 1.6.2) | macOS에서 확인(fake·fixture와 실제 도구). 실제 역할 세션 안의 흐름은 **미검증** |
+| Codex↔Claude 실제 요청·회신, 종료 후 동일 대화 복구 | macOS에서 확인 (실제 업무에 사용 중, 여러 Mac) |
+| Linux | 프리뷰. 코어 테스트는 CI(Ubuntu)에서 돌고, 정식 지원은 1.0에서 한다 |
 
 확인한 도구 버전은 [호환성](docs/compatibility.md)에, 날짜별 검증 기록은 [이력](docs/history.md#검증-기록)에 있다.
 

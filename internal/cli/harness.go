@@ -117,7 +117,10 @@ who calls them. The engine is CodeGraph (installed separately); Orai builds and 
 the graph for the project folder and for every role worktree, and connects role
 sessions to it as the MCP server ` + "`codegraph`" + `, served from the role's own checkout.
 
-  init      build the graph where it is missing (the project folder, role worktrees)
+  init      build the graph where it is missing (the project folder, role worktrees and
+            the worktree you are in). A missing graph is a copy of the closest one in
+            the repository (fewest differing files; ties go to the main checkout),
+            brought up to date with codegraph sync; with none, it is built from scratch
   sync      bring the built graphs up to date with the files
   check     diagnose the code graph, including a symbol lookup
 
