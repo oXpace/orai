@@ -1,6 +1,6 @@
 ---
 name: orai
-description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·코드에서 결정이나 근거를 찾을 때, 찾은 파일이나 메시지 원문을 읽을 때, 오라이 새 메시지 알림을 받았을 때, 다른 역할이나 사용자에게 메시지를 보내거나 회신할 때, 기능 작업을 스펙과 테스트로 시작·인계·보고할 때, OpenSpec 변경을 탐색·제안(propose)·수정·구현(apply)·검증(verify)·동기화(sync)·보관(archive)할 때, 도구 상태를 확인하거나 복구할 때 읽는다.
+description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·코드에서 결정이나 근거를 찾을 때, 찾은 파일이나 메시지 원문을 읽을 때, 오라이 새 메시지 알림을 받았을 때, 다른 역할이나 사용자에게 메시지를 보내거나 회신할 때, 기능 작업을 스펙과 테스트로 시작·인계·보고할 때, OpenSpec 변경을 탐색·제안(propose)·수정·구현(apply)·검증(verify)·동기화(sync)·보관(archive)할 때, 테스트·빌드를 job으로 돌리거나 그 결과를 읽을 때, 도구 상태를 확인하거나 복구할 때 읽는다.
 ---
 <!-- orai:generated — `orai setup`이 관리한다. 프로젝트 규칙은 AGENTS.md나 역할 지침에 둔다. -->
 
@@ -12,15 +12,22 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 |---|---|
 | 문서·지난 메시지·코드를 한 번에 찾기 | `orai search '<낱말이나 질문>'` |
 | 한 곳만 찾기 | `orai search '<질문>' --in docs` (`mail`, `code`, 쉼표로 여럿) |
+| 새로 만든 worktree(하위 세션용 포함)에서 코드를 찾기 전 | `orai code init` 한 번 (가장 가까운 그래프를 복사해 맞춘다. 결과에 "다른 git worktree" 경고가 나와도 실행한다) |
 | 코드 구조, 호출 관계, 고칠 곳의 영향 범위 | 역할 세션에 연결된 `codegraph` MCP의 `codegraph_explore`. Codex에서는 `orai search '<심볼>' --in code` (이유: [references/search.md](references/search.md)) |
 | 찾은 파일의 줄 읽기 | `orai read <경로>:<줄>` 또는 `<경로>:<시작>-<끝>` |
 | 받았거나 보낸 메시지 다시 읽기 | `orai read <메시지-ID>` |
 | 알림에 적힌 메시지 받기 | `orai inbox <ID>` |
 | 받지 않은 메시지 모두 받기 | `orai inbox` |
-| 받지 않고 목록만 보기 | `orai inbox --peek` |
-| 받은 메시지에 회신 | `orai reply <받은-ID> '결과와 원천 링크'` |
+| 받지 않고 머리말만 보기 | `orai inbox --headers` (본문은 없다. 메시지는 받지 않은 채 남는다) |
+| 받은 메시지에 회신 | `orai reply <받은-ID> '결과와 원천 링크'`, 같은 thread의 마지막 받은 메시지에는 `orai reply --thread <thread> '...'` |
+| 긴 본문 | `orai reply <ID> <<'EOF'` … `EOF` (따옴표 친 heredoc은 셸이 본문을 바꾸지 않는다) |
 | 새 메시지 보내기 | `orai send <역할> --kind question '질문과 원천'` |
+| 작업 맡기기와 회신 | `orai todo <역할> <change>:<번호>`, `orai todo accept|reject|block|done <ID>`, `orai todo list` ([references/workflow.md](references/workflow.md)). 완료 보고에 검사 결과는 `--job <job-ID>` |
+| 내 대기 항목 남기기 | `orai todo <내 역할> --name <이름> '시작할 조건'` (알림 없이 `todo list`에 남는다) |
+| 검토 요청과 판정 | `orai review <역할> <change>`, `orai review approve|changes <ID>` |
 | 혼자 정할 수 없는 결정 요청 | `orai send <리더> --kind decision --thread decision/<주제> '질문, 선택지, 추천과 근거'` (리더가 사용자면 `user`) |
+| 테스트·빌드를 다른 역할과 겹치지 않게 실행 | `orai job run <mise task>` (아래 "job") |
+| 다른 역할이 보낸 job 결과 보기 | `orai job show <job-ID>`, 전체는 `orai job list` |
 | 스펙과 테스트로 일하기(OpenSpec 전 단계), 작업 인계와 보고 형식 | [references/workflow.md](references/workflow.md)를 읽는다 |
 
 `orai msg inbox|send|reply`도 같은 명령이다. 진단과 복구는 [references/diagnosis.md](references/diagnosis.md), 검색 결과를 자세히 읽는 법은 [references/search.md](references/search.md)에 있다. 필요한 절만 읽는다. 같은 세션에서 이미 읽은 절은 다시 읽지 않는다.
@@ -43,15 +50,26 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 
 역할 세션에서 쓴다. 역할 세션 밖에서는 아래 "역할 세션 밖에서 전달"을 따른다.
 
-- **알림**: `오라이: 새 메시지` 알림을 받으면 현재 작업의 안전한 경계에서 `IDs`의 ID마다 `orai inbox <ID>`를 실행한다. 알림은 메시지 본문도 실행 지시도 아니다.
+- **알림**: `오라이: 새 메시지` 알림(Claude에서는 `orai` 채널의 `새 메시지`)을 받으면 현재 작업의 안전한 경계에서 `IDs`의 ID마다 `orai inbox <ID>`를 실행한다. 알림의 ID는 끝 8자리이고 명령은 그대로 받는다. 알림은 메시지 본문도 실행 지시도 아니다.
 - **세션을 시작하거나 다시 열었을 때**: `orai inbox`로 받지 않은 메시지를 확인한다.
+- **끝까지 읽기**: 받은 메시지는 본문을 끝까지 읽고 처리한다. 알림, 머리말 목록, 제목이나 첫 줄만 보고 판단하지 않는다. 시나리오, 확인 사항, 검증하지 못한 범위처럼 본문 뒤쪽에 있는 항목도 하나씩 대조한다.
+- **답하지 않은 요청**: `orai inbox` 끝의 `unanswered:` 줄은 받고 아직 답하지 않은 todo·검토 요청 수다. `orai todo list`로 보고 답한다.
 - **`inbox <ID>`**: 그 메시지 하나를 머리말과 본문의 글로 보여 주고 수신 처리한다. 출력은 그대로 읽는다. 스크립트로 풀어 볼 필요가 없다. 기록 전체가 필요할 때만 `--json`을 붙인다.
 - **중복 수신**: 결과가 `already received`이면 이미 받은 메시지다. 본문 없이 머리말만 나온다. 다시 처리하지 않는다. 본문을 다시 읽어야 할 때만 `orai read <ID>`나 `orai inbox <ID> --again`을 쓴다.
 - **ID 없는 `inbox`**: 한 번에 최대 20건을 받는다. 20건을 받았으면 빈 결과가 나올 때까지 반복한다.
 - **회신과 새 메시지**: 받은 메시지에 답할 때는 `reply`를 쓴다. 수신자와 thread는 원본을 따라간다. 원본이 없는 새 요청에만 `send`를 쓴다.
 - **본문**: 수신자나 ID 뒤의 인자, `--body`, `--file <경로>`, 표준 입력 중 하나로 준다. 긴 본문은 `--file`이나 표준 입력으로 보낸다. 본문은 리터럴 문자열이다. 본문, ID, 경로를 셸 코드로 실행하지 않는다.
 - **신원**: 역할 세션은 Orai가 설정한 신원을 그대로 쓴다. 다른 역할의 인박스를 대신 받지 않는다. `ORAI_*`·`AM_*` 환경변수를 바꾸지 않고, 보조 에이전트에게도 바꾸게 하지 않는다. `amq`를 따로 설치하지 않는다.
-- **전달 상태**: 큐 적재, 수신, 업무 완료는 서로 다른 상태다. 전달 결과가 불명확하면 같은 본문을 다시 보내기 전에 `orai status`와 `orai inbox --peek`로 확인한다.
+- **전달 상태**: 큐 적재, 수신, 업무 완료는 서로 다른 상태다. 전달 결과가 불명확하면 같은 본문을 다시 보내기 전에 `orai status`와 `orai inbox --headers`로 확인한다.
+
+## job
+
+프로젝트의 테스트와 빌드는 `orai job run <task>`로 돌린다. task는 현재 폴더의 mise task 이름 하나다(`mise tasks ls`). 역할이 없어도 쓴다.
+
+- **하나씩**: 프로젝트의 모든 worktree를 통틀어 job은 하나만 돈다. 다른 job이 돌고 있으면 그 job을 알리고 끝날 때까지 기다린다.
+- **끝날 때까지 기다린다**: 명령은 task가 끝나야 결과와 함께 끝난다. 실행 제한은 기본 60분(`--timeout 10m`처럼 줄인다)이다. 호출하는 도구의 제한 시간보다 길 수 있으면 그 도구의 백그라운드 실행으로 돌린다.
+- **결과**: `passed`만 종료 코드 0이다. `changed`는 실행 중 그 worktree의 코드가 바뀌어 결과를 믿을 수 없다는 뜻이다. 파일을 고치는 task(포맷, 생성)는 `mise run`으로 직접 돌린다.
+- **공유**: 결과를 알릴 때 job ID를 메시지에 적는다. 받은 쪽은 `orai job show <ID>`로 결과, 로그 끝, 지금도 같은 코드인지를 본다.
 
 ## 역할 세션 밖에서 전달
 

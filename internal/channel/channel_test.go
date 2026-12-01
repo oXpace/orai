@@ -161,7 +161,7 @@ func TestReadyGateDedupAndEOF(t *testing.T) {
 	}
 	note := s.next(3 * time.Second)
 	params := note["params"].(map[string]any)
-	if note["method"] != "notifications/claude/channel" || params["content"] != "오라이: 새 메시지\nIDs: mail-1" {
+	if note["method"] != "notifications/claude/channel" || params["content"] != "새 메시지\nIDs: mail-1" {
 		t.Fatalf("notification %v", note)
 	}
 	for _, v := range params["meta"].(map[string]any) {
@@ -176,7 +176,7 @@ func TestReadyGateDedupAndEOF(t *testing.T) {
 	s.mail.set([]string{"mail-1", "mail-2"}, nil)
 	second := s.next(3 * time.Second)
 	meta := second["params"].(map[string]any)["meta"].(map[string]any)
-	if meta["pending_count"] != "2" || second["params"].(map[string]any)["content"] != "오라이: 새 메시지\nIDs: mail-2" {
+	if meta["pending_count"] != "2" || second["params"].(map[string]any)["content"] != "새 메시지\nIDs: mail-2" {
 		t.Fatalf("second %v", second)
 	}
 	s.in.Close()

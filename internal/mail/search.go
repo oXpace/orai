@@ -121,7 +121,11 @@ type Shown struct {
 // Show returns a message the handle already received or sent, without changing any
 // state. A message still waiting in inbox/new is ErrNotReceived.
 func (r Root) Show(me, id string) (Shown, error) {
-	id, err := validID(id)
+	id, err := r.resolve(me, id, "inbox/cur", "outbox/sent", "inbox/new")
+	if err != nil {
+		return Shown{}, err
+	}
+	id, err = validID(id)
 	if err != nil {
 		return Shown{}, err
 	}

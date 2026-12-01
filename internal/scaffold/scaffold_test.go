@@ -1069,7 +1069,7 @@ func TestPresetRolesTakeTheGivenNames(t *testing.T) {
 	}
 	pm, _ := os.ReadFile(filepath.Join(root, ".agents/roles/pm.md"))
 	staff, _ := os.ReadFile(filepath.Join(root, ".agents/roles/staff.md"))
-	if !strings.HasPrefix(string(pm), "# pm 역할") || !strings.Contains(string(pm), "`staff` 역할에 `todo`로 배정한다") ||
+	if !strings.HasPrefix(string(pm), "# pm 역할") || !strings.Contains(string(pm), "`staff` 역할에 `orai todo staff <change>:<번호>`로 배정한다") ||
 		!strings.HasPrefix(string(staff), "# staff 역할") || !strings.Contains(string(staff), "`pm` 역할이 정한다") ||
 		strings.Contains(string(pm)+string(staff), "{{") {
 		t.Fatalf("guides do not carry the given names:\n%s\n%s", pm, staff)
@@ -1105,7 +1105,7 @@ func TestTheAgentsBlockIsAnEntryPoint(t *testing.T) {
 		}
 	}
 	skill := scaffold.Template("skill.md")
-	for _, kept := range []string{"orai inbox <ID>", "orai reply <받은-ID>", "orai search", "orai read <메시지-ID>", "already received", "--again", "--peek",
+	for _, kept := range []string{"orai inbox <ID>", "orai reply <받은-ID>", "orai search", "orai read <메시지-ID>", "already received", "--again", "--headers", "본문을 끝까지 읽고",
 		"--as user", "세션을 시작하거나 다시 열었을 때", "ORAI_*"} {
 		if !strings.Contains(skill, kept) {
 			t.Errorf("the skill lost %q", kept)

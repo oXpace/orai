@@ -94,6 +94,12 @@ orai read docs/architecture.md:94-96
 
 # 메시지 (역할 세션 밖에서는 --as user)
 orai send dev --as user --kind todo '요청 내용'
+orai todo dev add-export:1.2 '시나리오 2'       # 작업 맡기기 (형식은 Orai가 쓴다)
+orai review lead add-export                     # 커밋한 HEAD로 검토 요청
+
+# 테스트·빌드 (프로젝트의 모든 worktree를 통틀어 하나씩, 결과는 job ID로 공유)
+orai job run check
+orai job show <job-ID>
 
 orai code sync     # 세션 밖에서 코드를 고친 뒤 바로 찾을 때
 orai status && orai doctor
@@ -104,6 +110,7 @@ orai status && orai doctor
 - `orai search`는 소스마다 상태 줄을 먼저 찍는다. 문서는 내장 키워드 검색으로 찾는다. QMD를 켠 프로젝트에서 서버가 답하지 못하면 키워드 결과와 이유, 고칠 명령을 함께 보여 주고 종료 코드 1로 끝난다. 검색은 메시지를 받거나 색인을 바꾸지 않는다.
 - shelf는 `orai.toml`의 `[integrations.shelf]`에 등록한 폴더를 검색한다. `adr = "docs/adr"`처럼 묶음을 나눠 등록할 수 있고, 폴더마다 한 줄 설명(`context`)을 달아 검색 결과에 붙일 수 있다. 의미 검색은 `engine`을 `"qmd"`로 바꾸고 `orai shelf init`으로 켠다. 이때만 역할 세션에 `shelf`라는 MCP 서버가 연결된다. Desktop처럼 역할 세션 밖에서 쓰는 방법은 [운영 안내](docs/operations.md#역할-세션-밖에서-쓰기)에 있다.
 - 코드 그래프는 `orai code init`이 프로젝트 폴더와 역할 worktree마다 만든다(`orai setup`도 한다). 역할 세션에는 그 역할의 작업 폴더에 그래프가 있을 때만 `codegraph` MCP 서버가 연결된다.
+- `orai job run <task>`는 현재 폴더의 mise task 하나를 끝날 때까지 실행하고, 결과와 그때의 코드(HEAD와 작업 내용 해시)를 `.orai/jobs/`에 남긴다. 다른 job이 돌고 있으면 기다린다. 실행 제한은 기본 60분이다.
 - 명령마다 `--help`가 있다. 검색은 `orai search --help`, shelf 설정은 `orai shelf --help`, 진단 표시와 종료 코드는 `orai doctor --help`에 정리돼 있다.
 
 자세한 절차는 [운영 안내](docs/operations.md)에, 필요한 외부 도구와 확인된 버전은 [호환성](docs/compatibility.md)에 정리돼 있다.

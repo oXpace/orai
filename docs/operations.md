@@ -45,6 +45,11 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise.toml`의 버전을 이전 번호로 바꾸고 `orai setup`을 다시 실행한다.
 
+### 0.7.x → 0.8.0
+
+- `job`, `todo`, `review`, `role`이 예약어가 됐다. 역할 이름이 그중 하나면 `orai.toml`에서 이름을 바꾼다(메일함과 대화는 옛 이름에 남는다).
+- 그 밖에는 공통 절차(`orai setup`)만 하면 된다.
+
 ### 0.6.0 → 0.7.0
 
 0.3 이하에서는 바로 올릴 수 없다([0.3 이하에서 올릴 때](#03-이하에서-올릴-때)).
@@ -293,16 +298,69 @@ orai read <경로>[:N[-M]] | <메시지-ID> ... [--json] [--as user]
 ## 메시지
 
 ```sh
-orai inbox [<ID>] [--again] [--peek] [--limit N]
+orai inbox [<ID>] [--again] [--headers] [--limit N]
 orai send <role|user> [본문] [--kind K] [--thread T]      # 본문: 인자, --body, --file, 표준 입력 중 하나
 orai reply <받은-ID> [본문] [--kind K]
 ```
+
+알림은 메시지 ID 끝 8자리만 싣는다. `orai inbox`, `read`, `reply`, `todo`·`review`의 회신은 그 8자리를 받아 자기 메일함에서 찾는다(겹치면 후보를 알리고 멈춘다). `orai reply --thread <thread>`는 그 thread에서 받은 마지막 메시지에 답한다. 제목 없는 메시지에 답하면 원본 첫 줄이 제목이 된다. `inbox --headers`(같은 뜻 `--peek`)는 받지 않은 메시지의 머리말(보낸 쪽, kind, thread, 제목)만 보여 주고 받지 않는다. `orai inbox`와 `--headers`는 끝에 답하지 않은 todo·검토 요청 수(`unanswered:`)를 알린다. 알림은 새 메시지를 찾은 뒤 1초 기다려 잇달아 온 것까지 한 번에 보낸다. 재개 때 받지 않은 메시지가 있으면 재개 문맥이 그 수를 알린다.
 
 `orai msg inbox|send|reply`도 같은 명령이고 출력도 같다. 이미 받은 메시지를 ID로 다시 받으면 본문 없이 머리말과 `already received`, 받은 시각만 나온다(`--json`은 `"already_received": true`). 알림은 보낸 뒤 회수할 수 없어서, 에이전트가 전체 수신으로 먼저 받은 메시지의 알림이 뒤늦게 도착할 수 있다. 이때 같은 일을 두 번 하지 않게 하기 위해서다. 일부러 다시 읽으려면 `orai read <ID>`나 `--again`을 쓴다.
 
 역할 세션 밖(Desktop)에서는 사용자 권한으로 `--as user`를 붙인다. 역할 세션 안에서는 `--as`를 쓸 수 없다. 본문 없이 대화형 터미널에서 실행하면 기다리지 않고 바로 오류를 낸다. 결과는 글로 출력한다. 메시지는 `orai read`와 같은 모양이고 보내기와 회신은 한 줄이다. `--json`을 붙이면 기록 전체를 JSON으로 출력한다(형태는 AMQ의 `send`/`list`/`drain`/`read`/`reply` 출력과 같다). 성공 0, 실패 1, 사용법 오류 2로 끝난다.
 
+### 작업 맡기기와 검토 (`orai todo`, `orai review`)
+
+```sh
+orai todo <role|user> <change>[:<번호>] [본문]       # kind todo, thread change/<change>, 첫 줄을 Orai가 쓴다
+orai todo <role|user> --name <짧은 이름> <완료 조건>   # change 없는 일 (thread todo/<이름>)
+orai todo accept|reject|block|done <받은-ID> [본문]   # 둘째 줄 상태: 수락|반려|막힘|완료 (reject·block·done은 본문 필수)
+orai todo list [--json]                              # 내 메일함의 받은·보낸 todo와 마지막 상태
+orai review <role|user> <change> [본문] [--again <판정-ID>]   # 첫 줄 change: <change> commit: <HEAD>
+orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 승인|수정 요청 (changes는 본문 필수)
+# todo done, review 요청, approve|changes는 --job <ID>(여러 번)로 job 결과 줄을 덧붙인다
+```
+
+- change는 호출한 worktree의 `openspec/changes/<change>`에 있어야 한다. 검토 요청은 커밋하지 않은 변경(추적 밖 파일 포함)이 있으면 거부한다.
+- 회신은 자기가 받은 메시지에만 할 수 있고, kind가 맞아야 한다(todo에는 `todo`, 검토 요청에는 `review`). 회신해도 원본은 받음 처리되지 않는다.
+- `orai todo <내 역할> --name <이름> '조건'`은 자기 대기 목록이다. 자기에게 보낸 메시지는 받은 것으로 들어가 알림이 오지 않는다.
+- `todo`와 `review`는 첫 줄을 제목으로 보내므로 답장 제목이 `Re: change: ...`가 된다.
+- `todo list`는 자기 메일함만 읽는다. 다른 역할의 진행은 그 역할이 보낸 회신으로만 보인다.
+- 메일 형식과 kind는 그대로다(AMQ schema 1). `orai send --kind todo`도 계속 쓸 수 있다.
+
+## 역할 이름 바꾸기와 지우기
+
+```sh
+# orai.toml에서 [roles.dev]를 [roles.engineer]로 바꾸고 dev 세션을 끝낸 뒤
+orai role rename dev engineer --dry-run   # 옮길 것 보기
+orai role rename dev engineer             # 메일함(받지 않은 메시지 포함), 저장된 대화, 지침을 engineer로
+# orai.toml에서 [roles.old]를 지운 뒤
+orai role remove old                      # .orai/archive/old-<시각>/로 옮긴다. 지우지 않는다
+```
+
+- Orai는 `orai.toml`을 고치지 않는다. 표를 먼저 바꾸고, 두 역할 모두 세션이 꺼져 있어야 한다.
+- 다른 역할이 보낸 메시지 머리말의 옛 이름은 그대로다. 새 역할의 작업 폴더가 옛 것과 다르면 다음 실행에서 `--fresh`가 필요할 수 있다.
+- 리더 역할 이름을 바꿨으면 역할 지침의 리더 줄은 직접 고친다.
+
+## job (테스트·빌드 실행)
+
+```sh
+orai job run <task> [--timeout 60m] [--wait-timeout D]   # 현재 폴더의 mise task 하나
+orai job list
+orai job show <job-ID>
+```
+
+- 프로젝트의 모든 worktree를 통틀어 job은 하나씩 돈다. task 이름은 `mise tasks ls`의 이름과 정확히 같아야 하고, 패턴·여러 task·추가 인자는 받지 않는다(종료 코드 2). 의존 task는 mise가 같은 job 안에서 돌린다.
+- 명령은 호출한 프로세스의 자식으로, 호출한 폴더와 권한에서 돈다. 표준 입력은 받지 않는다. 출력은 `.orai/jobs/<ID>/output.log`에 쓰면서 화면에 보여 준다.
+- 기다림: 앞 job의 Orai가 살아 있거나 실행 기한 안이면 끝날 때까지 기다린다. 앞 job이 이미 끝났거나 Orai 없이 기한을 넘겼는데 자리가 1분 넘게 잡혀 있으면 `wait_timeout`으로 끝나고 `lsof .orai/jobs/run.lock`으로 남은 프로세스를 찾으라고 알린다. Orai는 그 프로세스를 죽이지 않는다.
+- 결과: `passed`(0), `failed`, `changed`(실행 중 HEAD나 무시되지 않는 파일이 바뀜), `timeout`, `wait_timeout`, `interrupted`, `error`(1). 다시 실행하지 않는다. `list`와 `show`는 지금 그 worktree가 같은 코드인지 함께 보여 준다.
+- 공유: job ID를 `orai send`나 `reply` 본문에 적는다.
+- 기록은 자동으로 지우지 않는다. 필요 없으면 `.orai/jobs/<ID>/`를 지운다. 실행 중이거나 기다리는 job의 폴더는 지우지 않는다.
+- 신뢰되지 않은 mise 설정은 `mise tasks ls`가 실패해 `error`로 끝난다. 그 worktree에서 `mise trust`를 실행한다.
+
 ## 진단
+
+- `guidance`는 생성한 지침이 이 버전과 다른지, `guidance.overlap`은 다른 도구가 넣은 지침이 Orai와 겹치는지 본다(CodeGraph 지시 블록과 프롬프트 훅, OpenSpec·AMQ 스킬. 프로젝트와 사용자 폴더). 겹침은 알리기만 하고 파일은 바꾸지 않는다. `orai <역할>`도 지침이 낡았으면 시작할 때 한 줄로 알린다.
 
 ```sh
 orai doctor           # 읽기 전용. 모델을 불러오지 않음
@@ -523,12 +581,12 @@ openspec validate --specs                    # 본 스펙 검증 (`orai doctor -
 
 ```sh
 npm install -g @colbymchenry/codegraph   # 한 번 (Orai는 설치하지 않는다)
-orai code init     # 프로젝트 폴더와 역할 worktree마다 그래프 만들기 (orai setup도 한다)
+orai code init     # 프로젝트 폴더, 역할 worktree, 지금 있는 worktree마다 그래프 만들기 (orai setup도 한다)
 orai code sync     # 만든 그래프를 파일에 맞게 갱신 (역할 세션 밖에서 바로 찾을 때)
 orai code check    # 진단과 smoke 심볼 조회
 ```
 
-- 그래프는 checkout마다 따로 둔다(`.codegraph/`). 역할이 자기 worktree에서 고친 코드는 그 checkout의 그래프에만 반영되기 때문이다. `git worktree add`로 역할 작업 폴더를 새로 만들었으면 `orai code init`을 다시 실행한다. `orai doctor`의 `codegraph.worktrees`가 빠진 곳을 알려 준다.
+- 그래프는 checkout마다 따로 둔다(`.codegraph/`). 역할이 자기 worktree에서 고친 코드는 그 checkout의 그래프에만 반영되기 때문이다. `git worktree add`로 역할 작업 폴더나 하위 세션용 worktree를 새로 만들었으면 그 안에서 `orai code init`을 실행한다. 그래프가 있는 같은 저장소의 worktree 가운데 가장 적게 다른 것(바뀐 파일과 커밋하지 않은 파일 수가 가장 적은 것, 같으면 메인 checkout)의 그래프를 복사하고 `codegraph sync`로 맞춘다. 복사할 그래프가 없거나 복사본이 열리지 않으면 처음부터 만든다. 그래프가 있는지는 `.codegraph/codegraph.db`로 판단한다(`.codegraph/.gitignore`만 커밋된 폴더는 그래프가 아니다). `orai doctor`의 `codegraph.worktrees`가 빠진 곳을 알려 준다.
 - 역할 세션에는 그 역할의 작업 폴더에 그래프가 있을 때만 MCP 서버 `codegraph`가 연결된다(`codegraph serve --mcp --path <작업 폴더>`). 이 서버가 파일 변경을 감시해 그래프를 스스로 갱신한다.
 - Orai는 `codegraph install`을 실행하지 않고 전역 에이전트 설정을 바꾸지 않는다. 전역에 직접 등록한 `codegraph`가 따로 있으면 Orai가 넘긴 쪽이 쓰인다(Codex 0.171.0의 유효 설정, Claude Code 2.1.325의 비대화형 실행에서 확인. 역할 세션 TUI와, 전역 설정의 도구별 승인(`tools.*`)이 남는지는 미검증).
 - `orai search --in code`는 검색하는 위치에서 가장 가까운 그래프를 쓴다. 빈 검색이나 부정확한 호출 관계를 코드가 없다는 근거로 삼지 않는다.

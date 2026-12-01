@@ -67,13 +67,17 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   history/                  --fresh나 /clear로 교체된 이전 상태
   backups/<stamp>/          setup이 수정한 파일의 원본
   shelf/                    QMD를 켰을 때 이 프로젝트 전용 설정·DB
+  jobs/run.lock             job 실행 자리 (flock; mise와 task 자식에 상속, 내용은 보유 job ID)
+  jobs/<ID>/job.json        job 기록: task, 역할, worktree, 상태, 시각, task 종료 코드, HEAD·내용 해시
+  jobs/<ID>/alive.lock      job을 관리하는 Orai의 생존 표시 (자식에 넘기지 않음)
+  jobs/<ID>/output.log      mise 출력
 .agent-mail/<session>/       프로젝트 메일함 (AMQ schema 1 호환, 0700/0600)
   meta/config.json          {"agents": [...], "created_utc", "version": 1}
   agents/<handle>/inbox/{tmp,new,cur}/<id>.md
   agents/<handle>/outbox/sent/<id>.md, dlq/{tmp,new,cur}/, receipts/<id>__<handle>__drained.json
 ```
 
-모든 상태 파일은 임시 파일에 쓰고 fsync한 뒤 rename으로 원자적으로 교체하며, 권한은 0600으로 만든다. 메시지 배달은 `inbox/tmp`에 쓴 뒤 `link(2)`로 `inbox/new`에 게시하므로 기존 메시지를 덮어쓰지 않는다. 메시지 파일은 `---json` 머리말(schema, id, from, to, thread, subject, created, refs, priority, kind)과 본문으로 되어 있다. 1:1 thread 이름은 `p2p/<작은 handle>__<큰 handle>`이다. 답장은 원본의 thread를 잇고 refs에 원본 ID를 넣으며, question에는 answer, review_request에는 review_response, todo에는 status kind를 붙인다(AMQ 0.124.0과 같다). `inbox`(drain)와 `inbox <ID>`(read)는 메시지를 `cur/`로 옮기고 drained receipt를 남긴다. 옮긴 뒤 receipt 쓰기가 실패해도 메시지는 돌려주고(`receipt_error`), 그 메시지를 다음에 ID로 읽을 때 receipt를 쓴다. `inbox --peek`와 알림은 목록만 읽으며, 알림은 파일 이름(`<id>.md`)에서 ID만 얻고 파일을 파싱하지 않는다. 파싱할 수 없는 파일은 목록에서 빠지고, drain이나 그 ID의 read가 원본 그대로 `dlq/new/`로 옮긴다(`dead_lettered`). 그래서 깨진 파일 하나가 뒤의 메시지나 알림을 막지 않는다. 배달·이동·dlq 이동은 파일과 함께 디렉터리도 fsync하고, dlq는 복사본을 만든 뒤 원본을 지운다.
+모든 상태 파일은 임시 파일에 쓰고 fsync한 뒤 rename으로 원자적으로 교체하며, 권한은 0600으로 만든다. 메시지 배달은 `inbox/tmp`에 쓴 뒤 `link(2)`로 `inbox/new`에 게시하므로 기존 메시지를 덮어쓰지 않는다. 메시지 파일은 `---json` 머리말(schema, id, from, to, thread, subject, created, refs, priority, kind)과 본문으로 되어 있다. 1:1 thread 이름은 `p2p/<작은 handle>__<큰 handle>`이다. 답장은 원본의 thread를 잇고 refs에 원본 ID를 넣으며, question에는 answer, review_request에는 review_response, todo에는 status kind를 붙인다(AMQ 0.124.0과 같다). `inbox`(drain)와 `inbox <ID>`(read)는 메시지를 `cur/`로 옮기고 drained receipt를 남긴다. 옮긴 뒤 receipt 쓰기가 실패해도 메시지는 돌려주고(`receipt_error`), 그 메시지를 다음에 ID로 읽을 때 receipt를 쓴다. `inbox --headers`(`--peek`)와 알림은 목록만 읽으며, 알림은 파일 이름(`<id>.md`)에서 ID만 얻고 파일을 파싱하지 않는다. 파싱할 수 없는 파일은 목록에서 빠지고, drain이나 그 ID의 read가 원본 그대로 `dlq/new/`로 옮긴다(`dead_lettered`). 그래서 깨진 파일 하나가 뒤의 메시지나 알림을 막지 않는다. 배달·이동·dlq 이동은 파일과 함께 디렉터리도 fsync하고, dlq는 복사본을 만든 뒤 원본을 지운다.
 
 ## 세션 수명주기
 
@@ -166,6 +170,8 @@ orai run <role>
 | `internal/config` | `orai.toml` schema 검증 |
 | `internal/state` | 원자적 저장, 역할 lock, 이전 상태 이력 |
 | `internal/mail` | AMQ 호환 메일함: 전송·답장·목록·수신·읽기, 변경 감시, 받은·보낸 메시지 검색과 보기 |
+| `internal/work` | `orai todo`, `orai review`: 맡기기·회신·검토 요청·판정의 형식, 자기 메일함의 todo 목록 |
+| `internal/job` | `orai job`: mise task 실행, 실행 자리와 생존 잠금, 제한 시간, 코드 상태 해시, 기록 |
 | `internal/runtime` | 실행·캡처·재개 검증, status, 프로젝트 진단 |
 | `internal/providers` | Codex·Claude 인자, Codex queue notifier |
 | `internal/channel` | Claude MCP 채널 (`orai _channel`) |

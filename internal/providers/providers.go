@@ -11,16 +11,52 @@ import (
 	"time"
 
 	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/state"
 )
 
 const NoticePrefix = "오라이: 새 메시지\nIDs: "
 
 // Notice carries only new message IDs; the role receives them with `orai inbox <ID>`.
+// Settle is how long a notifier waits after finding new mail before it notifies, so
+// messages that arrive together go out in one notification. A variable for tests.
+var Settle = time.Second
+
+// Fresh returns the pending IDs not yet announced. When there are some and settle is
+// set, it waits and reads again, so the IDs that arrived meanwhile join them.
+func Fresh(pending func() ([]string, error), announced map[string]bool) ([]string, []string, error) {
+	for round := 0; ; round++ {
+		ids, err := pending()
+		if err != nil {
+			return nil, nil, err
+		}
+		var fresh []string
+		for _, id := range ids {
+			if !announced[id] {
+				fresh = append(fresh, id)
+			}
+		}
+		if len(fresh) == 0 || round > 0 || Settle <= 0 {
+			return ids, fresh, nil
+		}
+		time.Sleep(Settle)
+	}
+}
+
 func Notice(ids []string) string {
-	sorted := append([]string(nil), ids...)
-	sort.Strings(sorted)
+	full := append([]string(nil), ids...)
+	sort.Strings(full) // full IDs start with the time: arrival order
+	sorted := make([]string, len(full))
+	for i, id := range full {
+		sorted[i] = mail.ShortID(id) // orai inbox, read and reply take the short form
+	}
 	return NoticePrefix + strings.Join(sorted, ", ")
+}
+
+// ChannelNotice is Notice for the Claude channel. Claude shows a channel message after
+// the server's name ("orai: "), so the text leaves out its own "오라이: ".
+func ChannelNotice(ids []string) string {
+	return strings.TrimPrefix(Notice(ids), "오라이: ")
 }
 
 func SessionStartHook(command string) []any {
@@ -149,17 +185,13 @@ func (n *CodexNotifier) Step() {
 }
 
 func (n *CodexNotifier) deliver(current map[string]any) (bool, error) {
-	ids, err := n.Pending()
+	ids, fresh, err := Fresh(n.Pending, n.delivered)
 	if err != nil {
 		return false, err
 	}
 	pending := map[string]bool{}
-	var fresh []string
 	for _, id := range ids {
 		pending[id] = true
-		if !n.delivered[id] {
-			fresh = append(fresh, id)
-		}
 	}
 	for id := range n.delivered {
 		if !pending[id] {

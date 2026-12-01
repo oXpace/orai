@@ -250,3 +250,26 @@ func TestDiagnosisReportsOnlyProblems(t *testing.T) {
 		t.Fatalf("output missing 'Diagnosis: %s':\n%s", status, text)
 	}
 }
+
+// 시나리오: 도구가 적힌 mise.toml
+func TestSetupLeavesMiseConfigAlone(t *testing.T) {
+	root := resolvePath(t, t.TempDir())
+	files := map[string]string{
+		"mise.toml":       "[tools]\nnode = \"22\"\njava = \"21\"\n\n[tasks.test]\nrun = \"true\"\n",
+		"mise.local.toml": "[env]\nX = \"1\"\n",
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if rc, err := setup.Run(root, scaffold.Options{Roles: []scaffold.RoleSpec{{Name: "dev", Provider: "claude"}}}, false, false, &out, noSteps, noDiagnose); rc != 0 || err != nil {
+		t.Fatalf("Run() = %d %v\n%s", rc, err, out.String())
+	}
+	for name, text := range files {
+		if data, _ := os.ReadFile(filepath.Join(root, name)); string(data) != text {
+			t.Fatalf("setup changed %s:\n%s", name, data)
+		}
+	}
+}

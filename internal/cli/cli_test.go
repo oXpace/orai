@@ -262,3 +262,98 @@ func TestRoleAliasAndVersion(t *testing.T) {
 		t.Fatalf("status %+v", r)
 	}
 }
+
+func TestJobUsageErrorsExitTwo(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	for _, tc := range []struct {
+		argv []string
+		want string
+	}{
+		{[]string{"job", "run", "--project", p.Root}, "exactly one task"},
+		{[]string{"job", "run", "a", "b", "--project", p.Root}, "exactly one task"},
+		{[]string{"job", "run", "a", "--timeout", "soon", "--project", p.Root}, "--timeout"},
+		{[]string{"job", "show", "../../orai.toml", "--project", p.Root}, "not a job ID"},
+		{[]string{"job", "list", "--wait-timeout", "1m", "--project", p.Root}, "orai job run"},
+		{[]string{"job", "stop", "--project", p.Root}, "run|list|show"},
+	} {
+		if r := run("", tc.argv...); r.code != 2 || !strings.Contains(r.errOut, tc.want) {
+			t.Fatalf("%v: %+v", tc.argv, r)
+		}
+	}
+	if r := run("", "job", "list", "--project", p.Root); r.code != 0 || !strings.Contains(r.out, "no jobs yet") {
+		t.Fatalf("empty list: %+v", r)
+	}
+}
+
+func TestTodoCommandsWriteTheFormat(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	if err := os.MkdirAll(filepath.Join(p.Root, "openspec", "changes", "add-x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asRole(t, p, "lead")
+	if r := run("", "todo", "dev", "add-y"); r.code != 2 || !strings.Contains(r.errOut, "no change add-y") {
+		t.Fatalf("missing change: %+v", r)
+	}
+	if r := run("", "todo", "nobody", "add-x"); r.code != 2 {
+		t.Fatalf("unknown recipient: %+v", r)
+	}
+	r := run("", "todo", "dev", "add-x:1.2", "시나리오 1", "--json")
+	if r.code != 0 {
+		t.Fatalf("assign: %+v", r)
+	}
+	var sent mail.SendResult
+	if err := json.Unmarshal([]byte(r.out), &sent); err != nil || sent.Thread != "change/add-x" || sent.Kind != "todo" {
+		t.Fatalf("assign: %v %+v", err, sent)
+	}
+	asRole(t, p, "dev")
+	if r := run("", "todo", "reject", sent.ID); r.code != 2 || !strings.Contains(r.errOut, "why") {
+		t.Fatalf("reject without reason: %+v", r)
+	}
+	if r := run("", "todo", "accept", sent.ID); r.code != 0 || !strings.Contains(r.out, "replied") {
+		t.Fatalf("accept: %+v", r)
+	}
+	if r := run("", "todo", "list"); r.code != 0 || !strings.Contains(r.out, "수락") || !strings.Contains(r.out, "from lead") {
+		t.Fatalf("list: %+v", r)
+	}
+	asRole(t, p, "lead")
+	if r := run("", "todo", "list"); !strings.Contains(r.out, "to dev") || !strings.Contains(r.out, "수락") {
+		t.Fatalf("lead list: %+v", r)
+	}
+}
+
+// 시나리오: 받지 않고 머리말 보기 / 같은 thread에 다시 답하기
+func TestHeadersListingAndReplyByThread(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	asRole(t, p, "lead")
+	if r := run("", "todo", "dev", "--name", "add-x", "자세한 완료 조건"); r.code != 0 {
+		t.Fatalf("todo: %+v", r)
+	}
+	asRole(t, p, "dev")
+	for _, flag := range []string{"--headers", "--peek"} {
+		r := run("", "inbox", flag)
+		if r.code != 0 || !strings.Contains(r.out, "todo: add-x") || strings.Contains(r.out, "자세한 완료 조건") ||
+			!strings.Contains(r.out, "unanswered: 1 todo") || !strings.Contains(r.out, "whole body") {
+			t.Fatalf("%s: %+v", flag, r)
+		}
+	}
+	if pending, _ := mail.Root(p.MailRoot()).Pending("dev"); len(pending) != 1 {
+		t.Fatal("listing headers received the message")
+	}
+	if r := run("", "reply", "--thread", "todo/add-x", "확인했다"); r.code != 0 || !strings.Contains(r.out, "replied") {
+		t.Fatalf("reply --thread: %+v", r)
+	}
+	if r := run("", "reply", "--thread", "change/none", "x"); r.code == 0 {
+		t.Fatalf("reply to an empty thread: %+v", r)
+	}
+	if r := run("", "todo", "list", "--job", "x"); r.code != 2 {
+		t.Fatalf("--job on list: %+v", r)
+	}
+	if r := run("", "reply", "--thread", "todo/add-x", "x", "y"); r.code != 2 {
+		t.Fatalf("an ID with --thread: %+v", r)
+	}
+}

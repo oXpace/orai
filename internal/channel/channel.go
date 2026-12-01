@@ -228,22 +228,18 @@ func (c *Channel) poll(ctx context.Context) {
 		if !ready {
 			continue // never read mail before the role is ready
 		}
-		ids, err := c.Pending()
+		ids, fresh, err := providers.Fresh(c.Pending, announced)
 		if err != nil {
 			c.setError(err.Error())
 			continue
 		}
 		current := map[string]bool{}
-		var fresh []string
 		for _, id := range ids {
 			current[id] = true
-			if !announced[id] {
-				fresh = append(fresh, id)
-			}
 		}
 		if len(fresh) > 0 {
 			c.emit(map[string]any{"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": map[string]any{
-				"content": providers.Notice(fresh),
+				"content": providers.ChannelNotice(fresh),
 				"meta":    map[string]any{"source": "orai", "role": c.Role, "pending_count": strconv.Itoa(len(ids))},
 			}})
 		}

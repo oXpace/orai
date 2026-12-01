@@ -30,7 +30,7 @@ import (
 const exitUsage = 2
 
 var commands = map[string]bool{"setup": true, "run": true, "status": true, "doctor": true, "msg": true, "shelf": true,
-	"search": true, "read": true, "inbox": true, "send": true, "reply": true, "code": true,
+	"search": true, "read": true, "inbox": true, "send": true, "reply": true, "code": true, "job": true, "todo": true, "review": true, "role": true,
 	"_capture": true, "_channel": true, "help": true, "version": true}
 
 var shelfActions = map[string]bool{"init": true, "recover": true, "sync": true, "refresh": true, "check": true, "stop": true}
@@ -45,17 +45,24 @@ what agents use (inside role sessions or not):
                         Search the documents, your mailbox and the code graph at once
   read <path[:N[-M]] | message ID>...
                         Print a file's lines or a received/sent message
-  inbox [ID] [--again] [--peek] [--limit N] [--json]
+  inbox [ID] [--again] [--headers] [--limit N] [--json]
   send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json]
   reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json]
                         Messages (outside a role session add --as user; the body
                         defaults to piped stdin). ` + "`orai msg inbox|send|reply`" + ` is the same
+  todo <role> <change>[:<task>] | todo accept|reject|block|done <ID> | todo list
+  review <role> <change> | review approve|changes <ID>
+                        Hand work over and review it; Orai writes the message format
+  job run <task> | job list | job show <ID>
+                        Run a mise task one job at a time per project and keep its result
 
 setting up and operating:
   setup [--role NAME=PROVIDER ...] [--preset NAME[:SLOT=ROLE,...]] [--dry-run] [--no-tools]
                         Set up this project, or add roles to it (safe to re-run)
   run <role> [--fresh] [--dry-run] [--quiet]
                         Start or exactly resume a role
+  role rename <old> <new> | role remove <name>
+                        Carry what a renamed or removed role left (after editing orai.toml)
   status [role] [--json]
                         Role processes, delivery readiness, pending mail
   doctor [--deep] [--json]
@@ -180,22 +187,34 @@ Without them, --deep only checks that searches return something.
 // alreadyReceivedNotice is what `orai msg inbox <ID>` says for a message received before.
 const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: orai msg inbox <ID> --again"
 
-var msgHelp = `usage: orai inbox [ID] [--again] [--peek] [--limit N] [--json] [--as user]
+var msgHelp = `usage: orai inbox [ID] [--again] [--headers] [--limit N] [--json] [--as user]
        orai send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json] [--as user]
        orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json] [--as user]
+       orai reply --thread <thread> [BODY | ...]   (the latest message received on that thread)
 
 Messages between roles. ` + "`orai msg inbox|send|reply`" + ` is the same command.
 Inside a role session the sender is that role. Outside one (your own terminal), add
 --as user. The body is the argument after the recipient or ID, --body, --file, or
 piped stdin; it is sent as written, never run.
 
-  inbox                 receive pending messages (marks them read); --peek only lists
+  inbox                 receive pending messages (marks them read), each with its whole
+                        body; read it to the end before acting on it
+  inbox --headers       list pending messages, headers only (from, kind, thread, subject),
+                        without receiving them: they stay pending and are announced again.
+                        --peek is the same
   inbox ID              receive one message. If it was already received (for
                         example by an earlier ` + "`orai msg inbox`" + `), only its header and
                         "already received" are printed, so a late notification
                         does not cause the same work twice; --again shows the body
   --kind K              one of: ` + strings.Join(mail.Kinds, ", ") + `
   --json                print the full record as JSON (for scripts); text otherwise
+
+A long body: pipe it in with a quoted heredoc, so the shell changes nothing in it:
+  orai reply <ID> <<'EOF'
+  ...Markdown...
+  EOF
+A message to yourself (a note to keep, such as ` + "`orai todo <your role> --name ...`" + `) is
+filed as already received: no notification, nothing pending.
 
 Output is text: each message as ` + "`orai read`" + ` shows one, and one line per send or reply.
 `
@@ -284,7 +303,7 @@ More: ` + doctor.DocsURL + `/operations.md
 // commandHelp is what `orai <command> --help` prints.
 var commandHelp = map[string]string{
 	"setup": setupHelp, "run": runHelp, "status": statusHelp, "doctor": doctorHelp, "msg": msgHelp, "shelf": shelfHelp,
-	"search": searchHelp, "read": readHelp, "inbox": msgHelp, "send": msgHelp, "reply": msgHelp, "code": codeHelp,
+	"search": searchHelp, "read": readHelp, "inbox": msgHelp, "send": msgHelp, "reply": msgHelp, "code": codeHelp, "job": jobHelp, "todo": todoHelp, "review": reviewHelp, "role": roleHelp,
 }
 
 func init() {
@@ -310,8 +329,9 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var usage *UsageError
 	var cfgErr *config.Error
 	var runUsage *runtime.UsageError
+	var migration *runtime.MigrationError
 	var conflict *scaffold.Conflict
-	if errors.As(err, &usage) || errors.As(err, &cfgErr) || errors.As(err, &runUsage) || errors.As(err, &conflict) ||
+	if errors.As(err, &usage) || errors.As(err, &cfgErr) || errors.As(err, &runUsage) || errors.As(err, &migration) || errors.As(err, &conflict) ||
 		project.IsNotFound(err) {
 		return exitUsage
 	}
@@ -393,6 +413,14 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 		return runRead(rest, stdout)
 	case "code":
 		return runCode(rest, stdout)
+	case "job":
+		return runJob(rest, stdout, stderr)
+	case "todo":
+		return runTodo(rest, stdin, stdout)
+	case "role":
+		return runRoleCommand(rest, stdout)
+	case "review":
+		return runReview(rest, stdin, stdout)
 	case "shelf":
 		if o, err := parse(rest, map[string]bool{"project": true}); err == nil && len(o.args) == 0 {
 			fmt.Fprint(stdout, shelfHelp)
@@ -422,8 +450,8 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 // after `--`, and not as the value of the preceding flag, e.g. `--body --help`).
 func wantsHelp(argv []string) bool {
 	o, _ := parse(argv, map[string]bool{"project": true, "preset": true, "branch": true, "role": true, "as": true,
-		"limit": true, "body": true, "file": true, "kind": true, "thread": true, "in": true, "also": true,
-		"dry-run": false, "no-tools": false, "local": false, "fresh": false, "quiet": false, "q": false, "deep": false, "json": false, "peek": false, "again": false})
+		"limit": true, "body": true, "file": true, "kind": true, "thread": true, "in": true, "also": true, "timeout": true, "wait-timeout": true, "name": true,
+		"dry-run": false, "no-tools": false, "local": false, "fresh": false, "quiet": false, "q": false, "deep": false, "json": false, "peek": false, "headers": false, "again": false})
 	return o.flag("help")
 }
 
@@ -521,7 +549,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	checks = append(checks, shelf.Diagnose(p, deep)...)
 	checks = append(checks, codegraph.Diagnose(p, deep)...)
 	checks = append(checks, openspec.Diagnose(p, deep)...)
-	return append(checks, scaffold.Diagnose(p.Root))
+	return append(checks, scaffold.Diagnose(p.Root), scaffold.OverlapCheck(p.Root))
 }
 
 func runDoctor(argv []string, stdout io.Writer) (int, error) {
@@ -623,11 +651,11 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	spec := map[string]bool{"project": true, "as": true, "json": false}
 	switch action {
 	case "inbox":
-		spec["peek"], spec["limit"], spec["again"] = false, true, false
+		spec["peek"], spec["headers"], spec["limit"], spec["again"] = false, false, true, false
 	case "send":
 		spec["body"], spec["file"], spec["kind"], spec["thread"] = true, true, true, true
 	case "reply":
-		spec["body"], spec["file"], spec["kind"] = true, true, true
+		spec["body"], spec["file"], spec["kind"], spec["thread"] = true, true, true, true
 	}
 	o, err := parse(argv[1:], spec)
 	if err != nil {
@@ -654,14 +682,14 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	switch action {
 	case "inbox":
 		if len(o.args) > 1 {
-			return exitUsage, usagef("usage: orai msg inbox [ID] [--again] [--peek] [--limit N]")
+			return exitUsage, usagef("usage: orai msg inbox [ID] [--again] [--headers] [--limit N]")
 		}
 		if o.flag("again") && len(o.args) == 0 {
 			return exitUsage, usagef("--again needs a message ID")
 		}
 		if len(o.args) == 1 {
-			if o.flag("peek") || hasLimit {
-				return 1, errors.New("an inbox ID cannot be combined with --peek or --limit")
+			if o.flag("peek") || o.flag("headers") || hasLimit {
+				return 1, errors.New("an inbox ID cannot be combined with --headers or --limit")
 			}
 			result, err := root.Read(me, o.args[0])
 			if err != nil {
@@ -685,13 +713,16 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			}
 			return 0, printJSON(stdout, result)
 		}
-		if o.flag("peek") {
+		if o.flag("peek") || o.flag("headers") {
 			items, err := root.ListNew(me)
 			if err != nil {
 				return 1, err
 			}
 			if !o.flag("json") {
-				return 0, printPeek(stdout, items)
+				if err := printPeek(stdout, items); err != nil {
+					return 1, err
+				}
+				return 0, printUnanswered(stdout, root, me)
 			}
 			return 0, printJSON(stdout, items)
 		}
@@ -703,7 +734,10 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			return 1, err
 		}
 		if !o.flag("json") {
-			return 0, printDrained(stdout, result, limit)
+			if err := printDrained(stdout, result, limit); err != nil {
+				return 1, err
+			}
+			return 0, printUnanswered(stdout, root, me)
 		}
 		return 0, printJSON(stdout, result)
 	case "send":
@@ -732,6 +766,17 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		}
 		return 0, printJSON(stdout, result)
 	default: // reply
+		if o.has("thread") {
+			// --thread picks the latest message received on it; the ID is not given.
+			if len(o.args) > 1 {
+				return exitUsage, usagef("usage: orai reply --thread <thread> [BODY | --body TEXT | --file PATH] (no ID)")
+			}
+			id, err := root.LatestInThread(me, o.get("thread"))
+			if err != nil {
+				return 1, err
+			}
+			o.args = append([]string{id}, o.args...)
+		}
 		if len(o.args) != 1 && len(o.args) != 2 {
 			return exitUsage, usagef("usage: orai reply <ID> [BODY | --body TEXT | --file PATH]")
 		}

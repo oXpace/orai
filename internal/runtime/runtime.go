@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/openspec"
 	"github.com/oXpace/orai/internal/project"
@@ -164,6 +165,14 @@ func numbered(lines, steps []string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
+// GuidanceStale reports whether the generated guidance (AGENTS.md block, skill, role
+// guide blocks) differs from what this Orai writes. A variable for tests.
+var GuidanceStale = func(p *project.Project) bool {
+	return scaffold.Diagnose(p.Root).Status != doctor.Healthy
+}
+
+const staleGuidance = "지침이 이 Orai 버전과 다름 → orai setup (생성한 부분만 고친다)"
+
 // RecoveryContext is re-injected by the SessionStart hook (startup, resume, compact): a
 // one-line reminder of identity and where the documents are, never a second bootstrap.
 func RecoveryContext(p *project.Project, role config.Role) string {
@@ -171,8 +180,19 @@ func RecoveryContext(p *project.Project, role config.Role) string {
 	if guide == "" {
 		guide = "없음"
 	}
-	return fmt.Sprintf("Orai 역할 세션: 역할=%s, 프로젝트 폴더=%s, 프로젝트 지침=AGENTS.md, 역할 지침=%s (프로젝트 폴더 기준 경로). 하던 작업을 이어간다.",
+	text := fmt.Sprintf("Orai 역할 세션: 역할=%s, 프로젝트 폴더=%s, 프로젝트 지침=AGENTS.md, 역할 지침=%s (프로젝트 폴더 기준 경로). 하던 작업을 이어간다.",
 		role.Name, p.Root, guide)
+	return text + pendingNote(p, role.Name)
+}
+
+// pendingNote counts unread mail without receiving it, so a resumed role knows whether
+// to run `orai inbox` first.
+func pendingNote(p *project.Project, role string) string {
+	ids, err := mail.Root(p.MailRoot()).Pending(role)
+	if err != nil || len(ids) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" 받지 않은 메시지 %d건: orai inbox", len(ids))
 }
 
 // ClearContext replaces RecoveryContext after /clear, which dropped the guides from the
@@ -511,6 +531,9 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	screen := newView(notices, quiet)
 	pending, _ := pendingCount(root, role.Name)
 	screen.started(p, role, savedID, pending, added)
+	if GuidanceStale(p) {
+		screen.warn(staleGuidance)
+	}
 	cmd := exec.Command(binary, args[1:]...)
 	cmd.Dir, cmd.Env = cwd, env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr

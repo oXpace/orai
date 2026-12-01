@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -25,6 +26,49 @@ func validID(id string) (string, error) {
 		return "", fmt.Errorf("invalid message id %q", id)
 	}
 	return id, nil
+}
+
+// shortPattern is a short ID: the 8 random hex digits that end every ID NewID makes.
+var shortPattern = regexp.MustCompile(`^[0-9a-f]{8}$`)
+
+// ShortID is the part of id that notifications show: its last 8 random hex digits, or
+// the whole id when it does not end that way.
+func ShortID(id string) string {
+	if i := strings.LastIndex(id, "_"); i >= 0 && shortPattern.MatchString(id[i+1:]) {
+		return id[i+1:]
+	}
+	return id
+}
+
+// ErrAmbiguous is a short ID that more than one message in the mailbox ends with.
+var ErrAmbiguous = errors.New("short message id matches more than one message")
+
+// resolve turns a short ID into the one full ID in leaves (mailbox folders of handle)
+// that ends with it. Anything else is returned as given.
+func (r Root) resolve(handle, id string, leaves ...string) (string, error) {
+	if !shortPattern.MatchString(id) {
+		return id, nil
+	}
+	var found []string
+	seen := map[string]bool{}
+	for _, leaf := range leaves {
+		matches, _ := filepath.Glob(filepath.Join(r.box(handle, leaf), "*_"+id+".md"))
+		for _, m := range matches {
+			full := strings.TrimSuffix(filepath.Base(m), ".md")
+			if !seen[full] {
+				seen[full] = true
+				found = append(found, full)
+			}
+		}
+	}
+	switch len(found) {
+	case 0:
+		return id, nil // not found under the short form: the caller reports it as usual
+	case 1:
+		return found[0], nil
+	}
+	sort.Strings(found)
+	return "", fmt.Errorf("%w: %s is %s; give the full ID", ErrAmbiguous, id, strings.Join(found, ", "))
 }
 
 func (r Root) session() string { return filepath.Base(string(r)) }
@@ -121,6 +165,13 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 		if err := r.deliver(recipient, name, data); err != nil {
 			return SendResult{}, fmt.Errorf("deliver %s to %s: %w", msg.Header.ID, recipient, err)
 		}
+		if recipient == from {
+			// A note to oneself is already read: no notification, nothing pending.
+			path := filepath.Join(r.box(from, "inbox/new"), name)
+			if _, err := r.consume(from, msg, path); err != nil {
+				return SendResult{}, fmt.Errorf("file %s as received: %w", msg.Header.ID, err)
+			}
+		}
 	}
 	result := SendResult{ID: msg.Header.ID, Kind: msg.Header.Kind, Root: string(r), SourceRoot: string(r), Session: r.session(),
 		Subject: opt.Subject, Thread: thread, To: to, Outbox: OutboxResult{Written: true}}
@@ -133,7 +184,11 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 
 // find locates a message in the handle's inbox, preferring new/.
 func (r Root) find(handle, id string) (string, string, error) {
-	id, err := validID(id)
+	id, err := r.resolve(handle, id, "inbox/new", "inbox/cur")
+	if err != nil {
+		return "", "", err
+	}
+	id, err = validID(id)
 	if err != nil {
 		return "", "", err
 	}
@@ -202,6 +257,9 @@ func (r Root) Reply(me, id, body, kind string) (SendResult, error) {
 		return SendResult{}, err
 	}
 	subject := "Re: (no subject)"
+	if line := FirstLine(original.Body, 60); line != "" {
+		subject = "Re: " + line
+	}
 	if s := original.Header.Subject; s != "" {
 		subject = s
 		if !strings.HasPrefix(strings.ToLower(s), "re:") {
@@ -525,4 +583,62 @@ func (r Root) Watch(ctx context.Context, me string, fallback time.Duration, wake
 			wake()
 		}
 	}
+}
+
+// FirstLine is the first non-empty line of body, cut to max runes with "…".
+func FirstLine(body string, max int) string {
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if runes := []rune(line); len(runes) > max {
+			return string(runes[:max]) + "…"
+		}
+		return line
+	}
+	return ""
+}
+
+// LatestInThread returns the most recent message in the handle's inbox (received or
+// not) on thread that someone else sent.
+func (r Root) LatestInThread(me, thread string) (string, error) {
+	received, _, err := r.Mailbox(me)
+	if err != nil {
+		return "", err
+	}
+	latest := ""
+	for _, m := range received {
+		if m.Header.Thread == thread && m.Header.From != me && m.Header.ID > latest {
+			latest = m.Header.ID // IDs start with the UTC time
+		}
+	}
+	if latest == "" {
+		return "", fmt.Errorf("%w: nothing received on thread %s", ErrNotFound, thread)
+	}
+	return latest, nil
+}
+
+// Original reads a message in the handle's inbox, unread or received, without
+// receiving it.
+func (r Root) Original(me, id string) (Message, error) {
+	path, _, err := r.find(me, id)
+	if err != nil {
+		return Message{}, err
+	}
+	return readMessage(path)
+}
+
+// Mailbox returns the handle's messages without changing anything: everything in its
+// inbox (unread and received) and everything it sent. Unreadable files are skipped.
+func (r Root) Mailbox(me string) (received, sent []Message, err error) {
+	for _, leaf := range []string{"inbox/new", "inbox/cur"} {
+		messages, err := r.messagesIn(r.box(me, leaf))
+		if err != nil {
+			return nil, nil, err
+		}
+		received = append(received, messages...)
+	}
+	sent, err = r.messagesIn(r.box(me, "outbox/sent"))
+	return received, sent, err
 }

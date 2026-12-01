@@ -1,0 +1,262 @@
+package work
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/oXpace/orai/internal/mail"
+)
+
+func newRoot(t *testing.T) mail.Root {
+	t.Helper()
+	root := mail.Root(filepath.Join(t.TempDir(), "mail", "s"))
+	if err := mail.Init(root, []string{"manager", "engineer", "user"}); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func received(t *testing.T, root mail.Root, me, id string) mail.Message {
+	t.Helper()
+	msg, err := root.Original(me, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return msg
+}
+
+func isUsage(err error) bool {
+	var usage *UsageError
+	return errors.As(err, &usage)
+}
+
+func repo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "openspec", "changes", "add-x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "openspec", "changes", "add-x", "tasks.md"), []byte("- [ ] 1.2 x\n"), 0o644)
+	for _, args := range [][]string{{"init", "-q", "-b", "trunk"}, {"add", "-A"}, {"commit", "-qm", "plan"}} {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@t", "-c", "user.name=t"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	return dir
+}
+
+func TestAssignWritesKindThreadAndFirstLine(t *testing.T) {
+	root := newRoot(t)
+	ref, err := ParseRef("add-x:1.2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, err := Assign(root, "manager", "engineer", ref, "시나리오: 병합 전 진행")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := received(t, root, "engineer", sent.ID)
+	if msg.Header.Kind != "todo" || msg.Header.Thread != "change/add-x" ||
+		!strings.HasPrefix(msg.Body, "change: add-x task: 1.2\n\n시나리오") {
+		t.Fatalf("got %+v %q", msg.Header, msg.Body)
+	}
+	name, _ := NameRef("fix-ci")
+	if _, err := Assign(root, "manager", "engineer", name, " "); !isUsage(err) {
+		t.Fatalf("a todo without a change needs its conditions: %v", err)
+	}
+	sent, err = Assign(root, "manager", "engineer", name, "CI가 통과한다")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := received(t, root, "engineer", sent.ID); msg.Header.Thread != "todo/fix-ci" || !strings.HasPrefix(msg.Body, "todo: fix-ci\n") {
+		t.Fatalf("got %+v %q", msg.Header, msg.Body)
+	}
+	for _, bad := range []string{"Add_X", "add-x:one", "archive", ":1"} {
+		if _, err := ParseRef(bad); !isUsage(err) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestCheckChangeNeedsTheChangeInTheWorktree(t *testing.T) {
+	dir := repo(t)
+	if err := CheckChange(dir, "add-x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckChange(dir, "add-y"); !isUsage(err) {
+		t.Fatalf("missing change: %v", err)
+	}
+}
+
+func TestAnswersCarryTheFirstLineAndState(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := ParseRef("add-x:1.2")
+	todo, _ := Assign(root, "manager", "engineer", ref, "")
+	if _, err := Answer(root, "engineer", todo.ID, "reject", ""); !isUsage(err) {
+		t.Fatalf("reject without a reason: %v", err)
+	}
+	if _, err := Answer(root, "engineer", todo.ID, "done", " \n"); !isUsage(err) {
+		t.Fatalf("done without a report: %v", err)
+	}
+	reply, err := Answer(root, "engineer", todo.ID, "done", "보고: 통과")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := received(t, root, "manager", reply.ID)
+	if msg.Header.Kind != "status" || msg.Header.Thread != "change/add-x" || msg.Header.Refs[0] != todo.ID ||
+		!strings.HasPrefix(msg.Body, "change: add-x task: 1.2\n상태: 완료\n\n보고: 통과") {
+		t.Fatalf("got %+v %q", msg.Header, msg.Body)
+	}
+	// Only received todos can be answered.
+	if _, err := Answer(root, "manager", todo.ID, "accept", ""); !isUsage(err) {
+		t.Fatalf("answered a todo it sent: %v", err)
+	}
+	question, _ := root.Send("manager", []string{"engineer"}, "왜?", mail.SendOptions{Kind: "question"})
+	if _, err := Answer(root, "engineer", question.ID, "done", "x"); !isUsage(err) || !strings.Contains(err.Error(), "not a todo") {
+		t.Fatalf("answered a question as a todo: %v", err)
+	}
+	// Answering does not receive the todo: it stays pending in the inbox.
+	if pending, _ := root.Pending("engineer"); len(pending) != 2 {
+		t.Fatalf("pending: %v", pending)
+	}
+}
+
+func TestListReadsOnlyTheOwnMailbox(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := ParseRef("add-x")
+	todo, _ := Assign(root, "manager", "engineer", ref, "")
+	items, err := List(root, "manager", true)
+	if err != nil || len(items) != 1 || items[0].Direction != "sent" || items[0].State != Pending {
+		t.Fatalf("got %+v %v", items, err)
+	}
+	Answer(root, "engineer", todo.ID, "accept", "")
+	Answer(root, "engineer", todo.ID, "block", "환경 변수 이름이 필요하다")
+	items, _ = List(root, "manager", true)
+	if items[0].State != "막힘" || items[0].With != "engineer" || items[0].Line != "change: add-x" {
+		t.Fatalf("latest answer wins: %+v", items)
+	}
+	mine, _ := List(root, "engineer", true)
+	if len(mine) != 1 || mine[0].Direction != "received" || mine[0].State != "막힘" {
+		t.Fatalf("engineer: %+v", mine)
+	}
+	if others, _ := List(root, "user", true); len(others) != 0 {
+		t.Fatalf("another handle saw them: %+v", others)
+	}
+	// Listing receives nothing.
+	if pending, _ := root.Pending("manager"); len(pending) != 2 {
+		t.Fatalf("pending: %v", pending)
+	}
+}
+
+func TestReviewPinsTheCommitAndNeedsACleanWorktree(t *testing.T) {
+	root := newRoot(t)
+	dir := repo(t)
+	head, _ := git(dir, "rev-parse", "HEAD")
+	req, err := RequestReview(root, "engineer", "manager", dir, "add-x", "", "설계와 실패하는 테스트")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := received(t, root, "manager", req.ID)
+	if msg.Header.Kind != "review_request" || msg.Header.Thread != "change/add-x" ||
+		!strings.HasPrefix(msg.Body, "change: add-x commit: "+head+"\n") {
+		t.Fatalf("got %+v %q", msg.Header, msg.Body)
+	}
+	os.WriteFile(filepath.Join(dir, "draft.go"), []byte("package x"), 0o644)
+	if _, err := RequestReview(root, "engineer", "manager", dir, "add-x", "", ""); !isUsage(err) {
+		t.Fatalf("uncommitted change: %v", err)
+	}
+	os.Remove(filepath.Join(dir, "draft.go"))
+
+	if _, err := Judge(root, "manager", req.ID, "changes", ""); !isUsage(err) {
+		t.Fatalf("changes without a reason: %v", err)
+	}
+	verdict, err := Judge(root, "manager", req.ID, "changes", "시나리오 2의 테스트가 없다")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := received(t, root, "engineer", verdict.ID)
+	if v.Header.Kind != "review_response" || !strings.HasPrefix(v.Body, "change: add-x commit: "+head+"\n판정: 수정 요청\n") {
+		t.Fatalf("got %+v %q", v.Header, v.Body)
+	}
+	again, err := RequestReview(root, "engineer", "manager", dir, "add-x", verdict.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := received(t, root, "manager", again.ID); len(r.Header.Refs) != 1 || r.Header.Refs[0] != verdict.ID {
+		t.Fatalf("re-review refs: %+v", r.Header)
+	}
+	if _, err := RequestReview(root, "engineer", "manager", dir, "add-x", req.ID, ""); !isUsage(err) {
+		t.Fatalf("--again must name a received verdict: %v", err)
+	}
+	if _, err := Judge(root, "engineer", verdict.ID, "approve", ""); !isUsage(err) {
+		t.Fatalf("judged a verdict: %v", err)
+	}
+}
+
+// 시나리오: 자기에게 남긴 todo
+func TestTodoToOneselfIsFiledAsReceived(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := NameRef("wait-device")
+	if _, err := Assign(root, "engineer", "engineer", ref, "기기가 비면 시작"); err != nil {
+		t.Fatal(err)
+	}
+	if pending, _ := root.Pending("engineer"); len(pending) != 0 {
+		t.Fatalf("a note to oneself is pending: %v", pending)
+	}
+	items, err := List(root, "engineer", true)
+	if err != nil || len(items) != 1 || items[0].Direction != "received" || items[0].State != Pending {
+		t.Fatalf("listed: %+v %v", items, err)
+	}
+}
+
+// 시나리오: 제목 없는 todo에 답한다 (todo는 첫 줄을 제목으로 보낸다)
+func TestAnswersCarryAReadableSubject(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := ParseRef("add-x:1.2")
+	todo, _ := Assign(root, "manager", "engineer", ref, "")
+	if todo.Subject != "change: add-x task: 1.2" {
+		t.Fatalf("todo subject %q", todo.Subject)
+	}
+	reply, _ := Answer(root, "engineer", todo.ID, "accept", "", "job: x test passed (code: same as now)")
+	msg := received(t, root, "manager", reply.ID)
+	if msg.Header.Subject != "Re: change: add-x task: 1.2" || !strings.Contains(msg.Body, "상태: 수락\njob: x test passed") {
+		t.Fatalf("got %+v %q", msg.Header, msg.Body)
+	}
+}
+
+// 시나리오: 답하지 않은 요청
+func TestUnansweredCountsRequestsWithoutAnAnswer(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := ParseRef("add-x")
+	todo, _ := Assign(root, "manager", "engineer", ref, "")
+	Assign(root, "manager", "engineer", ref, "")
+	root.Send("manager", []string{"engineer"}, "change: add-x commit: abc1234", mail.SendOptions{Kind: "review_request"})
+	root.Send("manager", []string{"engineer"}, "예전 형식의 todo", mail.SendOptions{Kind: "todo"}) // not tracked
+	if todos, reviews, _ := Unanswered(root, "engineer"); todos != 2 || reviews != 1 {
+		t.Fatalf("got %d todo, %d review", todos, reviews)
+	}
+	Answer(root, "engineer", todo.ID, "accept", "")
+	root.Reply("engineer", todo.ID, "그냥 회신", "") // a reply without a state line is not an answer
+	if todos, _, _ := Unanswered(root, "engineer"); todos != 1 {
+		t.Fatalf("after one answer: %d", todos)
+	}
+}
+
+func TestListHidesClosedTodosUnlessAll(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := ParseRef("add-x")
+	done, _ := Assign(root, "manager", "engineer", ref, "")
+	Assign(root, "manager", "engineer", ref, "")
+	Answer(root, "engineer", done.ID, "done", "보고")
+	if open, _ := List(root, "manager", false); len(open) != 1 {
+		t.Fatalf("open: %+v", open)
+	}
+	if all, _ := List(root, "manager", true); len(all) != 2 {
+		t.Fatalf("all: %+v", all)
+	}
+}

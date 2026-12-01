@@ -199,7 +199,7 @@ if [ "$1" != "init" ]; then
   echo "unexpected args: $@" >&2
   exit 1
 fi
-mkdir -p "$2/.codegraph"
+mkdir -p "$2/.codegraph" && : > "$2/.codegraph/codegraph.db"
 `)
 	t.Setenv("PATH", pathWith(fakes))
 
