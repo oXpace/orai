@@ -120,7 +120,9 @@ sessions to it as the MCP server ` + "`codegraph`" + `, served from the role's o
   init      build the graph where it is missing (the project folder, role worktrees and
             the worktree you are in). A missing graph is a copy of the closest one in
             the repository (fewest differing files; ties go to the main checkout),
-            brought up to date with codegraph sync; with none, it is built from scratch
+            brought up to date with codegraph sync; with none, it is built from scratch.
+            In a worktree a session made for itself, pass that worktree as
+            projectPath to the codegraph tools: the role's server answers for it then
   sync      bring the built graphs up to date with the files
   check     diagnose the code graph, including a symbol lookup
 

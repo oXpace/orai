@@ -164,7 +164,8 @@ Prints each role's state as a table to read (one role when named).
 --json prints JSON instead (for scripts; a list, with one entry when a role is named): the settings in effect (provider, worktree, model, effort)
 and which of them orai.local.toml set ("local"; "." means the whole role), whether it
 is running, its saved session, whether notifications can be delivered, the last
-delivery error, pending mail.
+delivery error, pending mail, and with QMD its part in keeping the index in step
+("autosync": looking, standing by, off).
 `
 
 const doctorHelp = `usage: orai doctor [--deep] [--json] [--project PATH]

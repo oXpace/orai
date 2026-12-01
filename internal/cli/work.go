@@ -365,6 +365,8 @@ remove the role there first (and end its session), then:
   remove <name>         move them into .orai/archive/<name>-<time>/; nothing is deleted
   --dry-run             print what would move and change nothing
 
+Both record what became of the old name (.orai/renamed-roles.json): a message sent or
+replied to that name is then refused with the new name or the archive, not delivered.
 ` + "`orai doctor`" + ` (roles.leftover) lists what removed or renamed roles left.
 `
 
