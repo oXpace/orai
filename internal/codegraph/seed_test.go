@@ -91,6 +91,11 @@ esac
 	if !strings.Contains(out.String(), "copied from "+staff) {
 		t.Fatalf("output: %s", out.String())
 	}
+	// 시나리오: 하위 세션 worktree의 질의 안내 (the role's server answers for the
+	// worktree only when a call names it as projectPath)
+	if !strings.Contains(out.String(), "projectPath") || !strings.Contains(out.String(), sub) {
+		t.Fatalf("no projectPath hint for the session's worktree: %s", out.String())
+	}
 	// Only the database and its write-ahead log travel. A copied writer.pid names the
 	// source's live server, and CodeGraph then serves the copy read-only, without
 	// keeping it in step with edits (issue 56).
