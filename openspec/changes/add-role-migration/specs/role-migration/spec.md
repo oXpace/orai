@@ -1,16 +1,25 @@
+## Purpose
+
+`orai.toml`에서 이름을 바꾸거나 지운 역할이 남긴 메일함, 대화, 지침을 잃지 않게 옮긴다.
+
 ## ADDED Requirements
 
 ### Requirement: 역할 이름을 바꾸면 흔적을 함께 옮긴다
-`orai role rename <옛> <새>`는 세션이 꺼진 역할의 `orai.toml` 표, 메일함, 저장된 대화, 지침을 새 이름으로 옮겨야 한다(SHALL). 실행 중인 세션이 있으면 아무것도 바꾸지 않아야 한다(MUST).
+`orai role rename <옛> <새>`는 `<새>`가 `orai.toml`에 선언돼 있고 `<옛>`은 선언에서 빠졌을 때, `<옛>`의 메일함(받지 않은 메시지 포함), 저장된 대화와 알림 상태, 어느 역할도 쓰지 않는 지침 파일을 `<새>`로 옮겨야 한다(SHALL). 둘 중 하나라도 실행 중이거나, 옮길 자리에 같은 파일이 있으면 아무것도 바꾸지 않아야 한다(MUST). `orai.toml`은 고치지 않는다.
 
 #### Scenario: 받지 않은 메시지가 있는 역할의 이름 바꾸기
-- **GIVEN** 역할 `dev`의 메일함에 받지 않은 메시지가 있고 세션이 꺼져 있다
+- **GIVEN** `orai.toml`에서 역할 `dev`를 `engineer`로 바꿨고, `dev`의 메일함에 받지 않은 메시지가 있다
 - **WHEN** `orai role rename dev engineer`를 실행한다
-- **THEN** `engineer`의 `orai inbox`에 그 메시지가 나오고 `roles.leftover`가 없다
+- **THEN** `engineer`의 받지 않은 메시지에 그 메시지가 있고 `roles.leftover`가 없다
+
+#### Scenario: 아직 선언된 이름
+- **WHEN** `orai.toml`에 남아 있는 역할로 `orai role rename`을 실행한다
+- **THEN** 아무것도 옮기지 않고 종료 코드 2로 끝난다
 
 ### Requirement: 역할을 지우면 보관한다
-`orai role remove <이름>`은 표를 지우고 메일함과 상태를 보관 폴더로 옮겨야 하며, 영구 삭제하지 않아야 한다(MUST).
+`orai role remove <이름>`은 선언에서 빠진 역할의 메일함과 상태, 지침을 `.orai/archive/<이름>-<시각>/`으로 옮겨야 하며, 영구 삭제하지 않아야 한다(MUST).
 
 #### Scenario: 역할 지우기
-- **WHEN** `orai role remove old`를 실행한다
-- **THEN** `orai.toml`에 `old`가 없고 메일함은 보관 폴더에 있다
+- **GIVEN** `orai.toml`에서 역할 `dev`를 지웠다
+- **WHEN** `orai role remove dev`를 실행한다
+- **THEN** 메일함은 `.orai/archive/dev-<시각>/mailbox`에 있고 `roles.leftover`가 없다

@@ -30,7 +30,7 @@ import (
 const exitUsage = 2
 
 var commands = map[string]bool{"setup": true, "run": true, "status": true, "doctor": true, "msg": true, "shelf": true,
-	"search": true, "read": true, "inbox": true, "send": true, "reply": true, "code": true, "job": true, "todo": true, "review": true,
+	"search": true, "read": true, "inbox": true, "send": true, "reply": true, "code": true, "job": true, "todo": true, "review": true, "role": true,
 	"_capture": true, "_channel": true, "help": true, "version": true}
 
 var shelfActions = map[string]bool{"init": true, "recover": true, "sync": true, "refresh": true, "check": true, "stop": true}
@@ -61,6 +61,8 @@ setting up and operating:
                         Set up this project, or add roles to it (safe to re-run)
   run <role> [--fresh] [--dry-run] [--quiet]
                         Start or exactly resume a role
+  role rename <old> <new> | role remove <name>
+                        Carry what a renamed or removed role left (after editing orai.toml)
   status [role] [--json]
                         Role processes, delivery readiness, pending mail
   doctor [--deep] [--json]
@@ -301,7 +303,7 @@ More: ` + doctor.DocsURL + `/operations.md
 // commandHelp is what `orai <command> --help` prints.
 var commandHelp = map[string]string{
 	"setup": setupHelp, "run": runHelp, "status": statusHelp, "doctor": doctorHelp, "msg": msgHelp, "shelf": shelfHelp,
-	"search": searchHelp, "read": readHelp, "inbox": msgHelp, "send": msgHelp, "reply": msgHelp, "code": codeHelp, "job": jobHelp, "todo": todoHelp, "review": reviewHelp,
+	"search": searchHelp, "read": readHelp, "inbox": msgHelp, "send": msgHelp, "reply": msgHelp, "code": codeHelp, "job": jobHelp, "todo": todoHelp, "review": reviewHelp, "role": roleHelp,
 }
 
 func init() {
@@ -327,8 +329,9 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var usage *UsageError
 	var cfgErr *config.Error
 	var runUsage *runtime.UsageError
+	var migration *runtime.MigrationError
 	var conflict *scaffold.Conflict
-	if errors.As(err, &usage) || errors.As(err, &cfgErr) || errors.As(err, &runUsage) || errors.As(err, &conflict) ||
+	if errors.As(err, &usage) || errors.As(err, &cfgErr) || errors.As(err, &runUsage) || errors.As(err, &migration) || errors.As(err, &conflict) ||
 		project.IsNotFound(err) {
 		return exitUsage
 	}
@@ -414,6 +417,8 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 		return runJob(rest, stdout, stderr)
 	case "todo":
 		return runTodo(rest, stdin, stdout)
+	case "role":
+		return runRoleCommand(rest, stdout)
 	case "review":
 		return runReview(rest, stdin, stdout)
 	case "shelf":

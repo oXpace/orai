@@ -81,7 +81,7 @@ provider = "codex"
 }
 
 func TestReservedRoleNamesRejected(t *testing.T) {
-	for _, name := range []string{"init", "run", "user", "status", "all", "orai", "doctor", "qmd", "setup", "msg", "shelf", "job", "todo", "review"} {
+	for _, name := range []string{"init", "run", "user", "status", "all", "orai", "doctor", "qmd", "setup", "msg", "shelf", "job", "todo", "review", "role"} {
 		t.Run(name, func(t *testing.T) {
 			err := mustFail(t, base+"\n[roles."+name+"]\nprovider = \"codex\"\n")
 			contains(t, err, "reserved")

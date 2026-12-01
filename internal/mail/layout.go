@@ -113,3 +113,31 @@ func Init(root Root, handles []string) error {
 	}
 	return nil
 }
+
+// Retire drops handle from meta/config.json, so Init stops recreating its mailbox once
+// its messages were moved or archived. Its folder is not touched here.
+func (root Root) Retire(handle string) error {
+	value, err := state.ReadJSON(root.meta())
+	if err != nil || value == nil {
+		return err
+	}
+	known, err := root.Agents()
+	if err != nil {
+		return err
+	}
+	kept := []string{}
+	for _, h := range known {
+		if h != handle {
+			kept = append(kept, h)
+		}
+	}
+	if len(kept) == len(known) {
+		return nil
+	}
+	value["agents"] = kept
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return state.AtomicWrite(root.meta(), append(data, '\n'), 0o600)
+}

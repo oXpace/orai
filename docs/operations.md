@@ -47,7 +47,7 @@ git add -A && git commit -m "Update Orai"
 
 ### 0.7.x → 0.8.0
 
-- `job`, `todo`, `review`가 예약어가 됐다. 역할 이름이 그중 하나면 `orai.toml`에서 이름을 바꾼다(메일함과 대화는 옛 이름에 남는다).
+- `job`, `todo`, `review`, `role`이 예약어가 됐다. 역할 이름이 그중 하나면 `orai.toml`에서 이름을 바꾼다(메일함과 대화는 옛 이름에 남는다).
 - 그 밖에는 공통 절차(`orai setup`)만 하면 된다.
 
 ### 0.6.0 → 0.7.0
@@ -327,6 +327,20 @@ orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 
 - `todo`와 `review`는 첫 줄을 제목으로 보내므로 답장 제목이 `Re: change: ...`가 된다.
 - `todo list`는 자기 메일함만 읽는다. 다른 역할의 진행은 그 역할이 보낸 회신으로만 보인다.
 - 메일 형식과 kind는 그대로다(AMQ schema 1). `orai send --kind todo`도 계속 쓸 수 있다.
+
+## 역할 이름 바꾸기와 지우기
+
+```sh
+# orai.toml에서 [roles.dev]를 [roles.engineer]로 바꾸고 dev 세션을 끝낸 뒤
+orai role rename dev engineer --dry-run   # 옮길 것 보기
+orai role rename dev engineer             # 메일함(받지 않은 메시지 포함), 저장된 대화, 지침을 engineer로
+# orai.toml에서 [roles.old]를 지운 뒤
+orai role remove old                      # .orai/archive/old-<시각>/로 옮긴다. 지우지 않는다
+```
+
+- Orai는 `orai.toml`을 고치지 않는다. 표를 먼저 바꾸고, 두 역할 모두 세션이 꺼져 있어야 한다.
+- 다른 역할이 보낸 메시지 머리말의 옛 이름은 그대로다. 새 역할의 작업 폴더가 옛 것과 다르면 다음 실행에서 `--fresh`가 필요할 수 있다.
+- 리더 역할 이름을 바꿨으면 역할 지침의 리더 줄은 직접 고친다.
 
 ## job (테스트·빌드 실행)
 

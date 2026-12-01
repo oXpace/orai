@@ -95,11 +95,11 @@ func leftover(p *project.Project) (doctor.Check, bool) {
 	if !pending {
 		// Empty leftovers harm nothing: say so without failing the diagnosis.
 		return doctor.New("roles.leftover", doctor.Healthy, reason+" (nothing unread)",
-			"Remove them when no longer needed: "+remove).
+			"Renamed: `orai role rename <old> <new>` carries them over. Removed: `orai role remove <name>` archives them, or "+remove).
 			WithDetail(map[string]any{"mailboxes": mailboxes}), true
 	}
 	return doctor.New("roles.leftover", doctor.Degraded, reason,
-		"Read what you still need (messages are files in the folders named), then "+remove+"; doctor never deletes them").
+		"Renamed: `orai role rename <old> <new>` carries them (unread mail included) to the new name. Removed: `orai role remove <name>` archives them under .orai/archive. Or read what you still need, then "+remove+"; doctor never deletes them").
 		WithDetail(map[string]any{"mailboxes": mailboxes}), true
 }
 
