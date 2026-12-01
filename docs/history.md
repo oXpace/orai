@@ -258,6 +258,17 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - **경고가 종료 뒤인 이유**: Codex와 Claude Code `tui: fullscreen`은 대체 화면을 써서 시작 출력을 가린다.
 - **하지 않은 것**: 검색 엔진 표시(사용자 결정), 인자 없는 `orai status`의 형식 변경, `hooks/list`로 하는 신뢰 사전 검사.
 
+## 자동 sync의 파일 핸들 (0.7.2)
+
+이슈 #36. 해결: #42, #43, #46. 감시 추가 경로가 사라져 해당 없음: #45. 미룸: #44, #47. 0.7.1 실사용(macOS, Gradle 저장소, QMD)에서 역할 호스트 두 개가 파일 핸들 약 17만·12만 개를 쥐어 시스템 파일 표(`kern.maxfiles`)의 83%를 채웠고, Gradle 시험이 `Too many open files in system`으로 실패했다.
+
+- **원인**: 자동 sync가 묶음 폴더 아래 모든 폴더를 fsnotify로 감시했다. macOS kqueue 백엔드는 감시 폴더 안의 파일마다 핸들을 연다. 루트 문서만 고르는 묶음(`path = "."`)이면 `build/`, `node_modules`까지 저장소 전체가 대상이 됐다. 누수는 아니다: 합성 재현에서 파일 500개 트리 감시에 핸들 520개, 원자적 저장·폴더 생성/삭제를 반복해도 늘지 않았다. 새로 생긴 빌드 폴더가 범위 규칙 없이 더해져 장시간 세션에서 커졌다.
+- **바꾼 것**: 감시 대신 3초마다 문서 목록과 수정 시각을 비교한다. 대상은 묶음 패턴, QMD 색인 여부, git 무시 규칙(사용자 결정, 2026-12-01)을 모두 통과한 문서다. git 목록은 `git ls-files --cached --others --exclude-standard`로 얻는다(Pockets 트리 45만 항목에서 57ms). 지운 문서도 목록 변화로 알아챈다.
+- **QMD와의 차이**: QMD 2.8.3은 `.gitignore`를 보지 않는다(`excludeDirs`만). 그래서 git이 무시하는 문서는 QMD 색인에는 들어가도 자동 sync는 하지 않는다. 그런 문서는 `orai shelf sync`로 반영한다.
+- **유사 도구**: VS Code(Parcel), watchman, chokidar 4는 macOS에서 FSEvents 재귀 감시를 쓰고 제외는 명시 목록(`files.watcherExclude`, `ignore_dirs`, `ignored`)으로 받는다. `.gitignore`를 자동으로 읽지 않는다. chokidar는 핸들이 모자라면 폴링(`fs.watchFile`)으로 바꾸라고 안내한다. Orai는 cgo 없이 FSEvents를 쓸 수 없어 폴링을 택했고, 무시 규칙은 사용자 결정대로 git에 맡겼다.
+- **한계**: 묶음 안의 중첩 저장소·서브모듈 문서와, 묶음 폴더 전체가 git 무시 대상인 경우의 문서는 자동 sync가 보지 않는다. git 목록이 한 번 성공한 묶음에서 git이 실패하면 그 회차를 건너뛰고 로그에 남긴다.
+- **하지 않은 것**: 역할마다 따로 확인하는 것(#44, 이제 핸들 비용이 없어 확인 비용만 역할 수만큼 든다), doctor의 핸들 진단과 자동 sync만 끄는 설정(#47). 메일함 감시도 kqueue를 쓰지만 핸들은 읽지 않은 메시지 수만큼이고 읽으면 풀린다(300통에 310개, drain 뒤 10개).
+
 ## 검증 기록
 
 ### 2026-11-22, QMD 경계 상태 (macOS)

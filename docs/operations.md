@@ -445,7 +445,7 @@ product = "docs/product"
 | 지금 검색이 되는지 확인 | `orai shelf check` |
 | 서버 끄기 | `orai shelf stop` |
 
-역할 세션이 떠 있는 동안 Orai는 묶음 폴더를 감시하다가 문서가 바뀌고 3초간 조용하면 `orai shelf sync`와 같은 동작을 실행한다. 꺼진 서버도 켠다. 결과는 `.orai/shelf/autosync.log`에 남고 터미널에는 찍지 않는다. 아직 `orai shelf init`을 하지 않은 프로젝트에서는 아무것도 하지 않는다.
+역할 세션이 떠 있는 동안 Orai는 3초마다 묶음의 문서를 확인하다가 문서가 바뀌고 3초간 조용하면 `orai shelf sync`와 같은 동작을 실행한다. 꺼진 서버도 켠다. 결과는 `.orai/shelf/autosync.log`에 남고 터미널에는 찍지 않는다. 아직 `orai shelf init`을 하지 않은 프로젝트에서는 아무것도 하지 않는다. `.gitignore` 등 git이 무시하는 문서와 QMD가 건너뛰는 폴더(`build`, `node_modules` 등)의 변경에는 반응하지 않는다. 무시된 문서를 고쳤다면 `orai shelf sync`를 직접 실행한다.
 
 ### 명령
 
