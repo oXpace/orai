@@ -263,7 +263,7 @@ func TestWaitTimeoutAndLegitimateHolder(t *testing.T) {
 	l.task(t, "next", "true")
 	done := make(chan *Record)
 	go func() { r, _, _ := l.run(t, "slow", Options{}); done <- r }()
-	time.Sleep(200 * time.Millisecond)
+	waitRunning(t, l)
 	// The holder is alive: StaleGrace does not end the wait, only --wait-timeout does.
 	r, out, err := l.run(t, "next", Options{WaitTimeout: 500 * time.Millisecond})
 	if err != nil || r.Status != WaitTimeout || r.StartedAt != "" {
@@ -277,7 +277,7 @@ func TestWaitTimeoutAndLegitimateHolder(t *testing.T) {
 	}
 	// And without a limit it waits past StaleGrace for a live holder.
 	go func() { r, _, _ := l.run(t, "slow", Options{}); done <- r }()
-	time.Sleep(200 * time.Millisecond)
+	waitRunning(t, l)
 	r, _, err = l.run(t, "next", Options{})
 	<-done
 	if err != nil || r.Status != Passed {
@@ -392,10 +392,29 @@ func TestDeadHolderPastItsDeadlineEndsAfterTheGrace(t *testing.T) {
 	if err != nil || r.Status != WaitTimeout {
 		t.Fatalf("got %+v %v", r, err)
 	}
-	if waited := time.Since(start); waited > 700*time.Millisecond {
+	// Only StaleGrace (300ms) applies; the bound is loose for slow CI machines but far
+	// below waiting on a live holder (which never ends here).
+	if waited := time.Since(start); waited > 2500*time.Millisecond {
 		t.Fatalf("waited %v for a holder past its deadline", waited)
 	}
 	if v, _ := Show(l.p, "2026-11-30T00-00-00.000Z_pid1_0badc0de"); v.Status != Interrupted || !v.LockHeld {
 		t.Fatalf("the dead holder: %+v", v)
 	}
+}
+
+// waitRunning waits until some job holds the slot and runs, instead of guessing how
+// long starting takes on a slow machine.
+func waitRunning(t *testing.T, l lab) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		views, _ := List(l.p)
+		for _, v := range views {
+			if v.Status == Running {
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no job started running")
 }
