@@ -371,14 +371,16 @@ func holdSlot(t *testing.T, l lab, deadline time.Time) {
 func TestDeadHolderIsWaitedForUntilItsDeadline(t *testing.T) {
 	l := newLab(t, true)
 	l.task(t, "next", "true")
-	holdSlot(t, l, time.Now().Add(600*time.Millisecond))
+	// The clock starts before the slot is taken, so slow setup on a CI machine eats
+	// into the deadline instead of making the wait look short.
 	start := time.Now()
+	holdSlot(t, l, start.Add(600*time.Millisecond))
 	r, out, err := l.run(t, "next", Options{})
 	if err != nil || r.Status != WaitTimeout || !strings.Contains(out, "lsof") {
 		t.Fatalf("got %+v %v %q", r, err, out)
 	}
 	// Deadline (600ms) then StaleGrace (300ms): not the grace alone.
-	if waited := time.Since(start); waited < 800*time.Millisecond {
+	if waited := time.Since(start); waited < 850*time.Millisecond {
 		t.Fatalf("gave up after %v, before the holder's deadline and grace", waited)
 	}
 }
