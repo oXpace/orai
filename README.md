@@ -105,7 +105,7 @@ orai code sync     # 세션 밖에서 코드를 고친 뒤 바로 찾을 때
 orai status && orai doctor
 ```
 
-- 역할 이름과 개수는 자유다. `--role 이름=codex|claude`를 필요한 만큼 붙인다. 역할 없이 시작했다가 나중에 `orai setup --role reviewer=claude`로 추가해도 된다. `--preset manager-engineer`는 `--role manager=codex --role engineer=claude`에 기본 흐름 지침을 더한 것이고, `--preset manager-engineer:manager=pm,engineer=staff`처럼 역할 이름을 바꿔 쓸 수 있다. 리더는 기본으로 사용자 메일함(`user`)이고 `:leader=<역할>`로 다른 역할을 지정한다(그 역할은 따로 선언한다).
+- 역할 이름과 개수는 자유다. `--role 이름=codex|claude`를 필요한 만큼 붙인다. 역할 없이 시작했다가 나중에 `orai setup --role reviewer=claude`로 추가해도 된다. `--preset manager-engineer`는 `--role manager=codex --role engineer=claude`에 기본 흐름 지침을 더한 것이고, `--preset manager-engineer:manager=pm,engineer=staff`처럼 역할 이름을 바꿔 쓸 수 있다. 리더는 기본으로 사용자 메일함(`user`)이고 `:leader=<역할>`로 다른 역할을 지정한다(그 역할은 따로 선언한다). 리더는 `orai.toml`의 `leader`에 적히고, 바꾸면 `orai setup`이 모든 역할 지침에 반영한다.
 - `setup`은 여러 번 실행해도 안전하다.
 - `orai search`는 소스마다 상태 줄을 먼저 찍는다. 문서는 내장 키워드 검색으로 찾는다. QMD를 켠 프로젝트에서 서버가 답하지 못하면 키워드 결과와 이유, 고칠 명령을 함께 보여 주고 종료 코드 1로 끝난다. 검색은 메시지를 받거나 색인을 바꾸지 않는다.
 - shelf는 `orai.toml`의 `[integrations.shelf]`에 등록한 폴더를 검색한다. `adr = "docs/adr"`처럼 묶음을 나눠 등록할 수 있고, 폴더마다 한 줄 설명(`context`)을 달아 검색 결과에 붙일 수 있다. 의미 검색은 `engine`을 `"qmd"`로 바꾸고 `orai shelf init`으로 켠다. 이때만 역할 세션에 `shelf`라는 MCP 서버가 연결된다. Desktop처럼 역할 세션 밖에서 쓰는 방법은 [운영 안내](docs/operations.md#역할-세션-밖에서-쓰기)에 있다.
@@ -138,7 +138,10 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 내가 받고 보낸 todo의 상태 | `orai todo list` |
 | 역할을 더하기 | `orai setup --role reviewer=claude` |
 | 역할 이름 바꾸기·지우기 | `orai.toml`의 표를 고친 뒤 `orai role rename <옛> <새>`(메일함·대화·지침을 옮긴다) 또는 `orai role remove <이름>`(`.orai/archive`에 보관) |
-| 하위 세션이 만든 worktree에서 코드 찾기 | 그 안에서 `orai code init` (가장 가까운 그래프를 복사해 맞춘다) |
+| 하위 세션이 만든 worktree에서 코드 찾기 | 그 안에서 `orai code init` (가장 가까운 그래프를 복사해 맞춘다). codegraph 도구에는 그 worktree를 `projectPath`로 넘긴다 |
+| 한 결과를 여러 역할에게 | `orai send manager,engineer --thread <thread> '…'` |
+| 알림 하나의 메시지를 한 번에 받기 | `orai inbox <ID> <ID>…` |
+| QMD 자동 sync만 끄기 | `[integrations.shelf]`에 `autosync = false` (이 컴퓨터만이면 `orai.local.toml`) |
 | 의미 검색 켜기 | `[integrations.shelf]`의 `engine`을 `"qmd"`로, `orai shelf init` |
 | 문제 확인 | `orai doctor`의 "Next steps"를 순서대로 실행한다 |
 
@@ -170,6 +173,7 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | 실제 OpenSpec 2.1.1 스킬 없는 init, 통합 스킬의 제안·보관 명령, 시작 규칙 주입, 스펙 검증 진단 | macOS에서 통과. Linux 컨테이너는 스킬 통합 전의 init과 규칙 주입까지만 확인했다. 역할 세션의 propose→apply→archive는 **미검증** |
 | 역할 지침 블록 갱신, `guidance`·`roles.leftover` 진단, 기본 역할 흐름 안내 | fake·fixture 테스트 통과. 실제 역할 세션이 흐름대로 움직이는지는 **미검증** |
 | `orai job` (실제 mise 2026.11.14: 실패 코드, changed, 대기, 제한 시간, 중단, 남은 자식), `orai todo`·`orai review`, `orai role rename·remove`, worktree 그래프 복사(실제 CodeGraph 1.6.2) | macOS에서 확인(fake·fixture와 실제 도구). 실제 역할 세션 안의 흐름은 **미검증** |
+| 바뀐 이름 안내, 여러 받는 사람·여러 ID, 패턴의 부정·제외(QMD 2.8.3이 고른 결과와 대조), 리더 줄, 자동 sync 넘겨받기·끄기, 하위 worktree의 `projectPath`(실제 CodeGraph 1.6.2) | macOS에서 확인(fake·fixture와 실제 도구). 실제 역할 세션 안의 흐름은 **미검증** |
 | Codex↔Claude 실제 요청·회신, 종료 후 동일 대화 복구 | macOS에서 확인 (실제 업무에 사용 중, 여러 Mac) |
 | Linux | 프리뷰. 코어 테스트는 CI(Ubuntu)에서 돌고, 정식 지원은 1.0에서 한다 |
 

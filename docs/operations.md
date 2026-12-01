@@ -45,6 +45,11 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise.toml`의 버전을 이전 번호로 바꾸고 `orai setup`을 다시 실행한다.
 
+### 0.8.x → 0.9.0
+
+- 공통 절차(`orai setup`)만 하면 된다. 역할 지침의 Orai 블록이 갱신된다.
+- 리더를 지침 블록으로 관리하려면 `orai.toml`에 `leader = "<역할 또는 user>"`를 더하고 `orai setup`을 실행한다(`orai doctor`의 `guidance`가 안내한다). 이 키를 넣으면 0.8.x로 내릴 때 그 파일을 읽지 못한다.
+
 ### 0.8.0 → 0.8.1
 
 - 0.8.0의 `orai code init`으로 그래프를 복사한 worktree의 `.codegraph/`에 `writer.pid`나 `daemon.pid`가 있으면, 그 worktree의 역할 세션을 끝낸 뒤 두 파일을 지우고 다시 연다. 원본 서버의 파일이라 그대로 두면 그 worktree의 그래프가 고친 코드를 따라가지 않는다.
