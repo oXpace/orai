@@ -187,8 +187,8 @@ Without them, --deep only checks that searches return something.
 // alreadyReceivedNotice is what `orai msg inbox <ID>` says for a message received before.
 const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: orai msg inbox <ID> --again"
 
-var msgHelp = `usage: orai inbox [ID] [--again] [--headers] [--limit N] [--json] [--as user]
-       orai send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json] [--as user]
+var msgHelp = `usage: orai inbox [ID...] [--again] [--headers] [--limit N] [--json] [--as user]
+       orai send <role|user>[,<role>...] [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json] [--as user]
        orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json] [--as user]
        orai reply --thread <thread> [BODY | ...]   (the latest message received on that thread)
 
@@ -206,6 +206,9 @@ piped stdin; it is sent as written, never run.
                         example by an earlier ` + "`orai msg inbox`" + `), only its header and
                         "already received" are printed, so a late notification
                         does not cause the same work twice; --again shows the body
+  inbox ID ID ...       the same for each ID (one notification's): a missing ID is
+                        reported and the rest are still received (exit code 1)
+  send a,b --thread T   one message to several recipients; --thread is required
   --kind K              one of: ` + strings.Join(mail.Kinds, ", ") + `
   --json                print the full record as JSON (for scripts); text otherwise
 
@@ -339,6 +342,49 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		code = 1
 	}
 	return code
+}
+
+// inboxOne receives one message by ID: the record `--json` prints and a function that
+// prints it as text. A message received before is reported as such (a late
+// notification), without its body unless again.
+func inboxOne(root mail.Root, me, id string, again bool) (any, func(io.Writer) error, error) {
+	result, err := root.Read(me, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if result.AlreadyReceived && !again {
+		// A late notification for a message that was already drained: say so
+		// instead of handing the body over as if it were new work.
+		return struct {
+			AlreadyReceived bool        `json:"already_received"`
+			ReceivedAt      string      `json:"received_at,omitempty"`
+			Notice          string      `json:"notice"`
+			Header          mail.Header `json:"header"`
+		}{true, result.ReceivedAt, alreadyReceivedNotice, result.Header}, func(w io.Writer) error { return printAlreadyReceived(w, result) }, nil
+	}
+	return result, func(w io.Writer) error { return printMessage(w, result.Header, result.Body, "") }, nil
+}
+
+// recipients reads the recipient argument of send: one name, or several joined with
+// commas (blanks around them ignored, repeats dropped). Every one must be declared.
+func recipients(p *project.Project, arg string) ([]string, error) {
+	var targets []string
+	seen := map[string]bool{}
+	for _, name := range strings.Split(arg, ",") {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			continue
+		}
+		if err := knownHandle(p, name); err != nil {
+			return nil, err
+		}
+		seen[name] = true
+		targets = append(targets, name)
+	}
+	if len(targets) == 0 {
+		return nil, usagef("usage: orai send <role|user>[,<role>...] [BODY | --body TEXT | --file PATH]")
+	}
+	return targets, nil
 }
 
 func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
@@ -681,9 +727,6 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	root := mail.Root(p.MailRoot())
 	switch action {
 	case "inbox":
-		if len(o.args) > 1 {
-			return exitUsage, usagef("usage: orai msg inbox [ID] [--again] [--headers] [--limit N]")
-		}
 		if o.flag("again") && len(o.args) == 0 {
 			return exitUsage, usagef("--again needs a message ID")
 		}
@@ -691,27 +734,44 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			if o.flag("peek") || o.flag("headers") || hasLimit {
 				return 1, errors.New("an inbox ID cannot be combined with --headers or --limit")
 			}
-			result, err := root.Read(me, o.args[0])
+			record, show, err := inboxOne(root, me, o.args[0], o.flag("again"))
 			if err != nil {
 				return 1, err
 			}
-			if result.AlreadyReceived && !o.flag("again") {
-				// A late notification for a message that was already drained: say so
-				// instead of handing the body over as if it were new work.
-				if !o.flag("json") {
-					return 0, printAlreadyReceived(stdout, result)
-				}
-				return 0, printJSON(stdout, struct {
-					AlreadyReceived bool        `json:"already_received"`
-					ReceivedAt      string      `json:"received_at,omitempty"`
-					Notice          string      `json:"notice"`
-					Header          mail.Header `json:"header"`
-				}{true, result.ReceivedAt, alreadyReceivedNotice, result.Header})
-			}
 			if !o.flag("json") {
-				return 0, printMessage(stdout, result.Header, result.Body, "")
+				return 0, show(stdout)
 			}
-			return 0, printJSON(stdout, result)
+			return 0, printJSON(stdout, record)
+		}
+		if len(o.args) > 1 {
+			// Several IDs, such as one notification's: each is received, reported as
+			// already received, or not found, and one missing does not stop the rest.
+			if o.flag("peek") || o.flag("headers") || hasLimit {
+				return 1, errors.New("an inbox ID cannot be combined with --headers or --limit")
+			}
+			status := 0
+			var records []any
+			for i, id := range o.args {
+				record, show, err := inboxOne(root, me, id, o.flag("again"))
+				if err != nil {
+					status = 1
+					record = map[string]string{"id": id, "error": err.Error()}
+					show = func(w io.Writer) error { _, e := fmt.Fprintf(w, "== message %s: %v ==\n", id, err); return e }
+				}
+				records = append(records, record)
+				if !o.flag("json") {
+					if i > 0 {
+						fmt.Fprintln(stdout)
+					}
+					if err := show(stdout); err != nil {
+						return 1, err
+					}
+				}
+			}
+			if o.flag("json") {
+				return status, printJSON(stdout, records)
+			}
+			return status, nil
 		}
 		if o.flag("peek") || o.flag("headers") {
 			items, err := root.ListNew(me)
@@ -744,15 +804,18 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if len(o.args) != 1 && len(o.args) != 2 {
 			return exitUsage, usagef("usage: orai send <role|user> [BODY | --body TEXT | --file PATH]")
 		}
-		target := o.args[0]
-		if err := knownHandle(p, target); err != nil {
+		targets, err := recipients(p, o.args[0])
+		if err != nil {
 			return exitUsage, err
+		}
+		if len(targets) > 1 && o.get("thread") == "" {
+			return exitUsage, usagef("--thread is required to send to %s at once", strings.Join(targets, ", "))
 		}
 		body, err := readBody(o, stdin)
 		if err != nil {
 			return 1, err
 		}
-		result, err := root.Send(me, []string{target}, body, mail.SendOptions{Kind: o.get("kind"), Thread: o.get("thread")})
+		result, err := root.Send(me, targets, body, mail.SendOptions{Kind: o.get("kind"), Thread: o.get("thread")})
 		if err != nil {
 			return 1, err
 		}

@@ -401,3 +401,59 @@ func TestSendingToARetiredNameSaysWhatBecameOfIt(t *testing.T) {
 		t.Fatalf("send to a removed name: %+v", r)
 	}
 }
+
+// 시나리오: 두 역할에게 보내기
+// 시나리오: thread 없이 여럿
+func TestSendToSeveralRecipients(t *testing.T) {
+	clearEnv(t)
+	dir := t.TempDir()
+	p := newProject(t, dir)
+	t.Chdir(dir)
+	root := mail.Root(p.MailRoot())
+	if r := run("", "send", "lead,dev", "--as", "user", "결과"); r.code != 2 || !strings.Contains(r.errOut, "--thread") {
+		t.Fatalf("without a thread: %+v", r)
+	}
+	if r := run("", "send", "lead, dev,ghost", "--as", "user", "--thread", "change/add-x", "결과"); r.code != 2 {
+		t.Fatalf("an unknown recipient: %+v", r)
+	}
+	for _, h := range []string{"lead", "dev"} {
+		if pending, _ := root.Pending(h); len(pending) != 0 {
+			t.Fatalf("%s got a refused message: %v", h, pending)
+		}
+	}
+	r := run("", "send", "lead,dev,lead", "--as", "user", "--thread", "change/add-x", "결과")
+	if r.code != 0 || !strings.Contains(r.out, "to lead, dev") {
+		t.Fatalf("send: %+v", r)
+	}
+	lead, _ := root.Pending("lead")
+	dev, _ := root.Pending("dev")
+	if len(lead) != 1 || len(dev) != 1 || lead[0] != dev[0] {
+		t.Fatalf("lead %v dev %v", lead, dev)
+	}
+}
+
+// 시나리오: 알림 하나의 세 ID
+func TestInboxTakesSeveralIDs(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	root := mail.Root(p.MailRoot())
+	a, _ := root.Send("lead", []string{"dev"}, "첫째", mail.SendOptions{Kind: "status"})
+	b, _ := root.Send("lead", []string{"dev"}, "둘째", mail.SendOptions{Kind: "status"})
+	asRole(t, p, "dev")
+	if r := run("", "inbox", b.ID); r.code != 0 {
+		t.Fatalf("receive B: %+v", r)
+	}
+	r := run("", "inbox", a.ID, b.ID, "deadbeef")
+	if r.code != 1 || !strings.Contains(r.out, "첫째") || !strings.Contains(r.out, "already received") ||
+		strings.Contains(r.out, "둘째") || !strings.Contains(r.out, "deadbeef") {
+		t.Fatalf("three IDs: %+v", r)
+	}
+	if pending, _ := root.Pending("dev"); len(pending) != 0 {
+		t.Fatalf("A was not received: %v", pending)
+	}
+	r = run("", "inbox", a.ID, "deadbeef", "--json")
+	var records []map[string]any
+	if err := json.Unmarshal([]byte(r.out), &records); err != nil || len(records) != 2 || records[0]["already_received"] != true || records[1]["error"] == nil {
+		t.Fatalf("json: %v %+v", err, r)
+	}
+}

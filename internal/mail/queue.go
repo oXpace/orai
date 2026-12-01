@@ -168,10 +168,16 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 		return SendResult{}, err
 	}
 	name := msg.Header.ID + ".md"
+	var delivered []string
 	for _, recipient := range to {
 		if err := r.deliver(recipient, name, data); err != nil {
+			if len(delivered) > 0 {
+				// Some got it: say so, so one delivery is never read as all of them.
+				return SendResult{}, fmt.Errorf("deliver %s to %s: %w (already delivered to %s)", msg.Header.ID, recipient, err, strings.Join(delivered, ", "))
+			}
 			return SendResult{}, fmt.Errorf("deliver %s to %s: %w", msg.Header.ID, recipient, err)
 		}
+		delivered = append(delivered, recipient)
 		if recipient == from {
 			// A note to oneself is already read: no notification, nothing pending.
 			path := filepath.Join(r.box(from, "inbox/new"), name)
