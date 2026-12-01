@@ -248,8 +248,9 @@ func roleTable(role RoleSpec) string {
 		role.Name, role.Provider, role.Worktree, hint, guidePath(role.Name))
 }
 
-// newConfig is the orai.toml of a project that has none yet.
-func newConfig(roles []RoleSpec) string {
+// newConfig is the orai.toml of a project that has none yet. leader, when set, is
+// written as the top-level `leader` key.
+func newConfig(roles []RoleSpec, leader string) string {
 	section := noRoles
 	if len(roles) > 0 {
 		tables := make([]string, len(roles))
@@ -259,7 +260,25 @@ func newConfig(roles []RoleSpec) string {
 		section = rolesHeader + strings.Join(tables, "\n")
 	}
 	section += "\n"
+	if leader != "" {
+		section = leaderLine(leader) + "\n" + section
+	}
 	return strings.Replace(Template("config.toml"), rolesPlaceholder, section, 1)
+}
+
+// leaderLine is the `leader` key of a new orai.toml.
+func leaderLine(leader string) string {
+	return fmt.Sprintf("leader = %q   # who sets specs and takes the decisions roles cannot: a role or \"user\". Role guides show it\n", leader)
+}
+
+// RoleBlock is the Orai block of a role guide. With a leader it names the leader, so
+// changing `leader` in orai.toml and running `orai setup` updates every guide.
+func RoleBlock(leader string) string {
+	text := Template(GuideBlock)
+	if leader == "" {
+		return text
+	}
+	return strings.TrimRight(text, "\n") + "\n- 리더는 `" + leader + "`다(`orai.toml`의 `leader`). 정하기 어려운 것은 리더에게 `decision`(thread `decision/<주제>`)으로 보낸다.\n"
 }
 
 // StartHeading opens the section of a role guide that holds what this role must do
@@ -279,8 +298,9 @@ func startSection(provider string) string {
 }
 
 // roleGuide renders the guide file for a role from the preset's template, or the
-// generic one, with the start routine of the role's provider.
-func roleGuide(preset Preset, role RoleSpec) string {
+// generic one, with the start routine of the role's provider and the block naming
+// leader.
+func roleGuide(preset Preset, role RoleSpec, leader string) string {
 	name, ok := preset.Guides[role.Name]
 	if !ok {
 		name = "role.md"
@@ -290,7 +310,7 @@ func roleGuide(preset Preset, role RoleSpec) string {
 		pairs = append(pairs, "{{"+slot+"}}", given)
 	}
 	text := strings.NewReplacer(pairs...).Replace(Template(name))
-	text, _ = ManagedBlock(&text, Template(GuideBlock), "md")
+	text, _ = ManagedBlock(&text, RoleBlock(leader), "md")
 	return text
 }
 
@@ -705,7 +725,19 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 	configText := existingText
 	switch {
 	case !hasConfig:
-		configText = newConfig(shared)
+		leader := ""
+		if given, ok := preset.Names["leader"]; ok {
+			leader = given
+			declared := given == config.UserHandle
+			for _, role := range shared {
+				declared = declared || role.Name == given
+			}
+			if !declared {
+				leader = ""
+				notes = append(notes, fmt.Sprintf("the leader %s is not declared yet: declare it, then add `leader = %q` to %s so role guides name it", given, given, project.ConfigName))
+			}
+		}
+		configText = newConfig(shared, leader)
 		if p, ok := regular(project.ConfigName); ok {
 			actions = append(actions, Action{Description: "Create " + project.ConfigName, Path: p, Data: []byte(configText), Mode: 0o644})
 		}
@@ -822,7 +854,7 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 			}
 			if data, err := os.ReadFile(p); err == nil {
 				current := string(data)
-				updated, valid := ManagedBlock(&current, Template(GuideBlock), "md")
+				updated, valid := ManagedBlock(&current, RoleBlock(applied.Leader), "md")
 				switch {
 				case !valid:
 					conflicts = append(conflicts, role.Guide+" has an unbalanced or duplicated orai block; fix it by hand")
@@ -839,7 +871,7 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 					chosen = preset
 				}
 				spec := RoleSpec{Name: name, Provider: role.Provider, Worktree: role.Worktree}
-				actions = append(actions, Action{Description: "Create " + role.Guide, Path: p, Data: []byte(roleGuide(chosen, spec)), Mode: 0o644, Guidance: true})
+				actions = append(actions, Action{Description: "Create " + role.Guide, Path: p, Data: []byte(roleGuide(chosen, spec, applied.Leader)), Mode: 0o644, Guidance: true})
 			}
 		}
 	}

@@ -100,6 +100,11 @@ roles:
   --preset manager-engineer:manager=pm,engineer=staff
                         The same pair under your own role names. The guides refer
                         to each other by those names.
+  --preset manager-engineer:leader=lead
+                        The leader (who sets specs and takes the decisions the pair
+                        cannot) is the user by default, or a role you declare. A new
+                        orai.toml writes it as leader = "...". Every role guide's Orai
+                        block names it: change leader and run setup to update them.
 
 shared and local settings:
   orai.toml             what the project shares, committed: collections, contexts,

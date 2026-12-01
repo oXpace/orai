@@ -61,19 +61,76 @@ func TestWorkflowLaysOutTheLeaderManagerEngineerFlow(t *testing.T) {
 
 // 시나리오: 리더는 기본으로 사용자다 / 리더를 역할로 바꾼다
 func TestManagerEngineerPresetNamesTheLeader(t *testing.T) {
-	for preset, leader := range map[string]string{"manager-engineer": "`user`", "manager-engineer:leader=lead": "`lead`"} {
+	for preset, leader := range map[string]string{"manager-engineer": "user", "manager-engineer:leader=lead": "lead"} {
 		root := t.TempDir()
-		actions, _, err := scaffold.Plan(root, scaffold.Options{Preset: preset})
+		opts := scaffold.Options{Preset: preset}
+		if leader == "lead" {
+			opts.Roles = []scaffold.RoleSpec{{Name: "lead", Provider: "codex"}}
+		}
+		actions, _, err := scaffold.Plan(root, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := scaffold.Apply(root, actions, nil); err != nil {
 			t.Fatal(err)
 		}
+		toml, _ := os.ReadFile(filepath.Join(root, "orai.toml"))
 		data, err := os.ReadFile(filepath.Join(root, ".agents/roles/manager.md"))
-		if err != nil || !strings.Contains(string(data), "리더("+leader+")") || strings.Contains(string(data), "{{") {
-			t.Errorf("%s: manager guide: %v\n%s", preset, err, data)
+		if err != nil || !strings.Contains(string(toml), "leader = \""+leader+"\"") ||
+			!strings.Contains(string(data), "리더는 `"+leader+"`다") || strings.Contains(string(data), "{{") {
+			t.Errorf("%s: orai.toml\n%s\nmanager guide: %v\n%s", preset, toml, err, data)
 		}
+	}
+}
+
+// 시나리오: 리더를 바꾼다
+func TestChangingTheLeaderUpdatesTheGuideBlocks(t *testing.T) {
+	root := resolvePath(t, t.TempDir())
+	actions, _ := mustPlan(t, root, "manager-engineer", scaffold.DefaultBranch)
+	mustApply(t, root, actions)
+	guide := filepath.Join(root, ".agents/roles/engineer.md")
+	own := "# engineer\n\n프로젝트가 쓴 내용\n\n"
+	data, _ := os.ReadFile(guide)
+	text := own + string(data)[strings.Index(string(data), scaffold.Markers["md"].Begin):]
+	os.WriteFile(guide, []byte(text), 0o644)
+	config := filepath.Join(root, "orai.toml")
+	toml, _ := os.ReadFile(config)
+	os.WriteFile(config, []byte(strings.Replace(string(toml), "leader = \"user\"", "leader = \"engineer\"", 1)), 0o644)
+	actions, _ = mustPlan(t, root, "minimal", scaffold.DefaultBranch)
+	mustApply(t, root, actions)
+	data, _ = os.ReadFile(guide)
+	if !strings.HasPrefix(string(data), own) || !strings.Contains(string(data), "리더는 `engineer`다") || strings.Contains(string(data), "리더는 `user`다") {
+		t.Fatalf("guide:\n%s", data)
+	}
+}
+
+// 시나리오: leader가 없는 기존 프로젝트
+func TestNoLeaderKeyMeansNoLeaderLine(t *testing.T) {
+	root := resolvePath(t, t.TempDir())
+	actions, _ := mustPlan(t, root, "manager-engineer", scaffold.DefaultBranch)
+	mustApply(t, root, actions)
+	config := filepath.Join(root, "orai.toml")
+	toml, _ := os.ReadFile(config)
+	lines := strings.Split(string(toml), "\n")
+	var kept []string
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "leader = ") {
+			kept = append(kept, line)
+		}
+	}
+	os.WriteFile(config, []byte(strings.Join(kept, "\n")), 0o644)
+	// A 0.8 manager guide names the leader in its own text.
+	guide := filepath.Join(root, ".agents/roles/manager.md")
+	data, _ := os.ReadFile(guide)
+	os.WriteFile(guide, []byte(strings.Replace(string(data), "리더가 change로", "리더(`lead`)가 change로", 1)), 0o644)
+	actions, _ = mustPlan(t, root, "minimal", scaffold.DefaultBranch)
+	mustApply(t, root, actions)
+	data, _ = os.ReadFile(guide)
+	if strings.Contains(string(data), "리더는 `") || !strings.Contains(string(data), "리더(`lead`)") {
+		t.Fatalf("guide:\n%s", data)
+	}
+	if c := scaffold.Diagnose(root); !strings.Contains(c.NextAction, "leader = ") {
+		t.Fatalf("doctor does not suggest the key: %+v", c)
 	}
 }
 
