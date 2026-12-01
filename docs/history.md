@@ -258,7 +258,7 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - **경고가 종료 뒤인 이유**: Codex와 Claude Code `tui: fullscreen`은 대체 화면을 써서 시작 출력을 가린다.
 - **하지 않은 것**: 검색 엔진 표시(사용자 결정), 인자 없는 `orai status`의 형식 변경, `hooks/list`로 하는 신뢰 사전 검사.
 
-## 자동 sync의 파일 핸들 (0.7.2)
+## 자동 sync의 파일 핸들 (0.8.0)
 
 이슈 #36. 해결: #42, #43, #46. 감시 추가 경로가 사라져 해당 없음: #45. 미룸: #44, #47. 0.7.1 실사용(macOS, Gradle 저장소, QMD)에서 역할 호스트 두 개가 파일 핸들 약 17만·12만 개를 쥐어 시스템 파일 표(`kern.maxfiles`)의 83%를 채웠고, Gradle 시험이 `Too many open files in system`으로 실패했다.
 
