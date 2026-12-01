@@ -20,15 +20,23 @@ func gitIn(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// graph gives dir a stand-in graph that remembers where it was made.
+// graph gives dir a stand-in graph whose database remembers where it was made, with
+// the files a live CodeGraph server keeps beside it.
 func graph(t *testing.T, dir string) {
 	t.Helper()
 	os.MkdirAll(filepath.Join(dir, ".codegraph"), 0o755)
-	os.WriteFile(filepath.Join(dir, ".codegraph", "origin"), []byte(dir), 0o644)
-	os.WriteFile(filepath.Join(dir, ".codegraph", "codegraph.db"), []byte("db"), 0o644)
+	os.WriteFile(filepath.Join(dir, ".codegraph", "codegraph.db"), []byte(dir), 0o644)
+	os.WriteFile(filepath.Join(dir, ".codegraph", "codegraph.db-wal"), []byte(dir), 0o644)
+	for _, name := range runtimeFiles {
+		os.WriteFile(filepath.Join(dir, ".codegraph", name), []byte("live"), 0o600)
+	}
 }
 
+// runtimeFiles belong to the server that writes a graph; a copy must not carry them.
+var runtimeFiles = []string{"writer.pid", "daemon.pid", "daemon.log", "codegraph.db-shm"}
+
 // 시나리오: 하위 worktree의 색인 (가장 적게 다른 색인을 복사한다)
+// 시나리오: 복사본은 원본 서버의 잠금 파일을 싣지 않는다
 func TestInitCopiesTheGraphThatDiffersLeast(t *testing.T) {
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	gitIn(t, root, "init", "-q", "-b", "trunk")
@@ -66,7 +74,7 @@ func TestInitCopiesTheGraphThatDiffersLeast(t *testing.T) {
 	fakeBinary(t, bin, "codegraph", `echo "$@" >> `+log+`
 case "$1" in
   status) echo '{"initialized": true}';;
-  init) mkdir -p "$2/.codegraph"; echo fresh > "$2/.codegraph/origin"; echo db > "$2/.codegraph/codegraph.db";;
+  init) mkdir -p "$2/.codegraph"; echo fresh > "$2/.codegraph/codegraph.db";;
 esac
 `)
 	t.Setenv("PATH", pathWith(bin))
@@ -75,13 +83,24 @@ esac
 	if err := codegraph.Lifecycle(p, "init", &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	origin, _ := os.ReadFile(filepath.Join(sub, ".codegraph", "origin"))
+	origin, _ := os.ReadFile(filepath.Join(sub, ".codegraph", "codegraph.db"))
 	calls, _ := os.ReadFile(log)
 	if string(origin) != staff || !strings.Contains(string(calls), "sync "+sub) || strings.Contains(string(calls), "init "+sub) {
 		t.Fatalf("origin %q calls %q out %s", origin, calls, out.String())
 	}
 	if !strings.Contains(out.String(), "copied from "+staff) {
 		t.Fatalf("output: %s", out.String())
+	}
+	// Only the database and its write-ahead log travel. A copied writer.pid names the
+	// source's live server, and CodeGraph then serves the copy read-only, without
+	// keeping it in step with edits (issue 56).
+	if wal, _ := os.ReadFile(filepath.Join(sub, ".codegraph", "codegraph.db-wal")); string(wal) != staff {
+		t.Fatalf("write-ahead log %q, want the staff one", wal)
+	}
+	for _, name := range runtimeFiles {
+		if _, err := os.Lstat(filepath.Join(sub, ".codegraph", name)); err == nil {
+			t.Errorf("the copy carries the source server's %s", name)
+		}
 	}
 }
 
@@ -100,7 +119,7 @@ func TestInitBuildsFromScratchWhenTheCopyDoesNotOpen(t *testing.T) {
 	bin := t.TempDir()
 	fakeBinary(t, bin, "codegraph", `case "$1" in
   status) echo '{"initialized": false}';;
-  init) mkdir -p "$2/.codegraph"; echo fresh > "$2/.codegraph/origin"; echo db > "$2/.codegraph/codegraph.db";;
+  init) mkdir -p "$2/.codegraph"; echo fresh > "$2/.codegraph/codegraph.db";;
 esac
 `)
 	t.Setenv("PATH", pathWith(bin))
@@ -109,7 +128,7 @@ esac
 	if err := codegraph.Lifecycle(p, "init", &out); err != nil {
 		t.Fatal(err)
 	}
-	if origin, _ := os.ReadFile(filepath.Join(sub, ".codegraph", "origin")); string(origin) != "fresh\n" {
+	if origin, _ := os.ReadFile(filepath.Join(sub, ".codegraph", "codegraph.db")); string(origin) != "fresh\n" {
 		t.Fatalf("origin %q\n%s", origin, out.String())
 	}
 }

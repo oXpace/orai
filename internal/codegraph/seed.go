@@ -1,6 +1,7 @@
 package codegraph
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -83,46 +84,55 @@ func SeedSource(p *project.Project, target string) string {
 	return best
 }
 
-// copyTree copies the regular files under src into dst, keeping their modes. Files dst
-// already has (a committed .gitignore) are kept; the copied ones are returned so a
-// failed copy can be taken back without touching the rest.
-func copyTree(src, dst string) (copied []string, err error) {
-	err = filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+// graphFiles are the files a copy carries: the database and its write-ahead log. The
+// rest of .codegraph belongs to the server writing the source graph (writer.pid,
+// daemon.pid, its socket and log) or is rebuilt from the log (the -shm index). A
+// copied writer.pid names the source's live server, and CodeGraph then serves the copy
+// read-only without keeping it in step with edits (issue 56).
+var graphFiles = []string{"codegraph.db", "codegraph.db-wal"}
+
+// copyGraph copies graphFiles from src into dst, keeping their modes. A file dst
+// already has is kept; the copied ones are returned so a failed copy can be taken back
+// without touching the rest (a committed .gitignore).
+func copyGraph(src, dst string) (copied []string, err error) {
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return nil, err
+	}
+	for _, name := range graphFiles {
+		from, target := filepath.Join(src, name), filepath.Join(dst, name)
+		info, err := os.Lstat(from)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
 		}
-		rel, _ := filepath.Rel(src, path)
-		target := filepath.Join(dst, rel)
-		info, err := d.Info()
 		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return os.MkdirAll(target, info.Mode().Perm()|0o700)
+			return copied, err
 		}
 		if !info.Mode().IsRegular() {
-			return nil
+			continue
 		}
 		if _, err := os.Lstat(target); err == nil {
-			return nil
+			continue
 		}
-		in, err := os.Open(path)
+		in, err := os.Open(from)
 		if err != nil {
-			return err
+			return copied, err
 		}
-		defer in.Close()
 		out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
 		if err != nil {
-			return err
+			in.Close()
+			return copied, err
 		}
 		copied = append(copied, target)
-		if _, err := io.Copy(out, in); err != nil {
-			out.Close()
-			return err
+		_, err = io.Copy(out, in)
+		in.Close()
+		if closeErr := out.Close(); err == nil {
+			err = closeErr
 		}
-		return out.Close()
-	})
-	return copied, err
+		if err != nil {
+			return copied, err
+		}
+	}
+	return copied, nil
 }
 
 // build gives dir a graph: a copy of the closest graph brought up to date with sync,
@@ -130,7 +140,7 @@ func copyTree(src, dst string) (copied []string, err error) {
 // copied mid-write). It returns how the graph was made.
 func build(p *project.Project, binary, dir string, out io.Writer) (string, error) {
 	if source := SeedSource(p, dir); source != "" {
-		copied, err := copyTree(filepath.Join(source, ".codegraph"), filepath.Join(dir, ".codegraph"))
+		copied, err := copyGraph(filepath.Join(source, ".codegraph"), filepath.Join(dir, ".codegraph"))
 		if err == nil {
 			err = runStreaming(out, []string{binary, "sync", dir}, dir)
 		}
