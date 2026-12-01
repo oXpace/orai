@@ -128,7 +128,7 @@ func TestAutoSyncSyncsAfterADocumentChangesAndNotForOtherFiles(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { AutoSync(ctx, p); close(done) }()
+	go func() { AutoSync(ctx, p, "test"); close(done) }()
 	defer func() { cancel(); <-done }()
 	time.Sleep(200 * time.Millisecond) // watcher up, nothing stale at start
 	if runs.Load() != 0 {
@@ -156,7 +156,7 @@ func TestAutoSyncNeverBuildsAShelfThatWasNotBuilt(t *testing.T) {
 	lookPath = func(string) (string, error) { return "/bin/true", nil }
 	autoSyncRun = func(*Settings, io.Writer) error { t.Error("synced an unbuilt shelf"); return nil }
 	done := make(chan struct{})
-	go func() { AutoSync(context.Background(), p); close(done) }()
+	go func() { AutoSync(context.Background(), p, "test"); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):

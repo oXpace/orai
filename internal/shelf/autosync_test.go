@@ -32,7 +32,7 @@ func startAutoSync(t *testing.T, p *project.Project) *atomic.Int32 {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { AutoSync(ctx, p); close(done) }()
+	go func() { AutoSync(ctx, p, "test"); close(done) }()
 	t.Cleanup(func() {
 		cancel()
 		<-done

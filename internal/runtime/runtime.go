@@ -37,6 +37,10 @@ var MCPServers = func(*project.Project, config.Role) map[string]map[string]any {
 // shelf index in step with the documents). It must not write to the terminal.
 var Background = func(context.Context, *project.Project, config.Role) {}
 
+// AutoSyncRole says how a role's host takes part in keeping the shelf index in step
+// ("looking", "standing by", "off", or "" where it does not apply); wired by the CLI.
+var AutoSyncRole = func(p *project.Project, role string, running bool) string { return "" }
+
 // Executable is the running orai binary, used for hooks and the Claude channel.
 var Executable = func() string {
 	exe, err := os.Executable()
@@ -625,6 +629,9 @@ type RoleStatus struct {
 	LastError     any      `json:"last_error"`
 	Pending       *int     `json:"pending,omitempty"`
 	MailError     string   `json:"mail_error,omitempty"`
+	// AutoSync is how this role's host takes part in keeping the QMD index in step:
+	// "looking", "standing by", "off"; absent where QMD is not used.
+	AutoSync string `json:"autosync,omitempty"`
 
 	// Whether the delivery record, and so LastError, is of the current run. Not in the JSON.
 	deliveryOfThisRun bool
@@ -657,7 +664,7 @@ func roleStatus(p *project.Project, role config.Role) RoleStatus {
 	current, _ := state.ReadJSON(files.State())
 	delivery, _ := state.ReadJSON(files.Delivery(role.Provider))
 	active := state.Locked(files)
-	item := RoleStatus{Role: name, Provider: role.Provider, Running: active, SessionID: current["session_id"],
+	item := RoleStatus{Role: name, Provider: role.Provider, Running: active, SessionID: current["session_id"], AutoSync: AutoSyncRole(p, name, active),
 		Worktree: role.Worktree, Model: role.Model, Effort: role.Effort, Local: p.Config.LocalUnder("roles." + name)}
 	item.DeliveryReady = active && current["captured_at"] != nil && delivery["nonce"] == current["nonce"] &&
 		delivery["ready"] == true

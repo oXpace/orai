@@ -513,6 +513,10 @@ product = "docs/product"
 
 역할 세션이 떠 있는 동안 Orai는 3초마다 묶음의 문서를 확인하다가 문서가 바뀌고 3초간 조용하면 `orai shelf sync`와 같은 동작을 실행한다. 꺼진 서버도 켠다. 결과는 `.orai/shelf/autosync.log`에 남고 터미널에는 찍지 않는다. 아직 `orai shelf init`을 하지 않은 프로젝트에서는 아무것도 하지 않는다. `.gitignore` 등 git이 무시하는 문서와 QMD가 건너뛰는 폴더(`build`, `node_modules` 등)의 변경에는 반응하지 않는다. 무시된 문서를 고쳤다면 `orai shelf sync`를 직접 실행한다.
 
+역할이 여럿 떠 있어도 문서를 확인하는 것은 한 역할의 호스트뿐이다(`.orai/shelf/autosync.lock`을 잡은 쪽). 그 역할이 끝나면 다른 역할이 다음 주기에 넘겨받는다. `orai doctor`의 `shelf.autosync`가 확인하는 역할과 마지막 sync 시각을, `orai status`가 역할마다 확인 중인지 대기 중인지를 보여 준다.
+
+자동 sync만 끄려면 `[integrations.shelf]`에 `autosync = false`를 넣는다(이 컴퓨터만이면 `orai.local.toml`). 떠 있는 세션도 다음 주기(3초) 안에 멈춘다. QMD 검색과 `orai shelf sync`는 그대로 쓴다.
+
 ### 명령
 
 ```sh

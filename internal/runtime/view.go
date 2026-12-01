@@ -211,8 +211,13 @@ func StatusRole(p *project.Project, name string, out io.Writer) error {
 		return err
 	}
 	// The labels are all two Hangul syllables, so plain spaces line the values up.
-	for _, row := range [][2]string{{"상태", run}, {"실행", engine(role)}, {"대화", talk},
-		{"폴더", folder(role)}, {"알림", notify}, {"메일", unread(item.Pending)}} {
+	rows := [][2]string{{"상태", run}, {"실행", engine(role)}, {"대화", talk},
+		{"폴더", folder(role)}, {"알림", notify}, {"메일", unread(item.Pending)}}
+	if sync, ok := map[string]string{"looking": "자동 sync: 이 역할이 확인", "standing by": "자동 sync: 다른 역할이 확인",
+		"off": "자동 sync 꺼짐 (orai shelf sync)"}[item.AutoSync]; ok {
+		rows = append(rows, [2]string{"문서", sync})
+	}
+	for _, row := range rows {
 		if _, err := fmt.Fprintf(out, "  %s    %s\n", v.paint(styleDim, row[0]), row[1]); err != nil {
 			return err
 		}

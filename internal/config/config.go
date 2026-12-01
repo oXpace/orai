@@ -68,7 +68,9 @@ type Role struct {
 type Smoke struct{ Lex, Vec, Expect string }
 
 type Shelf struct {
-	Engine      string
+	Engine string
+	// AutoSyncOff is `autosync = false`: role sessions do not keep a QMD index in step.
+	AutoSyncOff bool
 	Collections map[string]string // name -> relative folder
 	Patterns    map[string]string // name -> file pattern inside the folder (DefaultPattern unless set)
 	Port        int               // 0 = derived from the project id
@@ -336,7 +338,7 @@ func filePattern(value any, where string) (string, error) {
 // parseShelf reads the document search table. where is its name in the file
 // (integrations.shelf) so errors point at it.
 func parseShelf(value any, where string) (*Shelf, error) {
-	t, err := table(value, where, "engine", "collections", "port", "embed_model", "smoke", "context")
+	t, err := table(value, where, "engine", "autosync", "collections", "port", "embed_model", "smoke", "context")
 	if err != nil {
 		return nil, err
 	}
@@ -347,6 +349,13 @@ func parseShelf(value any, where string) (*Shelf, error) {
 			return nil, errorf("%s.engine must be one of: %s", where, strings.Join(ShelfEngines, ", "))
 		}
 		shelf.Engine = engine
+	}
+	if raw, ok := t["autosync"]; ok {
+		on, isBool := raw.(bool)
+		if !isBool {
+			return nil, errorf("%s.autosync must be true or false", where)
+		}
+		shelf.AutoSyncOff = !on
 	}
 	if raw, ok := t["collections"]; ok {
 		collections, isTable := raw.(map[string]any)
