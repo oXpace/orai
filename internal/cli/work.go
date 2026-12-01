@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/oXpace/orai/internal/job"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/work"
@@ -123,7 +124,7 @@ func callerWorktree(p *project.Project) (string, error) {
 }
 
 func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
-	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "name": true})
+	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "name": true, "job": true})
 	if err != nil {
 		return exitUsage, err
 	}
@@ -139,7 +140,7 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	action := o.args[0]
 	switch {
 	case action == "list":
-		if len(o.args) != 1 || o.has("name") || o.has("body") || o.has("file") {
+		if len(o.args) != 1 || o.has("name") || o.has("body") || o.has("file") || o.has("job") {
 			return exitUsage, usagef("usage: orai todo list [--json]")
 		}
 		items, err := work.List(root, me)
@@ -169,7 +170,14 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if err != nil {
 			return workErr(err)
 		}
-		result, err := work.Answer(root, me, o.args[1], action, body)
+		if o.has("job") && action != "done" {
+			return exitUsage, usagef("--job goes with `orai todo done`")
+		}
+		cites, err := jobCites(p, o)
+		if err != nil {
+			return workErr(err)
+		}
+		result, err := work.Answer(root, me, o.args[1], action, body, cites...)
 		if err != nil {
 			return workErr(err)
 		}
@@ -179,6 +187,9 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		return 0, printSent(stdout, "replied", result, "")
 	}
 	// Handing over: <role> <change>[:<task>] or <role> --name N.
+	if o.has("job") {
+		return exitUsage, usagef("--job goes with `orai todo done`")
+	}
 	if err := knownHandle(p, action); err != nil {
 		return exitUsage, err
 	}
@@ -219,7 +230,7 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 }
 
 func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
-	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "again": true})
+	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "again": true, "job": true})
 	if err != nil {
 		return exitUsage, err
 	}
@@ -241,7 +252,11 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if err != nil {
 			return workErr(err)
 		}
-		result, err := work.Judge(root, me, o.args[1], action, body)
+		cites, err := jobCites(p, o)
+		if err != nil {
+			return workErr(err)
+		}
+		result, err := work.Judge(root, me, o.args[1], action, body, cites...)
 		if err != nil {
 			return workErr(err)
 		}
@@ -268,7 +283,11 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if err != nil {
 		return workErr(err)
 	}
-	result, err := work.RequestReview(root, me, action, worktree, ref.Change, o.get("again"), body)
+	cites, err := jobCites(p, o)
+	if err != nil {
+		return workErr(err)
+	}
+	result, err := work.RequestReview(root, me, action, worktree, ref.Change, o.get("again"), body, cites...)
 	if err != nil {
 		return workErr(err)
 	}
@@ -276,4 +295,22 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		return 0, printJSON(stdout, result)
 	}
 	return 0, printSent(stdout, "sent", result, "review_request")
+}
+
+// jobCites turns each --job ID into a line naming the job's task, result and whether its
+// worktree still holds the same code, so the reader need not look it up first.
+func jobCites(p *project.Project, o options) ([]string, error) {
+	var lines []string
+	for _, id := range o.lists["job"] {
+		v, err := job.Show(p, id)
+		if err != nil {
+			var usage *job.UsageError
+			if errors.As(err, &usage) {
+				return nil, usagef("--job %s: %s", id, usage.Error())
+			}
+			return nil, fmt.Errorf("--job %s: %w", id, err)
+		}
+		lines = append(lines, fmt.Sprintf("job: %s %s %s (%s)", v.ID, v.Task, v.Status, codeNote(v)))
+	}
+	return lines, nil
 }

@@ -323,3 +323,34 @@ func TestTodoCommandsWriteTheFormat(t *testing.T) {
 		t.Fatalf("lead list: %+v", r)
 	}
 }
+
+// 시나리오: 받지 않고 첫 줄 보기 / 같은 thread에 다시 답하기
+func TestPeekPreviewAndReplyByThread(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	asRole(t, p, "lead")
+	if r := run("", "send", "dev", "change: add-x task: 1.2\n자세한 내용", "--thread", "change/add-x"); r.code != 0 {
+		t.Fatalf("send: %+v", r)
+	}
+	asRole(t, p, "dev")
+	r := run("", "inbox", "--peek")
+	if r.code != 0 || !strings.Contains(r.out, "    change: add-x task: 1.2\n") || strings.Contains(r.out, "자세한 내용") {
+		t.Fatalf("peek: %+v", r)
+	}
+	if pending, _ := mail.Root(p.MailRoot()).Pending("dev"); len(pending) != 1 {
+		t.Fatal("peek received the message")
+	}
+	if r := run("", "reply", "--thread", "change/add-x", "확인했다"); r.code != 0 || !strings.Contains(r.out, "replied") {
+		t.Fatalf("reply --thread: %+v", r)
+	}
+	if r := run("", "reply", "--thread", "change/none", "x"); r.code == 0 {
+		t.Fatalf("reply to an empty thread: %+v", r)
+	}
+	if r := run("", "todo", "list", "--job", "x"); r.code != 2 {
+		t.Fatalf("--job on list: %+v", r)
+	}
+	if r := run("", "reply", "--thread", "change/add-x", "x", "y"); r.code != 2 {
+		t.Fatalf("an ID with --thread: %+v", r)
+	}
+}

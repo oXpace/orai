@@ -171,8 +171,19 @@ func RecoveryContext(p *project.Project, role config.Role) string {
 	if guide == "" {
 		guide = "없음"
 	}
-	return fmt.Sprintf("Orai 역할 세션: 역할=%s, 프로젝트 폴더=%s, 프로젝트 지침=AGENTS.md, 역할 지침=%s (프로젝트 폴더 기준 경로). 하던 작업을 이어간다.",
+	text := fmt.Sprintf("Orai 역할 세션: 역할=%s, 프로젝트 폴더=%s, 프로젝트 지침=AGENTS.md, 역할 지침=%s (프로젝트 폴더 기준 경로). 하던 작업을 이어간다.",
 		role.Name, p.Root, guide)
+	return text + pendingNote(p, role.Name)
+}
+
+// pendingNote counts unread mail without receiving it, so a resumed role knows whether
+// to run `orai inbox` first.
+func pendingNote(p *project.Project, role string) string {
+	ids, err := mail.Root(p.MailRoot()).Pending(role)
+	if err != nil || len(ids) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" 받지 않은 메시지 %d건: orai inbox", len(ids))
 }
 
 // ClearContext replaces RecoveryContext after /clear, which dropped the guides from the

@@ -188,6 +188,7 @@ const alreadyReceivedNotice = "This message was already received, so it is not s
 var msgHelp = `usage: orai inbox [ID] [--again] [--peek] [--limit N] [--json] [--as user]
        orai send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json] [--as user]
        orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json] [--as user]
+       orai reply --thread <thread> [BODY | ...]   (the latest message received on that thread)
 
 Messages between roles. ` + "`orai msg inbox|send|reply`" + ` is the same command.
 Inside a role session the sender is that role. Outside one (your own terminal), add
@@ -201,6 +202,13 @@ piped stdin; it is sent as written, never run.
                         does not cause the same work twice; --again shows the body
   --kind K              one of: ` + strings.Join(mail.Kinds, ", ") + `
   --json                print the full record as JSON (for scripts); text otherwise
+
+A long body: pipe it in with a quoted heredoc, so the shell changes nothing in it:
+  orai reply <ID> <<'EOF'
+  ...Markdown...
+  EOF
+A message to yourself (a note to keep, such as ` + "`orai todo <your role> --name ...`" + `) is
+filed as already received: no notification, nothing pending.
 
 Output is text: each message as ` + "`orai read`" + ` shows one, and one line per send or reply.
 `
@@ -638,7 +646,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	case "send":
 		spec["body"], spec["file"], spec["kind"], spec["thread"] = true, true, true, true
 	case "reply":
-		spec["body"], spec["file"], spec["kind"] = true, true, true
+		spec["body"], spec["file"], spec["kind"], spec["thread"] = true, true, true, true
 	}
 	o, err := parse(argv[1:], spec)
 	if err != nil {
@@ -743,6 +751,17 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		}
 		return 0, printJSON(stdout, result)
 	default: // reply
+		if o.has("thread") {
+			// --thread picks the latest message received on it; the ID is not given.
+			if len(o.args) > 1 {
+				return exitUsage, usagef("usage: orai reply --thread <thread> [BODY | --body TEXT | --file PATH] (no ID)")
+			}
+			id, err := root.LatestInThread(me, o.get("thread"))
+			if err != nil {
+				return 1, err
+			}
+			o.args = append([]string{id}, o.args...)
+		}
 		if len(o.args) != 1 && len(o.args) != 2 {
 			return exitUsage, usagef("usage: orai reply <ID> [BODY | --body TEXT | --file PATH]")
 		}

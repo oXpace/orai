@@ -71,7 +71,7 @@ func TestSendListDrainReplyContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reply.InReplyTo != sent.ID || reply.OrigBox != "cur" || reply.Subject != "Re: (no subject)" {
+	if reply.InReplyTo != sent.ID || reply.OrigBox != "cur" || !strings.HasPrefix(reply.Subject, "Re: @literal") {
 		t.Fatalf("reply %+v", reply)
 	}
 	got, _ := root.Drain("lead", 0, true)
@@ -368,5 +368,31 @@ func TestAnInterruptedDeadLetterMoveIsFinished(t *testing.T) {
 	}
 	if kept, _ := os.ReadFile(filepath.Join(root.box("dev", "dlq/new"), "bad.md")); string(kept) != "not a message" {
 		t.Fatalf("dlq copy replaced: %q", kept)
+	}
+}
+
+// 시나리오: 같은 thread에 다시 답하기 / 제목 없는 todo에 답한다
+func TestLatestInThreadAndSubjectFromFirstLine(t *testing.T) {
+	root := Root(filepath.Join(t.TempDir(), "mail", "s"))
+	if err := Init(root, []string{"lead", "dev"}); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := root.Send("lead", []string{"dev"}, "change: add-x task: 1.1\n본문", SendOptions{Kind: "todo", Thread: "change/add-x"})
+	time.Sleep(5 * time.Millisecond)
+	second, _ := root.Send("lead", []string{"dev"}, "change: add-x task: 1.2", SendOptions{Kind: "todo", Thread: "change/add-x"})
+	root.Send("dev", []string{"lead"}, "mine", SendOptions{Thread: "change/add-x"})
+	id, err := root.LatestInThread("dev", "change/add-x")
+	if err != nil || id != second.ID || id == first.ID {
+		t.Fatalf("latest %q %v", id, err)
+	}
+	if _, err := root.LatestInThread("dev", "change/none"); err == nil {
+		t.Fatal("an empty thread must fail")
+	}
+	reply, err := root.Reply("dev", first.ID, "확인", "")
+	if err != nil || reply.Subject != "Re: change: add-x task: 1.1" {
+		t.Fatalf("subject %q %v", reply.Subject, err)
+	}
+	if FirstLine("\n  "+strings.Repeat("가", 70)+"\nx", 60) != strings.Repeat("가", 60)+"…" {
+		t.Fatal("first line is not cut at 60 runes")
 	}
 }

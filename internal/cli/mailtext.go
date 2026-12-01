@@ -57,6 +57,9 @@ func printPeek(out io.Writer, items []mail.ListItem) error {
 	}
 	for _, it := range items {
 		fmt.Fprintf(out, "%s  from %s  %s  %s  %s\n", it.ID, it.From, orDash(it.Kind), orDash(it.Thread), it.Created)
+		if it.Preview != "" {
+			fmt.Fprintf(out, "    %s\n", it.Preview)
+		}
 	}
 	fmt.Fprintf(out, "%d new message(s), not received. `orai inbox <ID>` receives one\n", len(items))
 	return nil

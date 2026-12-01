@@ -702,3 +702,27 @@ func containsArg(args []string, want string) bool {
 	}
 	return false
 }
+
+// 시나리오: 받지 않은 메시지가 있는 재개
+func TestRecoveryContextCountsUnreadMailWithoutReceiving(t *testing.T) {
+	f := newFixture(t)
+	role := f.p.Config.Roles["lead"]
+	if text := RecoveryContext(f.p, role); strings.Contains(text, "받지 않은") {
+		t.Fatalf("no mailbox yet, no note: %s", text)
+	}
+	root := mail.Root(f.p.MailRoot())
+	if err := mail.Init(root, f.p.Config.Handles()); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{"one", "two"} {
+		if _, err := root.Send("dev", []string{"lead"}, body, mail.SendOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if text := RecoveryContext(f.p, role); !strings.Contains(text, "받지 않은 메시지 2건") || !strings.Contains(text, "orai inbox") {
+		t.Fatalf("recovery context: %s", text)
+	}
+	if pending, _ := root.Pending("lead"); len(pending) != 2 {
+		t.Fatalf("the note received mail: %v", pending)
+	}
+}

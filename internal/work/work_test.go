@@ -197,3 +197,34 @@ func TestReviewPinsTheCommitAndNeedsACleanWorktree(t *testing.T) {
 		t.Fatalf("judged a verdict: %v", err)
 	}
 }
+
+// 시나리오: 자기에게 남긴 todo
+func TestTodoToOneselfIsFiledAsReceived(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := NameRef("wait-device")
+	if _, err := Assign(root, "engineer", "engineer", ref, "기기가 비면 시작"); err != nil {
+		t.Fatal(err)
+	}
+	if pending, _ := root.Pending("engineer"); len(pending) != 0 {
+		t.Fatalf("a note to oneself is pending: %v", pending)
+	}
+	items, err := List(root, "engineer")
+	if err != nil || len(items) != 1 || items[0].Direction != "received" || items[0].State != Pending {
+		t.Fatalf("listed: %+v %v", items, err)
+	}
+}
+
+// 시나리오: 제목 없는 todo에 답한다 (todo는 첫 줄을 제목으로 보낸다)
+func TestAnswersCarryAReadableSubject(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := ParseRef("add-x:1.2")
+	todo, _ := Assign(root, "manager", "engineer", ref, "")
+	if todo.Subject != "change: add-x task: 1.2" {
+		t.Fatalf("todo subject %q", todo.Subject)
+	}
+	reply, _ := Answer(root, "engineer", todo.ID, "accept", "", "job: x test passed (code: same as now)")
+	msg := received(t, root, "manager", reply.ID)
+	if msg.Header.Subject != "Re: change: add-x task: 1.2" || !strings.Contains(msg.Body, "상태: 수락\njob: x test passed") {
+		t.Fatalf("got %+v %q", msg.Header, msg.Body)
+	}
+}

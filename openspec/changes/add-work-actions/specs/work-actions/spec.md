@@ -48,6 +48,14 @@
 - **WHEN** `orai review manager add-x`를 실행한다
 - **THEN** 보내지 않고 커밋이 필요하다고 알린다
 
+### Requirement: 회신과 검토 요청은 job 결과를 인용한다
+`orai todo done`, `orai review <역할> <change>`, `orai review approve|changes`는 `--job <ID>`(여러 번)를 받아, 상태·판정 줄 다음에 job마다 `job: <ID> <task> <상태> (<지금 코드와 같은지>)` 줄을 써야 한다(SHALL). 없는 job ID면 보내지 않아야 한다(MUST).
+
+#### Scenario: 완료 보고에 검사 결과
+- **GIVEN** 통과한 job `J`가 있다
+- **WHEN** `orai todo done <ID> --job J --file report.md`를 실행한다
+- **THEN** 회신의 셋째 줄은 `job: J check passed (code: same as now)` 꼴이다
+
 ### Requirement: 판정은 두 가지로 회신한다
 `orai review approve|changes <ID>`는 자기가 받은 `review_request`에만, 원본의 첫 줄과 `판정: 승인|수정 요청` 줄로 kind `review_response` 회신을 보내야 한다(SHALL). `changes`는 본문이 없으면 거부해야 한다(MUST).
 

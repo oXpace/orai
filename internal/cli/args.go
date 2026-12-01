@@ -26,9 +26,12 @@ type options struct {
 
 // repeatable flags collect every occurrence (options.lists) instead of rejecting a
 // second one.
-var repeatable = map[string]bool{"role": true, "also": true}
+var repeatable = map[string]bool{"role": true, "also": true, "job": true}
 
-func (o options) has(name string) bool   { _, ok := o.values[name]; return ok || o.bools[name] }
+func (o options) has(name string) bool {
+	_, ok := o.values[name]
+	return ok || o.bools[name] || len(o.lists[name]) > 0
+}
 func (o options) get(name string) string { return o.values[name] }
 func (o options) flag(name string) bool  { return o.bools[name] }
 func (o options) intValue(name string) (int, bool, error) {

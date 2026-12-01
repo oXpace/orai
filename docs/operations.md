@@ -303,6 +303,8 @@ orai send <role|user> [본문] [--kind K] [--thread T]      # 본문: 인자, --
 orai reply <받은-ID> [본문] [--kind K]
 ```
 
+`orai reply --thread <thread>`는 그 thread에서 받은 마지막 메시지에 답한다. 제목 없는 메시지에 답하면 원본 첫 줄이 제목이 된다. `inbox --peek`은 메시지마다 첫 줄을 함께 보여 준다. 알림은 새 메시지를 찾은 뒤 1초 기다려 잇달아 온 것까지 한 번에 보낸다. 재개 때 받지 않은 메시지가 있으면 재개 문맥이 그 수를 알린다.
+
 `orai msg inbox|send|reply`도 같은 명령이고 출력도 같다. 이미 받은 메시지를 ID로 다시 받으면 본문 없이 머리말과 `already received`, 받은 시각만 나온다(`--json`은 `"already_received": true`). 알림은 보낸 뒤 회수할 수 없어서, 에이전트가 전체 수신으로 먼저 받은 메시지의 알림이 뒤늦게 도착할 수 있다. 이때 같은 일을 두 번 하지 않게 하기 위해서다. 일부러 다시 읽으려면 `orai read <ID>`나 `--again`을 쓴다.
 
 역할 세션 밖(Desktop)에서는 사용자 권한으로 `--as user`를 붙인다. 역할 세션 안에서는 `--as`를 쓸 수 없다. 본문 없이 대화형 터미널에서 실행하면 기다리지 않고 바로 오류를 낸다. 결과는 글로 출력한다. 메시지는 `orai read`와 같은 모양이고 보내기와 회신은 한 줄이다. `--json`을 붙이면 기록 전체를 JSON으로 출력한다(형태는 AMQ의 `send`/`list`/`drain`/`read`/`reply` 출력과 같다). 성공 0, 실패 1, 사용법 오류 2로 끝난다.
@@ -316,10 +318,13 @@ orai todo accept|reject|block|done <받은-ID> [본문]   # 둘째 줄 상태: �
 orai todo list [--json]                              # 내 메일함의 받은·보낸 todo와 마지막 상태
 orai review <role|user> <change> [본문] [--again <판정-ID>]   # 첫 줄 change: <change> commit: <HEAD>
 orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 승인|수정 요청 (changes는 본문 필수)
+# todo done, review 요청, approve|changes는 --job <ID>(여러 번)로 job 결과 줄을 덧붙인다
 ```
 
 - change는 호출한 worktree의 `openspec/changes/<change>`에 있어야 한다. 검토 요청은 커밋하지 않은 변경(추적 밖 파일 포함)이 있으면 거부한다.
 - 회신은 자기가 받은 메시지에만 할 수 있고, kind가 맞아야 한다(todo에는 `todo`, 검토 요청에는 `review`). 회신해도 원본은 받음 처리되지 않는다.
+- `orai todo <내 역할> --name <이름> '조건'`은 자기 대기 목록이다. 자기에게 보낸 메시지는 받은 것으로 들어가 알림이 오지 않는다.
+- `todo`와 `review`는 첫 줄을 제목으로 보내므로 답장 제목이 `Re: change: ...`가 된다.
 - `todo list`는 자기 메일함만 읽는다. 다른 역할의 진행은 그 역할이 보낸 회신으로만 보인다.
 - 메일 형식과 kind는 그대로다(AMQ schema 1). `orai send --kind todo`도 계속 쓸 수 있다.
 

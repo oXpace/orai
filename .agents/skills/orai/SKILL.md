@@ -18,9 +18,11 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 | 알림에 적힌 메시지 받기 | `orai inbox <ID>` |
 | 받지 않은 메시지 모두 받기 | `orai inbox` |
 | 받지 않고 목록만 보기 | `orai inbox --peek` |
-| 받은 메시지에 회신 | `orai reply <받은-ID> '결과와 원천 링크'` |
+| 받은 메시지에 회신 | `orai reply <받은-ID> '결과와 원천 링크'`, 같은 thread의 마지막 받은 메시지에는 `orai reply --thread <thread> '...'` |
+| 긴 본문 | `orai reply <ID> <<'EOF'` … `EOF` (따옴표 친 heredoc은 셸이 본문을 바꾸지 않는다) |
 | 새 메시지 보내기 | `orai send <역할> --kind question '질문과 원천'` |
-| 작업 맡기기와 회신 | `orai todo <역할> <change>:<번호>`, `orai todo accept|reject|block|done <ID>`, `orai todo list` ([references/workflow.md](references/workflow.md)) |
+| 작업 맡기기와 회신 | `orai todo <역할> <change>:<번호>`, `orai todo accept|reject|block|done <ID>`, `orai todo list` ([references/workflow.md](references/workflow.md)). 완료 보고에 검사 결과는 `--job <job-ID>` |
+| 내 대기 항목 남기기 | `orai todo <내 역할> --name <이름> '시작할 조건'` (알림 없이 `todo list`에 남는다) |
 | 검토 요청과 판정 | `orai review <역할> <change>`, `orai review approve|changes <ID>` |
 | 혼자 정할 수 없는 결정 요청 | `orai send <리더> --kind decision --thread decision/<주제> '질문, 선택지, 추천과 근거'` (리더가 사용자면 `user`) |
 | 테스트·빌드를 다른 역할과 겹치지 않게 실행 | `orai job run <mise task>` (아래 "job") |

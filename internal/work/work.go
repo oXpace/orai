@@ -104,10 +104,15 @@ func CheckChange(worktree, change string) error {
 	return nil
 }
 
-func compose(first, line, body string) string {
+// compose writes the first line, the state or verdict line, cited lines (job results)
+// and the body.
+func compose(first, line, body string, cites ...string) string {
 	text := first + "\n"
 	if line != "" {
 		text += line + "\n"
+	}
+	for _, c := range cites {
+		text += c + "\n"
 	}
 	if body = strings.TrimSpace(body); body != "" {
 		text += "\n" + body + "\n"
@@ -135,7 +140,7 @@ func Assign(root mail.Root, me, to string, ref Ref, body string) (mail.SendResul
 		return mail.SendResult{}, usagef("a todo without a change needs its completion conditions as the body")
 	}
 	return root.Send(me, []string{to}, compose(ref.FirstLine(), "", body),
-		mail.SendOptions{Kind: "todo", Thread: ref.Thread()})
+		mail.SendOptions{Kind: "todo", Thread: ref.Thread(), Subject: ref.FirstLine()})
 }
 
 func original(root mail.Root, me, id, kind, what string) (mail.Message, error) {
@@ -160,7 +165,7 @@ func orNone(kind string) string {
 }
 
 // Answer replies to a received todo with its first line and a state line.
-func Answer(root mail.Root, me, id, action, body string) (mail.SendResult, error) {
+func Answer(root mail.Root, me, id, action, body string, cites ...string) (mail.SendResult, error) {
 	state, ok := States[action]
 	if !ok {
 		return mail.SendResult{}, usagef("unknown answer %q (accept, reject, block, done)", action)
@@ -173,7 +178,7 @@ func Answer(root mail.Root, me, id, action, body string) (mail.SendResult, error
 	if err != nil {
 		return mail.SendResult{}, err
 	}
-	return root.Reply(me, id, compose(firstLine(msg.Body), stateLine+state, body), "status")
+	return root.Reply(me, id, compose(firstLine(msg.Body), stateLine+state, body, cites...), "status")
 }
 
 // Git reads the worktree without taking optional locks.
@@ -186,7 +191,7 @@ func git(dir string, args ...string) (string, error) {
 
 // RequestReview sends a review request for the committed HEAD of worktree. again names
 // the verdict this request answers (a re-review).
-func RequestReview(root mail.Root, me, to, worktree, change, again, body string) (mail.SendResult, error) {
+func RequestReview(root mail.Root, me, to, worktree, change, again, body string, cites ...string) (mail.SendResult, error) {
 	if err := CheckChange(worktree, change); err != nil {
 		return mail.SendResult{}, err
 	}
@@ -208,12 +213,13 @@ func RequestReview(root mail.Root, me, to, worktree, change, again, body string)
 		}
 		refs = []string{again}
 	}
-	return root.Send(me, []string{to}, compose("change: "+change+" commit: "+head, "", body),
-		mail.SendOptions{Kind: "review_request", Thread: "change/" + change, Refs: refs})
+	first := "change: " + change + " commit: " + head
+	return root.Send(me, []string{to}, compose(first, "", body, cites...),
+		mail.SendOptions{Kind: "review_request", Thread: "change/" + change, Refs: refs, Subject: first})
 }
 
 // Judge replies to a received review request with its first line and a verdict line.
-func Judge(root mail.Root, me, id, action, body string) (mail.SendResult, error) {
+func Judge(root mail.Root, me, id, action, body string, cites ...string) (mail.SendResult, error) {
 	verdict, ok := Verdicts[action]
 	if !ok {
 		return mail.SendResult{}, usagef("unknown verdict %q (approve, changes)", action)
@@ -225,7 +231,7 @@ func Judge(root mail.Root, me, id, action, body string) (mail.SendResult, error)
 	if err != nil {
 		return mail.SendResult{}, err
 	}
-	return root.Reply(me, id, compose(firstLine(msg.Body), verdictLine+verdict, body), "review_response")
+	return root.Reply(me, id, compose(firstLine(msg.Body), verdictLine+verdict, body, cites...), "review_response")
 }
 
 // Item is one todo in the caller's mailbox with its latest answer.
@@ -251,8 +257,8 @@ func List(root mail.Root, me string) ([]Item, error) {
 	collect := func(todos, answers []mail.Message, direction string) {
 		for _, m := range todos {
 			h := m.Header
-			if h.Kind != "todo" {
-				continue
+			if h.Kind != "todo" || (direction == "sent" && len(h.To) == 1 && h.To[0] == me) {
+				continue // a todo to oneself is listed once, as received
 			}
 			item := Item{ID: h.ID, Direction: direction, Thread: h.Thread, Line: firstLine(m.Body), State: Pending, Created: h.Created}
 			if direction == "received" {

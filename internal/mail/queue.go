@@ -121,6 +121,13 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 		if err := r.deliver(recipient, name, data); err != nil {
 			return SendResult{}, fmt.Errorf("deliver %s to %s: %w", msg.Header.ID, recipient, err)
 		}
+		if recipient == from {
+			// A note to oneself is already read: no notification, nothing pending.
+			path := filepath.Join(r.box(from, "inbox/new"), name)
+			if _, err := r.consume(from, msg, path); err != nil {
+				return SendResult{}, fmt.Errorf("file %s as received: %w", msg.Header.ID, err)
+			}
+		}
 	}
 	result := SendResult{ID: msg.Header.ID, Kind: msg.Header.Kind, Root: string(r), SourceRoot: string(r), Session: r.session(),
 		Subject: opt.Subject, Thread: thread, To: to, Outbox: OutboxResult{Written: true}}
@@ -202,6 +209,9 @@ func (r Root) Reply(me, id, body, kind string) (SendResult, error) {
 		return SendResult{}, err
 	}
 	subject := "Re: (no subject)"
+	if line := FirstLine(original.Body, 60); line != "" {
+		subject = "Re: " + line
+	}
 	if s := original.Header.Subject; s != "" {
 		subject = s
 		if !strings.HasPrefix(strings.ToLower(s), "re:") {
@@ -230,16 +240,18 @@ func (r Root) Reply(me, id, body, kind string) (SendResult, error) {
 }
 
 type ListItem struct {
-	ID       string    `json:"id"`
-	From     string    `json:"from"`
-	Subject  string    `json:"subject"`
-	Thread   string    `json:"thread"`
-	Created  string    `json:"created"`
-	Box      string    `json:"box"`
-	Path     string    `json:"path"`
-	Priority string    `json:"priority,omitempty"`
-	Kind     string    `json:"kind,omitempty"`
-	sortKey  time.Time `json:"-"`
+	ID       string `json:"id"`
+	From     string `json:"from"`
+	Subject  string `json:"subject"`
+	Thread   string `json:"thread"`
+	Created  string `json:"created"`
+	Box      string `json:"box"`
+	Path     string `json:"path"`
+	Priority string `json:"priority,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	// Preview is the body's first line for the text listing; JSON keeps AMQ's shape.
+	Preview string    `json:"-"`
+	sortKey time.Time `json:"-"`
 }
 
 // ListNew lists unread messages oldest first without consuming them. A file that
@@ -280,7 +292,7 @@ func (r Root) scanNew(me string) ([]ListItem, []*MalformedError, error) {
 		h := msg.Header
 		key, _ := time.Parse(time.RFC3339Nano, h.Created)
 		items = append(items, ListItem{ID: h.ID, From: h.From, Subject: h.Subject, Thread: h.Thread, Created: h.Created,
-			Box: "new", Path: path, Priority: h.Priority, Kind: h.Kind, sortKey: key})
+			Box: "new", Path: path, Priority: h.Priority, Kind: h.Kind, Preview: FirstLine(msg.Body, 80), sortKey: key})
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		if !items[i].sortKey.Equal(items[j].sortKey) {
@@ -525,6 +537,40 @@ func (r Root) Watch(ctx context.Context, me string, fallback time.Duration, wake
 			wake()
 		}
 	}
+}
+
+// FirstLine is the first non-empty line of body, cut to max runes with "…".
+func FirstLine(body string, max int) string {
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if runes := []rune(line); len(runes) > max {
+			return string(runes[:max]) + "…"
+		}
+		return line
+	}
+	return ""
+}
+
+// LatestInThread returns the most recent message in the handle's inbox (received or
+// not) on thread that someone else sent.
+func (r Root) LatestInThread(me, thread string) (string, error) {
+	received, _, err := r.Mailbox(me)
+	if err != nil {
+		return "", err
+	}
+	latest := ""
+	for _, m := range received {
+		if m.Header.Thread == thread && m.Header.From != me && m.Header.ID > latest {
+			latest = m.Header.ID // IDs start with the UTC time
+		}
+	}
+	if latest == "" {
+		return "", fmt.Errorf("%w: nothing received on thread %s", ErrNotFound, thread)
+	}
+	return latest, nil
 }
 
 // Original reads a message in the handle's inbox, unread or received, without
