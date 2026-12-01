@@ -185,22 +185,74 @@ func (s *Settings) Documents() []string {
 }
 
 // MatchPattern reports whether a slash-separated path inside a collection matches its
-// pattern as QMD reads it: alternatives separated by top-level commas, {a,b} expanded,
-// then path.Match per segment with "**" standing for any number of folders.
+// pattern as QMD reads it: items separated by top-level commas, {a,b} expanded, then
+// path.Match per segment with "**" standing for any number of folders and a whole
+// segment !(a|b) for one that matches none of a, b. An item starting with "!" (not
+// "!(") excludes what it matches, as fast-glob's negative patterns do: a path is
+// selected when an including item matches and no excluding one does.
 func MatchPattern(pattern, rel string) bool {
 	parts := strings.Split(rel, "/")
-	for _, alternative := range splitTop(pattern, ',') {
-		alternative = strings.TrimSpace(alternative) // QMD trims each part
-		if alternative == "" {
-			continue
-		}
-		for _, expanded := range expandBraces(alternative) {
+	matches := func(item string) bool {
+		for _, expanded := range expandBraces(item) {
 			if matchSegments(strings.Split(expanded, "/"), parts) {
 				return true
 			}
 		}
+		return false
 	}
-	return false
+	included := false
+	for _, item := range splitTop(pattern, ',') {
+		item = strings.TrimSpace(item) // QMD trims each part
+		if exclusion, ok := strings.CutPrefix(item, "!"); ok && !strings.HasPrefix(item, "!(") {
+			if matches(exclusion) {
+				return false
+			}
+			continue
+		}
+		included = included || (item != "" && matches(item))
+	}
+	return included
+}
+
+// negated reads a segment that is wholly !(a|b|...) and returns its alternatives.
+func negated(segment string) ([]string, bool) {
+	inner, ok := strings.CutPrefix(segment, "!(")
+	if !ok || !strings.HasSuffix(inner, ")") {
+		return nil, false
+	}
+	inner = strings.TrimSuffix(inner, ")")
+	if strings.ContainsAny(inner, "()") {
+		return nil, false
+	}
+	return strings.Split(inner, "|"), true
+}
+
+// UnreadableByBuiltIn lists the items of a collection pattern that use extglob syntax
+// the built-in search does not read (@(), +(), *(), ?(), or !() other than as a whole
+// segment); it reads them as plain glob text, so its documents may differ from QMD's.
+func UnreadableByBuiltIn(pattern string) []string {
+	var found []string
+	for _, item := range splitTop(pattern, ',') {
+		item = strings.TrimSpace(item)
+		if !strings.HasPrefix(item, "!(") {
+			item = strings.TrimPrefix(item, "!") // an exclusion: read what it excludes
+		}
+		bad := false
+		for _, expanded := range expandBraces(item) {
+			for _, segment := range strings.Split(expanded, "/") {
+				if _, ok := negated(segment); ok {
+					continue
+				}
+				for _, open := range []string{"@(", "+(", "*(", "?(", "!("} {
+					bad = bad || strings.Contains(segment, open)
+				}
+			}
+		}
+		if bad {
+			found = append(found, item)
+		}
+	}
+	return found
 }
 
 // splitTop splits s at sep outside {} and [] (QMD's splitGlobMask).
@@ -277,7 +329,16 @@ func matchSegments(pattern, parts []string) bool {
 		if len(parts) == 0 {
 			return false
 		}
-		if ok, err := filepath.Match(head, parts[0]); err != nil || !ok {
+		if options, ok := negated(head); ok {
+			if strings.HasPrefix(parts[0], ".") {
+				return false // like picomatch without dot: a dot name is never matched
+			}
+			for _, option := range options {
+				if hit, err := filepath.Match(option, parts[0]); err == nil && hit {
+					return false
+				}
+			}
+		} else if ok, err := filepath.Match(head, parts[0]); err != nil || !ok {
 			return false
 		}
 		pattern, parts = pattern[1:], parts[1:]

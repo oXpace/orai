@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -58,5 +59,56 @@ func TestAutoSyncIgnoresEditsInPathsQMDSkips(t *testing.T) {
 	time.Sleep(400 * time.Millisecond)
 	if runs.Load() != 0 {
 		t.Fatalf("an edit QMD never indexes triggered %d sync(s)", runs.Load())
+	}
+}
+
+// 시나리오: 부정 조각
+// 시나리오: 제외 항목
+// The expected sets are what QMD 2.8.3 (its splitGlobMask, fast-glob 3.3.3, picomatch
+// 4.0.5) selected from these files on 2026-12-01.
+func TestMatchPatternReadsNegationAndExclusionsAsQMDDoes(t *testing.T) {
+	files := []string{"a.md", "archive/x/b.md", "notes/c.md", "planning/d.md", "ui/e.md", "ui/penpot/captures/f.md"}
+	for pattern, want := range map[string][]string{
+		"{*.md,!(archive|notes)/**/*.md},!ui/penpot/captures/**": {"a.md", "planning/d.md", "ui/e.md"},
+		"!(archive)/**/*.md": {"notes/c.md", "planning/d.md", "ui/e.md", "ui/penpot/captures/f.md"},
+		"**/*.md,!notes/**":  {"a.md", "archive/x/b.md", "planning/d.md", "ui/e.md", "ui/penpot/captures/f.md"},
+		"!notes/**":          nil, // exclusions alone select nothing
+	} {
+		var got []string
+		for _, f := range files {
+			if MatchPattern(pattern, f) {
+				got = append(got, f)
+			}
+		}
+		if strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Errorf("%s: got %v, want %v", pattern, got, want)
+		}
+	}
+}
+
+// 시나리오: 읽지 못하는 extglob
+func TestUnreadablePatternsAreNamed(t *testing.T) {
+	for pattern, want := range map[string]bool{
+		"@(guides|adr)/*.md": true, "+(a)/*.md": true, "**/*(x).md": true, "?(a)/*.md": true,
+		"foo!(a)/*.md":       true,
+		"!(archive)/**/*.md": false, "**/*.md,!notes/**": false, "{guides,adr}/**/*.md": false, "*.md": false,
+	} {
+		if got := len(UnreadableByBuiltIn(pattern)) > 0; got != want {
+			t.Errorf("UnreadableByBuiltIn(%q) = %v, want %v", pattern, UnreadableByBuiltIn(pattern), want)
+		}
+	}
+}
+
+// The doctor names a collection whose pattern the built-in search cannot read.
+func TestDoctorNamesAnUnreadablePattern(t *testing.T) {
+	p := writeProject(t, t.TempDir(), "schema = 2\nsession = \"orai\"\n\n[integrations.shelf]\nengine = \"builtin\"\n"+
+		"collections = { docs = { path = \"docs\", pattern = \"@(guides|adr)/*.md,*.md\" } }\n")
+	writeDoc(t, filepath.Join(p.Root, "docs", "a.md"), "# a")
+	var found bool
+	for _, c := range diagnoseBuiltIn(NewSettings(p), false) {
+		found = found || (c.Component == "shelf.patterns" && strings.Contains(c.Reason, "@(guides|adr)/*.md") && c.NextAction != "")
+	}
+	if !found {
+		t.Fatalf("no shelf.patterns check: %+v", diagnoseBuiltIn(NewSettings(p), false))
 	}
 }
