@@ -296,6 +296,10 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 미검증: Linux의 실제 QMD, 다른 QMD 버전의 제외 목록.
 
+### 2026-12-01, 0.8.1 배포
+
+worktree 코드 그래프 복사가 원본 서버의 `writer.pid`·`daemon.pid`까지 옮겨 복사본이 auto-sync 없이 읽기 전용으로 뜨던 결함(#56, PR 59)과, 자리를 막 잡은 job이 작업 트리 해시를 계산하는 동안 기다리던 쪽이 직전 job의 끝난 기록을 버려진 자리로 보고 포기하던 경쟁(PR 61, trunk CI에서 드러남)을 고쳤다. trunk `aaa55e2`(CI 통과)에서 Release `0.8.1`을 게시했고 바이너리 세 개가 첨부됐다. 빈 폴더에서 격리한 mise로 `mise use github:oXpace/orai@0.8.1` → `orai 0.8.1` → `orai setup --no-tools`를 확인했다. 실제 CodeGraph 1.6.2에서 서버가 떠 있는 메인 checkout의 색인을 빌드한 바이너리로 복사한 뒤 복사본 서버가 새 함수를 찾는 것을 확인했다. 실제 역할 세션 안의 하위 worktree는 확인하지 않았다(#57, #60).
+
 ### 2026-12-01, 0.8.0 배포
 
 `orai job`, `orai todo`·`orai review`, 메시지 흐름 정리(#35), worktree 코드 그래프 복사, 지침 알림, `orai role rename|remove`(PR 49·51·52·54)와 QMD 자동 sync의 파일 핸들 수정(PR 50)을 머지하고, trunk `6e46c6d`(CI 통과)에서 Release `0.8.0`을 게시했다. release 워크플로가 바이너리 세 개를 첨부했다. 빈 폴더에서 격리한 mise로 `mise use github:oXpace/orai@0.8.0` → `orai 0.8.0` → `orai setup --no-tools`를 확인했다. Linux는 프리뷰이고 실제 역할 세션 안의 새 흐름은 확인하지 않았다.
