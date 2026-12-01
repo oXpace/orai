@@ -745,13 +745,8 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			return exitUsage, usagef("usage: orai send <role|user> [BODY | --body TEXT | --file PATH]")
 		}
 		target := o.args[0]
-		handles := p.Config.Handles()
-		known := false
-		for _, h := range handles {
-			known = known || h == target
-		}
-		if !known {
-			return exitUsage, usagef("unknown recipient %q; choose from %s", target, strings.Join(handles, ", "))
+		if err := knownHandle(p, target); err != nil {
+			return exitUsage, err
 		}
 		body, err := readBody(o, stdin)
 		if err != nil {
@@ -786,7 +781,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		}
 		result, err := root.Reply(me, o.args[0], body, o.get("kind"))
 		if err != nil {
-			return 1, err
+			return 1, retiredErr(p, err)
 		}
 		if !o.flag("json") {
 			return 0, printSent(stdout, "replied", result, "")
