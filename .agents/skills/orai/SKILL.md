@@ -12,7 +12,7 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 |---|---|
 | 문서·지난 메시지·코드를 한 번에 찾기 | `orai search '<낱말이나 질문>'` |
 | 한 곳만 찾기 | `orai search '<질문>' --in docs` (`mail`, `code`, 쉼표로 여럿) |
-| 새로 만든 worktree(하위 세션용 포함)에서 코드를 찾기 전 | `orai code init` 한 번 (가장 가까운 그래프를 복사해 맞춘다. 결과에 "다른 git worktree" 경고가 나와도 실행한다) |
+| 새로 만든 worktree(하위 세션용 포함)에서 코드를 찾기 전 | `orai code init` 한 번 (가장 가까운 그래프를 복사해 맞춘다. 결과에 "다른 git worktree" 경고가 나와도 실행한다). 하위 세션의 worktree에서는 codegraph 도구 호출마다 그 worktree의 절대경로를 `projectPath`로 넘긴다. 넘기지 않으면 역할 worktree의 그래프가 답한다 |
 | 코드 구조, 호출 관계, 고칠 곳의 영향 범위 | 역할 세션에 연결된 `codegraph` MCP의 `codegraph_explore`. Codex에서는 `orai search '<심볼>' --in code` (이유: [references/search.md](references/search.md)) |
 | 찾은 파일의 줄 읽기 | `orai read <경로>:<줄>` 또는 `<경로>:<시작>-<끝>` |
 | 받았거나 보낸 메시지 다시 읽기 | `orai read <메시지-ID>` |

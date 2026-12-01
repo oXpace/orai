@@ -83,9 +83,18 @@ func Lifecycle(p *project.Project, action string, out io.Writer) error {
 	switch action {
 	case "init":
 		folders := Folders(p)
+		session := ""
 		if here := currentWorktree(p); here != "" && !contains(folders, here) {
 			folders = append(folders, here) // a worktree a session made for itself
+			session = here
 		}
+		defer func() {
+			if session != "" && Indexed(session) {
+				// The role's codegraph server was started on the role's own worktree and
+				// answers for another one only when a call names it (issue 57).
+				fmt.Fprintf(out, "In this worktree, pass projectPath: %q to the codegraph tools (codegraph_explore and the rest); without it the role's server answers from the role's own worktree. `orai search --in code` already uses the current folder.\n", session)
+			}
+		}()
 		for _, dir := range folders {
 			if Indexed(dir) {
 				fmt.Fprintf(out, "%s: already built\n", dir)
