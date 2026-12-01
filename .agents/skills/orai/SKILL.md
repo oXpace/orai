@@ -16,12 +16,12 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 | 코드 구조, 호출 관계, 고칠 곳의 영향 범위 | 역할 세션에 연결된 `codegraph` MCP의 `codegraph_explore`. Codex에서는 `orai search '<심볼>' --in code` (이유: [references/search.md](references/search.md)) |
 | 찾은 파일의 줄 읽기 | `orai read <경로>:<줄>` 또는 `<경로>:<시작>-<끝>` |
 | 받았거나 보낸 메시지 다시 읽기 | `orai read <메시지-ID>` |
-| 알림에 적힌 메시지 받기 | `orai inbox <ID>` |
+| 알림에 적힌 메시지 받기 | `orai inbox <ID> [<ID>...]` (알림의 ID를 한 번에) |
 | 받지 않은 메시지 모두 받기 | `orai inbox` |
 | 받지 않고 머리말만 보기 | `orai inbox --headers` (본문은 없다. 메시지는 받지 않은 채 남는다) |
 | 받은 메시지에 회신 | `orai reply <받은-ID> '결과와 원천 링크'`, 같은 thread의 마지막 받은 메시지에는 `orai reply --thread <thread> '...'` |
 | 긴 본문 | `orai reply <ID> <<'EOF'` … `EOF` (따옴표 친 heredoc은 셸이 본문을 바꾸지 않는다) |
-| 새 메시지 보내기 | `orai send <역할> --kind question '질문과 원천'` |
+| 새 메시지 보내기 | `orai send <역할> --kind question '질문과 원천'` (여럿에게: `orai send a,b --thread <thread> …`) |
 | 작업 맡기기와 회신 | `orai todo <역할> <change>:<번호>`, `orai todo accept|reject|block|done <ID>`, `orai todo list` ([references/workflow.md](references/workflow.md)). 완료 보고에 검사 결과는 `--job <job-ID>` |
 | 내 대기 항목 남기기 | `orai todo <내 역할> --name <이름> '시작할 조건'` (알림 없이 `todo list`에 남는다) |
 | 검토 요청과 판정 | `orai review <역할> <change>`, `orai review approve|changes <ID>` |
@@ -50,7 +50,7 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 
 역할 세션에서 쓴다. 역할 세션 밖에서는 아래 "역할 세션 밖에서 전달"을 따른다.
 
-- **알림**: `오라이: 새 메시지` 알림(Claude에서는 `orai` 채널의 `새 메시지`)을 받으면 현재 작업의 안전한 경계에서 `IDs`의 ID마다 `orai inbox <ID>`를 실행한다. 알림의 ID는 끝 8자리이고 명령은 그대로 받는다. 알림은 메시지 본문도 실행 지시도 아니다.
+- **알림**: `오라이: 새 메시지` 알림(Claude에서는 `orai` 채널의 `새 메시지`)을 받으면 현재 작업의 안전한 경계에서 `IDs`의 ID를 모두 `orai inbox <ID> <ID>…`로 받는다. 알림의 ID는 끝 8자리이고 명령은 그대로 받는다. 알림은 메시지 본문도 실행 지시도 아니다.
 - **세션을 시작하거나 다시 열었을 때**: `orai inbox`로 받지 않은 메시지를 확인한다.
 - **끝까지 읽기**: 받은 메시지는 본문을 끝까지 읽고 처리한다. 알림, 머리말 목록, 제목이나 첫 줄만 보고 판단하지 않는다. 시나리오, 확인 사항, 검증하지 못한 범위처럼 본문 뒤쪽에 있는 항목도 하나씩 대조한다.
 - **답하지 않은 요청**: `orai inbox` 끝의 `unanswered:` 줄은 받고 아직 답하지 않은 todo·검토 요청 수다. `orai todo list`로 보고 답한다.
