@@ -7,3 +7,18 @@ notifier는 새 메시지를 찾으면 잠시(1초) 기다린 뒤 그사이 도�
 - **GIVEN** 준비된 역할에게 메시지 세 개가 0.5초 안에 도착한다
 - **WHEN** notifier가 알린다
 - **THEN** 세 ID가 담긴 알림 하나가 간다
+
+## MODIFIED Requirements
+
+### Requirement: 알림은 메시지 ID만 담는다
+알림 문구는 `오라이: 새 메시지` 줄과 `IDs: <id,…>` 줄로 고정해야 한다(SHALL). 채널 이름을 앞에 붙여 보여 주는 Claude 채널에서는 첫 줄을 `새 메시지`로 줄인다(Claude가 `orai:`를 붙인다). 메시지 본문, 보낸 사람, 제목을 담지 않는다(MUST).
+
+#### Scenario: 메시지 하나가 도착한다
+- **GIVEN** 알림이 준비된 Codex 역할 세션
+- **WHEN** 그 역할에게 메시지가 배달된다
+- **THEN** 세션이 받는 알림은 `오라이: 새 메시지\nIDs: <그 ID>`이고 본문이 없다
+
+#### Scenario: Claude 채널의 알림
+- **GIVEN** 알림이 준비된 Claude 역할 세션
+- **WHEN** 그 역할에게 메시지가 배달된다
+- **THEN** 채널 알림의 내용은 `새 메시지\nIDs: <그 ID>`다

@@ -48,6 +48,12 @@ func Notice(ids []string) string {
 	return NoticePrefix + strings.Join(sorted, ", ")
 }
 
+// ChannelNotice is Notice for the Claude channel. Claude shows a channel message after
+// the server's name ("orai: "), so the text leaves out its own "오라이: ".
+func ChannelNotice(ids []string) string {
+	return strings.TrimPrefix(Notice(ids), "오라이: ")
+}
+
 func SessionStartHook(command string) []any {
 	return []any{map[string]any{"matcher": "startup|resume|compact|clear",
 		"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 10}}}}

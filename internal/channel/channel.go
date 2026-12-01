@@ -239,7 +239,7 @@ func (c *Channel) poll(ctx context.Context) {
 		}
 		if len(fresh) > 0 {
 			c.emit(map[string]any{"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": map[string]any{
-				"content": providers.Notice(fresh),
+				"content": providers.ChannelNotice(fresh),
 				"meta":    map[string]any{"source": "orai", "role": c.Role, "pending_count": strconv.Itoa(len(ids))},
 			}})
 		}
