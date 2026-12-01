@@ -2,7 +2,7 @@
 
 ## 1. 기록
 
-- [ ] 1.1 `role rename`·`remove`가 `.orai/roles/renamed.json`에 옛 이름의 결과를 더한다 (D1)
+- [ ] 1.1 `role rename`·`remove`가 `.orai/renamed-roles.json`에 옛 이름의 결과를 더한다 (D1)
 
 ## 2. 안내
 

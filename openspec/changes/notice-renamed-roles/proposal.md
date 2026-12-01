@@ -1,5 +1,7 @@
 # Proposal
 
+> 초안, 사용자 검토 전이다. 구현하지 않는다(0.9.0 후보, `.agents/notes/0.9.0-plan.md`).
+
 ## Why
 
 `orai role rename dev engineer` 뒤 다른 역할이 `dev`에게서 받은 옛 메시지에 답하면 `unknown or incomplete mailbox: dev`로 실패한다(이슈 #58, 실측). 메시지는 사라지지 않지만, 오류가 새 이름을 알려 주지 않아 사람이나 에이전트가 다시 보낼 대상을 찾아야 한다. `orai todo`·`orai review`의 회신도 같은 경로다.

@@ -1,5 +1,7 @@
 # Proposal
 
+> 초안, 사용자 검토 전이다. 구현하지 않는다(0.9.0 후보, `.agents/notes/0.9.0-plan.md`).
+
 ## Why
 
 리더 이름(`user` 또는 `--preset manager-engineer:leader=<역할>`의 역할)은 매니저 지침을 처음 만들 때 본문에만 들어간다. 리더를 바꾸거나 `orai role rename`으로 리더 역할의 이름을 바꾸면 지침 본문을 사람이 고쳐야 하고, 고치지 않으면 매니저가 옛 이름에게 `decision`을 보낸다(0.7.0 자체 리뷰, `add-role-migration` D4에서 미룸).

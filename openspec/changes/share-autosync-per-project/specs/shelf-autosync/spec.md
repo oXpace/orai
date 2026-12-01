@@ -14,12 +14,17 @@
 - **THEN** 남은 역할의 호스트가 sync를 실행한다
 
 ### Requirement: 자동 sync만 끌 수 있다
-`[integrations.shelf] autosync = false`이면 역할 세션 중 자동 sync와 시작 때 따라잡기를 하지 않아야 한다(SHALL). QMD 검색과 `orai shelf sync`는 그대로 동작해야 한다(MUST). 설정이 없으면 켜짐이다.
+`[integrations.shelf] autosync = false`이면 역할 세션 중 자동 sync와 시작 때 따라잡기를 하지 않아야 한다(SHALL). 떠 있는 세션도 설정을 바꾼 뒤 다음 확인 주기 안에 따라야 한다(MUST). QMD 검색과 `orai shelf sync`는 그대로 동작해야 한다(MUST). 설정이 없으면 켜짐이다.
 
 #### Scenario: 자동 sync를 껐다
 - **GIVEN** QMD를 쓰는 프로젝트의 `orai.local.toml`에 `autosync = false`가 있다
 - **WHEN** 역할 세션 중 묶음의 문서를 고치고 3초가 지난다
 - **THEN** sync가 실행되지 않고 `orai search`는 QMD로 답한다
+
+#### Scenario: 세션 중에 껐다
+- **GIVEN** 역할 세션이 떠 있고 자동 sync가 켜져 있다
+- **WHEN** `orai.local.toml`에 `autosync = false`를 넣고 3초 뒤 묶음의 문서를 고친다
+- **THEN** 역할 세션을 다시 시작하지 않아도 sync가 실행되지 않는다
 
 ### Requirement: 자동 sync의 상태를 보인다
 QMD를 쓰는 프로젝트에서 `orai doctor`와 `orai status`는 자동 sync가 꺼졌는지, 켜졌다면 어느 역할이 확인하는지와 마지막 sync 시각을 보여야 한다(SHALL).

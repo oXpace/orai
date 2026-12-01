@@ -4,8 +4,8 @@
 
 | 도구 | 방식 | 출처 |
 |---|---|---|
-| AMQ 0.177.0 | `send --to a,b`(쉼표). 받는 사람이 여럿이면 thread 필수, 하나면 `p2p/<a>__<b>` | 설치본 `amq send --help` |
-| mailx (macOS) | `type`, `reply` 등이 메시지 목록을 받는다 | `man mail` |
+| AMQ 0.177.0 | `send --to a,b`(쉼표). 받는 사람이 여럿이면 thread 필수, 하나면 `p2p/<a>__<b>` | 설치본 `amq send --help` (실측) |
+| mailx (macOS) | `type`, `reply` 등이 메시지 목록을 받는다 | `man mail` (설치본) |
 
 ## Decisions
 

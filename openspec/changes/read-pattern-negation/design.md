@@ -2,7 +2,7 @@
 
 ## Context
 
-QMD 2.8.3은 묶음 패턴을 `splitGlobMask`(중괄호·대괄호 밖의 쉼표로 나눔)로 나눈 배열을 fast-glob 3.3.3에 넘긴다(설치본 `dist/store.js`). fast-glob은 `!`로 시작하는 항목을 제외 패턴으로 다루고, picomatch 4.0.5가 extglob을 읽는다.
+QMD 2.8.3은(설치본 소스) 묶음 패턴을 `splitGlobMask`(중괄호·대괄호 밖의 쉼표로 나눔)로 나눈 배열을 fast-glob 3.3.3에 넘긴다(설치본 `dist/store.js`). fast-glob은 `!`로 시작하는 항목을 제외 패턴으로 다루고, picomatch 4.0.5가 extglob을 읽는다.
 
 실측(2026-12-01, QMD 2.8.3의 `splitGlobMask`와 fast-glob, 파일 `a.md archive/x/b.md notes/c.md planning/d.md ui/e.md ui/penpot/captures/f.md`):
 
