@@ -32,10 +32,11 @@ var runStreaming = func(out io.Writer, argv []string, cwd string) error {
 // the user did not; it passes the environment through as it is.
 func environment() []string { return os.Environ() }
 
-// Indexed reports whether dir holds a built code graph.
+// Indexed reports whether dir holds a built code graph: its database, not just the
+// folder (a project may commit .codegraph/.gitignore, which every checkout then has).
 func Indexed(dir string) bool {
-	info, err := os.Stat(filepath.Join(dir, ".codegraph"))
-	return err == nil && info.IsDir()
+	info, err := os.Stat(filepath.Join(dir, ".codegraph", "codegraph.db"))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // Folders are the checkouts a code graph is kept for: the project folder, then each
@@ -81,14 +82,20 @@ func Lifecycle(p *project.Project, action string, out io.Writer) error {
 	}
 	switch action {
 	case "init":
-		for _, dir := range Folders(p) {
+		folders := Folders(p)
+		if here := currentWorktree(p); here != "" && !contains(folders, here) {
+			folders = append(folders, here) // a worktree a session made for itself
+		}
+		for _, dir := range folders {
 			if Indexed(dir) {
 				fmt.Fprintf(out, "%s: already built\n", dir)
 				continue
 			}
-			if err := runStreaming(out, []string{binary, "init", dir}, dir); err != nil {
+			how, err := build(p, binary, dir, out)
+			if err != nil {
 				return err
 			}
+			fmt.Fprintf(out, "%s: %s\n", dir, how)
 		}
 	case "sync":
 		synced := 0
@@ -113,6 +120,15 @@ func Lifecycle(p *project.Project, action string, out io.Writer) error {
 		return fmt.Errorf("unknown action %s", action)
 	}
 	return nil
+}
+
+func contains(list []string, value string) bool {
+	for _, v := range list {
+		if v == value {
+			return true
+		}
+	}
+	return false
 }
 
 // installHint is the next step when the tool is missing. Orai never installs it.

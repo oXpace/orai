@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -212,6 +213,12 @@ func SetupStep(p *project.Project) string {
 	for _, dir := range Folders(p) {
 		if Indexed(dir) {
 			continue
+		}
+		if SeedSource(p, dir) != "" {
+			if _, err := build(p, binary, dir, io.Discard); err == nil {
+				built = append(built, dir)
+				continue
+			}
 		}
 		if msg := initFolder(binary, dir); msg != "" {
 			failed = append(failed, msg)

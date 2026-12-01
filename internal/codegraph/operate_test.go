@@ -35,7 +35,7 @@ func TestMCPServerIsServedFromTheRolesOwnBuiltCheckout(t *testing.T) {
 	if got := codegraph.MCPServers(p, lead); len(got) != 0 {
 		t.Fatalf("no graph yet, no server: %v", got)
 	}
-	if err := os.Mkdir(filepath.Join(p.Root, ".codegraph"), 0o755); err != nil {
+	if err := builtGraph(p.Root); err != nil {
 		t.Fatal(err)
 	}
 	got := codegraph.MCPServers(p, lead)["codegraph"]
@@ -47,7 +47,7 @@ func TestMCPServerIsServedFromTheRolesOwnBuiltCheckout(t *testing.T) {
 		t.Fatalf("a worktree without its own graph must not be served the project folder's: %v", got)
 	}
 	devDir := filepath.Join(p.Root, ".worktrees", "dev")
-	if err := os.Mkdir(filepath.Join(devDir, ".codegraph"), 0o755); err != nil {
+	if err := builtGraph(devDir); err != nil {
 		t.Fatal(err)
 	}
 	entry := codegraph.MCPServers(p, dev)["codegraph"]
@@ -70,7 +70,7 @@ func TestFoldersAndFolderForPreferTheNearestGraph(t *testing.T) {
 	if got := codegraph.FolderFor(p, sub); got != p.Root {
 		t.Fatalf("no graph in the worktree: %s", got)
 	}
-	_ = os.Mkdir(filepath.Join(devDir, ".codegraph"), 0o755)
+	_ = builtGraph(devDir)
 	if got := codegraph.FolderFor(p, sub); got != devDir {
 		t.Fatalf("worktree graph: %s", got)
 	}
@@ -85,7 +85,7 @@ func TestSearchParsesSymbolsAndReportsPendingChanges(t *testing.T) {
 	if out := codegraph.Search(p, p.Root, "kickoff", 5); out.Reason == "" || out.Fix != "orai code init" {
 		t.Fatalf("no graph: %+v", out)
 	}
-	_ = os.Mkdir(filepath.Join(p.Root, ".codegraph"), 0o755)
+	_ = builtGraph(p.Root)
 	out := codegraph.Search(p, p.Root, "kickoff", 5)
 	if out.Reason != "" || out.Pending != 3 || len(out.Hits) != 1 {
 		t.Fatalf("outcome = %+v", out)
@@ -93,4 +93,12 @@ func TestSearchParsesSymbolsAndReportsPendingChanges(t *testing.T) {
 	if h := out.Hits[0]; h.Name != "Kickoff" || h.Line != 101 || h.EndLine != 151 || h.Path != "internal/runtime/runtime.go" {
 		t.Fatalf("hit = %+v", h)
 	}
+}
+
+// builtGraph gives dir a stand-in built graph (Indexed looks for the database).
+func builtGraph(dir string) error {
+	if err := os.MkdirAll(filepath.Join(dir, ".codegraph"), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, ".codegraph", "codegraph.db"), []byte("db"), 0o644)
 }
