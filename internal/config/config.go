@@ -147,9 +147,12 @@ const (
 )
 
 type Config struct {
-	Schema    int // as written in the file; always Schema
-	Name      string
-	Session   string
+	Schema  int // as written in the file; always Schema
+	Name    string
+	Session string
+	// Leader is who sets specs and takes the decisions roles cannot (a declared role or
+	// the user); "" when orai.toml names none. Role guides carry it in their Orai block.
+	Leader    string
 	Roles     map[string]Role
 	Shelf     *Shelf
 	Codegraph *Codegraph
@@ -476,7 +479,7 @@ func Overlay(shared, local []byte) (*Config, error) {
 			return nil, errorf("%s: `%s` belongs in orai.toml (the project's mailbox and index are named from it)", LocalName, key)
 		}
 	}
-	if _, err := table(over, LocalName, "roles", "integrations"); err != nil {
+	if _, err := table(over, LocalName, "leader", "roles", "integrations"); err != nil {
 		return nil, err
 	}
 	var keys []string
@@ -511,7 +514,7 @@ func overlay(base, over map[string]any, prefix string, keys *[]string) map[strin
 
 // validate checks a decoded declaration (one file, or two already merged).
 func validate(raw map[string]any) (*Config, error) {
-	t, err := table(raw, "orai.toml", "schema", "name", "session", "roles", "integrations")
+	t, err := table(raw, "orai.toml", "schema", "name", "session", "leader", "roles", "integrations")
 	if err != nil {
 		return nil, err
 	}
@@ -543,6 +546,12 @@ func validate(raw map[string]any) (*Config, error) {
 				return nil, err
 			}
 		}
+	}
+	if cfg.Leader, err = optionalText(t, "leader", "leader"); err != nil {
+		return nil, err
+	}
+	if _, declared := cfg.Roles[cfg.Leader]; cfg.Leader != "" && cfg.Leader != UserHandle && !declared {
+		return nil, errorf("leader %q must be a declared role or %q", cfg.Leader, UserHandle)
 	}
 	if raw, ok := t["integrations"]; ok {
 		key := "shelf"

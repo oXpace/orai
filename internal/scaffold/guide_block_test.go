@@ -11,9 +11,11 @@ import (
 	"github.com/oXpace/orai/internal/scaffold"
 )
 
+// guideBlock is the Orai block of a guide in a project made with the manager-engineer
+// preset, whose orai.toml names the user as the leader.
 func guideBlock() string {
 	m := scaffold.Markers["md"]
-	return m.Begin + "\n" + strings.TrimRight(scaffold.Template("role-block.md"), "\n") + "\n" + m.End + "\n"
+	return m.Begin + "\n" + strings.TrimRight(scaffold.RoleBlock("user"), "\n") + "\n" + m.End + "\n"
 }
 
 // A new guide carries the Orai block once, after the project's part.

@@ -2,11 +2,14 @@ package scaffold
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/doctor"
+	"github.com/oXpace/orai/internal/project"
 )
 
 // Diagnose reports whether the guidance setup generates (the AGENTS.md block, the skill,
@@ -33,9 +36,33 @@ func Diagnose(root string) doctor.Check {
 		}
 	}
 	if len(stale) == 0 {
-		return doctor.New(component, doctor.Healthy, "AGENTS.md block, skill and role guide blocks match this version", "")
+		return doctor.New(component, doctor.Healthy, "AGENTS.md block, skill and role guide blocks match this version", leaderHint(resolved))
 	}
 	sort.Strings(stale)
 	return doctor.New(component, doctor.Degraded, "missing or not what this version generates: "+strings.Join(stale, ", "),
 		"`orai setup` (rewrites only the generated files and blocks, with backups)")
+}
+
+// leaderHint is an optional step for a project whose role guides name the leader in
+// their own text, as guides made before Orai 0.9 do, while orai.toml has no `leader`:
+// with the key, setup keeps the leader in every guide's block.
+func leaderHint(root string) string {
+	data, err := os.ReadFile(filepath.Join(root, project.ConfigName))
+	if err != nil {
+		return ""
+	}
+	cfg, err := config.Parse(data)
+	if err != nil || cfg.Leader != "" {
+		return ""
+	}
+	for _, name := range cfg.RoleNames() {
+		guide := cfg.Roles[name].Guide
+		if guide == "" {
+			continue
+		}
+		if text, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(guide))); err == nil && strings.Contains(string(text), "리더(`") {
+			return "add `leader = \"<role or user>\"` to " + project.ConfigName + " so `orai setup` keeps the leader in every role guide's Orai block (" + guide + " names it in its own text)"
+		}
+	}
+	return ""
 }
