@@ -52,6 +52,9 @@ func worktreeTop(dir string) (string, error) {
 
 // Snapshot hashes the worktree holding dir. It returns (nil, nil) outside Git and an
 // error when Git is there but cannot be read.
+// snapshot is Snapshot as Run calls it; tests slow it down.
+var snapshot = Snapshot
+
 func Snapshot(dir string) (*Source, error) {
 	top, err := worktreeTop(dir)
 	if errors.Is(err, errNotGit) {

@@ -235,17 +235,22 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 
 	started := Now()
 	r.Status, r.StartedAt, r.DeadlineAt = Running, stamp(started), stamp(started.Add(opt.Timeout))
-	if r.Source, err = Snapshot(cwd); err != nil {
-		return fail(err)
-	}
 	if err := write(p, r); err != nil {
 		return fail(err)
 	}
-	// After the record carries the deadline, so a waiter reading the ID can judge it.
+	// Right after the record carries the deadline, so a waiter reading the ID can judge
+	// it, and before the slow first steps: until then the slot still names the previous
+	// job, whose ended record a waiter would take for an abandoned slot.
 	if err := slot.Truncate(0); err != nil {
 		return fail(err)
 	}
 	if _, err := slot.WriteAt([]byte(r.ID+"\n"), 0); err != nil {
+		return fail(err)
+	}
+	if r.Source, err = snapshot(cwd); err != nil {
+		return fail(err)
+	}
+	if err := write(p, r); err != nil {
 		return fail(err)
 	}
 	fmt.Fprintf(out, "job %s: running %s in %s (limit %s)\n", r.ID, r.Task, cwd, Short(opt.Timeout))
@@ -259,7 +264,7 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	if exit >= 0 {
 		r.TaskExitCode = &exit
 	}
-	after, err := Snapshot(cwd)
+	after, err := snapshot(cwd)
 	if err != nil {
 		return fail(err)
 	}

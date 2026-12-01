@@ -368,6 +368,35 @@ func holdSlot(t *testing.T, l lab, deadline time.Time) {
 	f.WriteAt([]byte(id+"\n"), 0)
 }
 
+// A job that has just taken the slot names itself there before its slow first steps
+// (hashing the work tree), so a waiter does not take the previous job's ended record
+// for an abandoned slot and give up (seen on CI as a wait_timeout).
+func TestANewHolderNamesItselfBeforeItsFirstSteps(t *testing.T) {
+	l := newLab(t, true)
+	l.task(t, "test", "true")
+	if r, _, err := l.run(t, "test", Options{}); err != nil || r.Status != Passed {
+		t.Fatalf("first job: %+v %v", r, err)
+	}
+	old := snapshot
+	t.Cleanup(func() { snapshot = old })
+	var once sync.Once
+	slow := make(chan struct{})
+	snapshot = func(dir string) (*Source, error) {
+		once.Do(func() { close(slow); time.Sleep(3 * StaleGrace) })
+		return old(dir)
+	}
+	done := make(chan *Record)
+	go func() { r, _, _ := l.run(t, "test", Options{}); done <- r }()
+	<-slow
+	r, out, err := l.run(t, "test", Options{})
+	if err != nil || r.Status != Passed {
+		t.Fatalf("waiter: %+v %v %q", r, err, out)
+	}
+	if r := <-done; r == nil || r.Status != Passed {
+		t.Fatalf("holder: %+v", r)
+	}
+}
+
 func TestDeadHolderIsWaitedForUntilItsDeadline(t *testing.T) {
 	l := newLab(t, true)
 	l.task(t, "next", "true")
