@@ -294,3 +294,33 @@ func contains(list []string, value string) bool {
 	}
 	return false
 }
+
+// Unanswered counts the todos and review requests the handle received and has not
+// answered: no todo answer (a state line) or verdict of its own refers to them. Only
+// its own mailbox is read.
+func Unanswered(root mail.Root, me string) (todos, reviews int, err error) {
+	received, sent, err := root.Mailbox(me)
+	if err != nil {
+		return 0, 0, err
+	}
+	answered := map[string]bool{}
+	for _, m := range sent {
+		if lineAfterFirst(m.Body, stateLine) != "" || lineAfterFirst(m.Body, verdictLine) != "" {
+			for _, ref := range m.Header.Refs {
+				answered[ref] = true
+			}
+		}
+	}
+	for _, m := range received {
+		if answered[m.Header.ID] || m.Header.From == me {
+			continue
+		}
+		switch m.Header.Kind {
+		case "todo":
+			todos++
+		case "review_request":
+			reviews++
+		}
+	}
+	return todos, reviews, nil
+}

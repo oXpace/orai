@@ -314,3 +314,14 @@ func jobCites(p *project.Project, o options) ([]string, error) {
 	}
 	return lines, nil
 }
+
+// printUnanswered ends an inbox listing with the requests received and not yet answered,
+// so a request is not left behind once it has been read.
+func printUnanswered(out io.Writer, root mail.Root, me string) error {
+	todos, reviews, err := work.Unanswered(root, me)
+	if err != nil || todos+reviews == 0 {
+		return nil // a hint; reading the mailbox already succeeded
+	}
+	_, err = fmt.Fprintf(out, "unanswered: %d todo, %d review request (orai todo list; answer with orai todo|review)\n", todos, reviews)
+	return err
+}

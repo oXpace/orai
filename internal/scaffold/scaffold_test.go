@@ -1105,7 +1105,7 @@ func TestTheAgentsBlockIsAnEntryPoint(t *testing.T) {
 		}
 	}
 	skill := scaffold.Template("skill.md")
-	for _, kept := range []string{"orai inbox <ID>", "orai reply <받은-ID>", "orai search", "orai read <메시지-ID>", "already received", "--again", "--peek",
+	for _, kept := range []string{"orai inbox <ID>", "orai reply <받은-ID>", "orai search", "orai read <메시지-ID>", "already received", "--again", "--headers", "본문을 끝까지 읽고",
 		"--as user", "세션을 시작하거나 다시 열었을 때", "ORAI_*"} {
 		if !strings.Contains(skill, kept) {
 			t.Errorf("the skill lost %q", kept)

@@ -45,7 +45,7 @@ what agents use (inside role sessions or not):
                         Search the documents, your mailbox and the code graph at once
   read <path[:N[-M]] | message ID>...
                         Print a file's lines or a received/sent message
-  inbox [ID] [--again] [--peek] [--limit N] [--json]
+  inbox [ID] [--again] [--headers] [--limit N] [--json]
   send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json]
   reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json]
                         Messages (outside a role session add --as user; the body
@@ -185,7 +185,7 @@ Without them, --deep only checks that searches return something.
 // alreadyReceivedNotice is what `orai msg inbox <ID>` says for a message received before.
 const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: orai msg inbox <ID> --again"
 
-var msgHelp = `usage: orai inbox [ID] [--again] [--peek] [--limit N] [--json] [--as user]
+var msgHelp = `usage: orai inbox [ID] [--again] [--headers] [--limit N] [--json] [--as user]
        orai send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json] [--as user]
        orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json] [--as user]
        orai reply --thread <thread> [BODY | ...]   (the latest message received on that thread)
@@ -195,7 +195,11 @@ Inside a role session the sender is that role. Outside one (your own terminal), 
 --as user. The body is the argument after the recipient or ID, --body, --file, or
 piped stdin; it is sent as written, never run.
 
-  inbox                 receive pending messages (marks them read); --peek only lists
+  inbox                 receive pending messages (marks them read), each with its whole
+                        body; read it to the end before acting on it
+  inbox --headers       list pending messages, headers only (from, kind, thread, subject),
+                        without receiving them: they stay pending and are announced again.
+                        --peek is the same
   inbox ID              receive one message. If it was already received (for
                         example by an earlier ` + "`orai msg inbox`" + `), only its header and
                         "already received" are printed, so a late notification
@@ -442,7 +446,7 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 func wantsHelp(argv []string) bool {
 	o, _ := parse(argv, map[string]bool{"project": true, "preset": true, "branch": true, "role": true, "as": true,
 		"limit": true, "body": true, "file": true, "kind": true, "thread": true, "in": true, "also": true, "timeout": true, "wait-timeout": true, "name": true,
-		"dry-run": false, "no-tools": false, "local": false, "fresh": false, "quiet": false, "q": false, "deep": false, "json": false, "peek": false, "again": false})
+		"dry-run": false, "no-tools": false, "local": false, "fresh": false, "quiet": false, "q": false, "deep": false, "json": false, "peek": false, "headers": false, "again": false})
 	return o.flag("help")
 }
 
@@ -642,7 +646,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	spec := map[string]bool{"project": true, "as": true, "json": false}
 	switch action {
 	case "inbox":
-		spec["peek"], spec["limit"], spec["again"] = false, true, false
+		spec["peek"], spec["headers"], spec["limit"], spec["again"] = false, false, true, false
 	case "send":
 		spec["body"], spec["file"], spec["kind"], spec["thread"] = true, true, true, true
 	case "reply":
@@ -673,14 +677,14 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	switch action {
 	case "inbox":
 		if len(o.args) > 1 {
-			return exitUsage, usagef("usage: orai msg inbox [ID] [--again] [--peek] [--limit N]")
+			return exitUsage, usagef("usage: orai msg inbox [ID] [--again] [--headers] [--limit N]")
 		}
 		if o.flag("again") && len(o.args) == 0 {
 			return exitUsage, usagef("--again needs a message ID")
 		}
 		if len(o.args) == 1 {
-			if o.flag("peek") || hasLimit {
-				return 1, errors.New("an inbox ID cannot be combined with --peek or --limit")
+			if o.flag("peek") || o.flag("headers") || hasLimit {
+				return 1, errors.New("an inbox ID cannot be combined with --headers or --limit")
 			}
 			result, err := root.Read(me, o.args[0])
 			if err != nil {
@@ -704,13 +708,16 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			}
 			return 0, printJSON(stdout, result)
 		}
-		if o.flag("peek") {
+		if o.flag("peek") || o.flag("headers") {
 			items, err := root.ListNew(me)
 			if err != nil {
 				return 1, err
 			}
 			if !o.flag("json") {
-				return 0, printPeek(stdout, items)
+				if err := printPeek(stdout, items); err != nil {
+					return 1, err
+				}
+				return 0, printUnanswered(stdout, root, me)
 			}
 			return 0, printJSON(stdout, items)
 		}
@@ -722,7 +729,10 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			return 1, err
 		}
 		if !o.flag("json") {
-			return 0, printDrained(stdout, result, limit)
+			if err := printDrained(stdout, result, limit); err != nil {
+				return 1, err
+			}
+			return 0, printUnanswered(stdout, root, me)
 		}
 		return 0, printJSON(stdout, result)
 	case "send":

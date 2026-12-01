@@ -324,24 +324,27 @@ func TestTodoCommandsWriteTheFormat(t *testing.T) {
 	}
 }
 
-// 시나리오: 받지 않고 첫 줄 보기 / 같은 thread에 다시 답하기
-func TestPeekPreviewAndReplyByThread(t *testing.T) {
+// 시나리오: 받지 않고 머리말 보기 / 같은 thread에 다시 답하기
+func TestHeadersListingAndReplyByThread(t *testing.T) {
 	clearEnv(t)
 	p := newProject(t, t.TempDir())
 	t.Chdir(p.Root)
 	asRole(t, p, "lead")
-	if r := run("", "send", "dev", "change: add-x task: 1.2\n자세한 내용", "--thread", "change/add-x"); r.code != 0 {
-		t.Fatalf("send: %+v", r)
+	if r := run("", "todo", "dev", "--name", "add-x", "자세한 완료 조건"); r.code != 0 {
+		t.Fatalf("todo: %+v", r)
 	}
 	asRole(t, p, "dev")
-	r := run("", "inbox", "--peek")
-	if r.code != 0 || !strings.Contains(r.out, "    change: add-x task: 1.2\n") || strings.Contains(r.out, "자세한 내용") {
-		t.Fatalf("peek: %+v", r)
+	for _, flag := range []string{"--headers", "--peek"} {
+		r := run("", "inbox", flag)
+		if r.code != 0 || !strings.Contains(r.out, "todo: add-x") || strings.Contains(r.out, "자세한 완료 조건") ||
+			!strings.Contains(r.out, "unanswered: 1 todo") || !strings.Contains(r.out, "whole body") {
+			t.Fatalf("%s: %+v", flag, r)
+		}
 	}
 	if pending, _ := mail.Root(p.MailRoot()).Pending("dev"); len(pending) != 1 {
-		t.Fatal("peek received the message")
+		t.Fatal("listing headers received the message")
 	}
-	if r := run("", "reply", "--thread", "change/add-x", "확인했다"); r.code != 0 || !strings.Contains(r.out, "replied") {
+	if r := run("", "reply", "--thread", "todo/add-x", "확인했다"); r.code != 0 || !strings.Contains(r.out, "replied") {
 		t.Fatalf("reply --thread: %+v", r)
 	}
 	if r := run("", "reply", "--thread", "change/none", "x"); r.code == 0 {
@@ -350,7 +353,7 @@ func TestPeekPreviewAndReplyByThread(t *testing.T) {
 	if r := run("", "todo", "list", "--job", "x"); r.code != 2 {
 		t.Fatalf("--job on list: %+v", r)
 	}
-	if r := run("", "reply", "--thread", "change/add-x", "x", "y"); r.code != 2 {
+	if r := run("", "reply", "--thread", "todo/add-x", "x", "y"); r.code != 2 {
 		t.Fatalf("an ID with --thread: %+v", r)
 	}
 }

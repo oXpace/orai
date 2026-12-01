@@ -240,18 +240,16 @@ func (r Root) Reply(me, id, body, kind string) (SendResult, error) {
 }
 
 type ListItem struct {
-	ID       string `json:"id"`
-	From     string `json:"from"`
-	Subject  string `json:"subject"`
-	Thread   string `json:"thread"`
-	Created  string `json:"created"`
-	Box      string `json:"box"`
-	Path     string `json:"path"`
-	Priority string `json:"priority,omitempty"`
-	Kind     string `json:"kind,omitempty"`
-	// Preview is the body's first line for the text listing; JSON keeps AMQ's shape.
-	Preview string    `json:"-"`
-	sortKey time.Time `json:"-"`
+	ID       string    `json:"id"`
+	From     string    `json:"from"`
+	Subject  string    `json:"subject"`
+	Thread   string    `json:"thread"`
+	Created  string    `json:"created"`
+	Box      string    `json:"box"`
+	Path     string    `json:"path"`
+	Priority string    `json:"priority,omitempty"`
+	Kind     string    `json:"kind,omitempty"`
+	sortKey  time.Time `json:"-"`
 }
 
 // ListNew lists unread messages oldest first without consuming them. A file that
@@ -292,7 +290,7 @@ func (r Root) scanNew(me string) ([]ListItem, []*MalformedError, error) {
 		h := msg.Header
 		key, _ := time.Parse(time.RFC3339Nano, h.Created)
 		items = append(items, ListItem{ID: h.ID, From: h.From, Subject: h.Subject, Thread: h.Thread, Created: h.Created,
-			Box: "new", Path: path, Priority: h.Priority, Kind: h.Kind, Preview: FirstLine(msg.Body, 80), sortKey: key})
+			Box: "new", Path: path, Priority: h.Priority, Kind: h.Kind, sortKey: key})
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		if !items[i].sortKey.Equal(items[j].sortKey) {

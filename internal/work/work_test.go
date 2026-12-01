@@ -228,3 +228,20 @@ func TestAnswersCarryAReadableSubject(t *testing.T) {
 		t.Fatalf("got %+v %q", msg.Header, msg.Body)
 	}
 }
+
+// 시나리오: 답하지 않은 요청
+func TestUnansweredCountsRequestsWithoutAnAnswer(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := ParseRef("add-x")
+	todo, _ := Assign(root, "manager", "engineer", ref, "")
+	Assign(root, "manager", "engineer", ref, "")
+	root.Send("manager", []string{"engineer"}, "change: add-x commit: abc", mail.SendOptions{Kind: "review_request"})
+	if todos, reviews, _ := Unanswered(root, "engineer"); todos != 2 || reviews != 1 {
+		t.Fatalf("got %d todo, %d review", todos, reviews)
+	}
+	Answer(root, "engineer", todo.ID, "accept", "")
+	root.Reply("engineer", todo.ID, "그냥 회신", "") // a reply without a state line is not an answer
+	if todos, _, _ := Unanswered(root, "engineer"); todos != 1 {
+		t.Fatalf("after one answer: %d", todos)
+	}
+}

@@ -298,12 +298,12 @@ orai read <경로>[:N[-M]] | <메시지-ID> ... [--json] [--as user]
 ## 메시지
 
 ```sh
-orai inbox [<ID>] [--again] [--peek] [--limit N]
+orai inbox [<ID>] [--again] [--headers] [--limit N]
 orai send <role|user> [본문] [--kind K] [--thread T]      # 본문: 인자, --body, --file, 표준 입력 중 하나
 orai reply <받은-ID> [본문] [--kind K]
 ```
 
-`orai reply --thread <thread>`는 그 thread에서 받은 마지막 메시지에 답한다. 제목 없는 메시지에 답하면 원본 첫 줄이 제목이 된다. `inbox --peek`은 메시지마다 첫 줄을 함께 보여 준다. 알림은 새 메시지를 찾은 뒤 1초 기다려 잇달아 온 것까지 한 번에 보낸다. 재개 때 받지 않은 메시지가 있으면 재개 문맥이 그 수를 알린다.
+`orai reply --thread <thread>`는 그 thread에서 받은 마지막 메시지에 답한다. 제목 없는 메시지에 답하면 원본 첫 줄이 제목이 된다. `inbox --headers`(같은 뜻 `--peek`)는 받지 않은 메시지의 머리말(보낸 쪽, kind, thread, 제목)만 보여 주고 받지 않는다. `orai inbox`와 `--headers`는 끝에 답하지 않은 todo·검토 요청 수(`unanswered:`)를 알린다. 알림은 새 메시지를 찾은 뒤 1초 기다려 잇달아 온 것까지 한 번에 보낸다. 재개 때 받지 않은 메시지가 있으면 재개 문맥이 그 수를 알린다.
 
 `orai msg inbox|send|reply`도 같은 명령이고 출력도 같다. 이미 받은 메시지를 ID로 다시 받으면 본문 없이 머리말과 `already received`, 받은 시각만 나온다(`--json`은 `"already_received": true`). 알림은 보낸 뒤 회수할 수 없어서, 에이전트가 전체 수신으로 먼저 받은 메시지의 알림이 뒤늦게 도착할 수 있다. 이때 같은 일을 두 번 하지 않게 하기 위해서다. 일부러 다시 읽으려면 `orai read <ID>`나 `--again`을 쓴다.
 

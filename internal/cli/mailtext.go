@@ -56,12 +56,9 @@ func printPeek(out io.Writer, items []mail.ListItem) error {
 		return err
 	}
 	for _, it := range items {
-		fmt.Fprintf(out, "%s  from %s  %s  %s  %s\n", it.ID, it.From, orDash(it.Kind), orDash(it.Thread), it.Created)
-		if it.Preview != "" {
-			fmt.Fprintf(out, "    %s\n", it.Preview)
-		}
+		fmt.Fprintf(out, "%s  from %s  %s  %s  %s  %s\n", it.ID, it.From, orDash(it.Kind), orDash(it.Thread), it.Created, orDash(it.Subject))
 	}
-	fmt.Fprintf(out, "%d new message(s), not received. `orai inbox <ID>` receives one\n", len(items))
+	fmt.Fprintf(out, "%d new message(s), headers only and not received. `orai inbox <ID>` receives one with its whole body\n", len(items))
 	return nil
 }
 
