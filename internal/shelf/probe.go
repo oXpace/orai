@@ -31,6 +31,9 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	}
 	// The index and server first, then what the project's own MCP settings say about it.
 	checks := append(diagnose(s, deep), registration(s, deep))
+	if exists(s.DB) && exists(s.ConfigFile) {
+		checks = append(checks, autoSyncCheck(s))
+	}
 	if notice, ok := engineNotice(p, checks); ok {
 		checks = append(checks, notice)
 	}

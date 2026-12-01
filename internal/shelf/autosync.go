@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/project"
 )
 
@@ -29,19 +31,24 @@ var autoSyncRun = func(s *Settings, out io.Writer) error { return lifecycle(s, "
 // the declared collections every autoSyncDebounce and, once the documents have stayed
 // the same for that long, runs the same sync as `orai shelf sync` (which also starts
 // the server if it is down). A sync left over from while no session ran is caught up
-// at start.
+// when it starts looking.
 //
 // It looks instead of watching: a kqueue watch (macOS) holds a file handle for every
 // file in a watched folder, and in a large repository that filled the system's file
 // table (issues 36, 42-46). A look holds no handle once it returns and lists only what
 // QMD would index and git does not ignore (see documentStamps).
 //
+// Only one role host per project looks (issue 44): the one holding the autosync lock.
+// The others try for it every period, so one takes over when that host ends. Each
+// period also reads `autosync` again from orai.toml and orai.local.toml, so turning it
+// off or on applies to running sessions without restarting them (issue 47).
+//
 // It never builds a shelf that was not built (`orai shelf init` stays a user step),
 // writes nothing to the terminal (the provider owns it; output goes to
 // .orai/shelf/autosync.log), and gives way when another orai shelf command holds the
-// lock, trying again later. Several roles may run it at once: the lock serializes them
-// and the sync marker lets a later one skip what an earlier one already did.
-func AutoSync(ctx context.Context, p *project.Project) {
+// shelf lock, trying again later. The sync marker lets it skip what another role's
+// sync already did.
+func AutoSync(ctx context.Context, p *project.Project, role string) {
 	if !UsesQMD(p) {
 		return
 	}
@@ -59,27 +66,54 @@ func AutoSync(ctx context.Context, p *project.Project) {
 	defer log.Close()
 	s.Log = log
 
-	var changed time.Time        // last change seen that no sync has covered yet
-	usedGit := map[string]bool{} // collections git has listed once
-	seen, _ := s.documentStamps(usedGit)
-	marker, err := os.Stat(s.SyncedFile())
-	if err != nil {
-		marker, err = os.Stat(s.DB) // an index built before markers existed
-	}
-	for _, modified := range seen {
-		if err == nil && modified.After(marker.ModTime()) {
-			changed = time.Now()
-			break
+	var look *os.File // the autosync lock while this host is the one that looks
+	defer func() {
+		if look != nil {
+			look.Close()
 		}
-	}
+	}()
+	var changed time.Time         // last change seen that no sync has covered yet
+	var seen map[string]time.Time // the documents as of the last look
+	usedGit := map[string]bool{}  // collections git has listed once
 	ticker := time.NewTicker(autoSyncDebounce)
 	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
+	for first := true; ; first = false {
+		if !first {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
 		}
+		if !autoSyncOn(p) {
+			if look != nil {
+				look.Close()
+				look = nil
+				fmt.Fprintf(log, "%s %s: autosync = false; stopped looking\n", stamp(), role)
+			}
+			continue
+		}
+		if look == nil {
+			if look = takeLook(s, role); look == nil {
+				continue // another role's host looks
+			}
+			// Starting to look: catch up with what changed since the last sync.
+			fmt.Fprintf(log, "%s %s: looking over the documents\n", stamp(), role)
+			seen, _ = s.documentStamps(usedGit)
+			changed = time.Time{}
+			marker, err := os.Stat(s.SyncedFile())
+			if err != nil {
+				marker, err = os.Stat(s.DB) // an index built before markers existed
+			}
+			for _, modified := range seen {
+				if err == nil && modified.After(marker.ModTime()) {
+					changed = time.Now()
+					break
+				}
+			}
+			continue
+		}
+		autoSyncLooked(role)
 		now, ok := s.documentStamps(usedGit)
 		if !ok {
 			fmt.Fprintf(log, "%s git ls-files failed; skipped this look\n", stamp())
@@ -93,7 +127,7 @@ func AutoSync(ctx context.Context, p *project.Project) {
 			continue
 		}
 		if synced, err := os.Stat(s.SyncedFile()); err == nil && synced.ModTime().After(changed) {
-			changed = time.Time{} // another role's sync already covered it
+			changed = time.Time{} // another sync already covered it
 			continue
 		}
 		fmt.Fprintf(log, "%s sync\n", stamp())
@@ -106,6 +140,95 @@ func AutoSync(ctx context.Context, p *project.Project) {
 		}
 		changed = time.Time{}
 	}
+}
+
+// autoSyncLooked is called on every look the host holding the lock makes; tests count
+// them.
+var autoSyncLooked = func(role string) {}
+
+// autoSyncOn reads `autosync` as orai.toml and orai.local.toml say it now. If they
+// cannot be read (a file mid-edit), it stays on.
+func autoSyncOn(p *project.Project) bool {
+	current, err := project.Load(p.Root)
+	if err != nil || current.Config.Shelf == nil {
+		return true
+	}
+	return !current.Config.Shelf.AutoSyncOff
+}
+
+// lookLock is the lock the looking host holds, with its role and process written in.
+func lookLock(s *Settings) string { return filepath.Join(s.Directory, "autosync.lock") }
+
+// takeLook takes the autosync lock without waiting and writes who holds it. It returns
+// nil when another host holds it.
+func takeLook(s *Settings, role string) *os.File {
+	f, err := os.OpenFile(lookLock(s), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil
+	}
+	_ = f.Truncate(0)
+	_, _ = f.WriteAt([]byte(fmt.Sprintf("%s pid %d\n", role, os.Getpid())), 0)
+	return f
+}
+
+// AutoSyncHolder is who looks over the documents for the project ("staff pid 123"),
+// or "" when no host does.
+func AutoSyncHolder(p *project.Project) string {
+	s := NewSettings(p)
+	f, err := os.Open(lookLock(s))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	if err == nil {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		return "" // nobody holds it
+	}
+	data, _ := os.ReadFile(lookLock(s))
+	if who := strings.TrimSpace(string(data)); who != "" {
+		return who
+	}
+	return "a role session"
+}
+
+// AutoSyncRole is how a role's host takes part in autosync, for `orai status`:
+// "looking", "standing by" (another host looks), "off", or "" where QMD is not used.
+func AutoSyncRole(p *project.Project, role string, running bool) string {
+	if !UsesQMD(p) {
+		return ""
+	}
+	if p.Config.Shelf != nil && p.Config.Shelf.AutoSyncOff {
+		return "off"
+	}
+	if !running {
+		return ""
+	}
+	if holder := AutoSyncHolder(p); strings.HasPrefix(holder, role+" ") {
+		return "looking"
+	}
+	return "standing by"
+}
+
+// autoSyncCheck is the doctor's view of autosync where QMD is used.
+func autoSyncCheck(s *Settings) doctor.Check {
+	const component = "shelf.autosync"
+	if s.Project.Config.Shelf != nil && s.Project.Config.Shelf.AutoSyncOff {
+		return doctor.New(component, doctor.Healthy, "off (autosync = false); after editing documents: orai shelf sync", "")
+	}
+	last := "no sync yet"
+	if info, err := os.Stat(s.SyncedFile()); err == nil {
+		last = "last sync " + info.ModTime().Format("2006-01-02 15:04:05")
+	}
+	holder := AutoSyncHolder(s.Project)
+	if holder == "" {
+		return doctor.New(component, doctor.Healthy, "on; no role session is looking now ("+last+")", "")
+	}
+	return doctor.New(component, doctor.Healthy, "on; "+holder+" looks over the documents ("+last+")", "")
 }
 
 // gitListFiles lists the files under dir that git does not ignore (tracked ones, and

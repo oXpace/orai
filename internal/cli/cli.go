@@ -263,7 +263,9 @@ searching:
 
 after editing documents (QMD; the built-in search reads the files each time):
   While a role session runs, Orai syncs by itself a few seconds after the documents
-  change (log: .orai/shelf/autosync.log). Outside sessions:
+  change (log: .orai/shelf/autosync.log). One role's process looks for the whole
+  project; autosync = false under [integrations.shelf] turns it off, also for running
+  sessions (orai.local.toml for this computer only). Outside sessions:
   orai shelf sync
   (no restart: sessions connected to the shelf stay connected)
 
@@ -322,9 +324,10 @@ func init() {
 		}
 		return servers
 	}
-	runtime.Background = func(ctx context.Context, p *project.Project, _ config.Role) {
-		shelf.AutoSync(ctx, p)
+	runtime.Background = func(ctx context.Context, p *project.Project, role config.Role) {
+		shelf.AutoSync(ctx, p, role.Name)
 	}
+	runtime.AutoSyncRole = shelf.AutoSyncRole
 }
 
 // Main runs the CLI and returns the process exit code.

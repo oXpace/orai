@@ -52,7 +52,7 @@ func TestAutoSyncIgnoresEditsInPathsQMDSkips(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { AutoSync(ctx, p); close(done) }()
+	go func() { AutoSync(ctx, p, "test"); close(done) }()
 	defer func() { cancel(); <-done }()
 	time.Sleep(200 * time.Millisecond)
 	writeDoc(t, filepath.Join(p.Root, "docs", "build", "a.md"), "# built")

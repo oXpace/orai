@@ -92,7 +92,7 @@ func TestExplicitBuiltInIgnoresALeftoverIndex(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	AutoSync(ctx, p)
+	AutoSync(ctx, p, "test")
 	if _, err := os.Stat(filepath.Join(NewSettings(p).Directory, "autosync.log")); err == nil {
 		t.Error("autosync started")
 	}
