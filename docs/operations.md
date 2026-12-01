@@ -346,6 +346,8 @@ orai job show <job-ID>
 
 ## 진단
 
+- `guidance`는 생성한 지침이 이 버전과 다른지, `guidance.overlap`은 다른 도구가 넣은 지침이 Orai와 겹치는지 본다(CodeGraph 지시 블록과 프롬프트 훅, OpenSpec·AMQ 스킬. 프로젝트와 사용자 폴더). 겹침은 알리기만 하고 파일은 바꾸지 않는다. `orai <역할>`도 지침이 낡았으면 시작할 때 한 줄로 알린다.
+
 ```sh
 orai doctor           # 읽기 전용. 모델을 불러오지 않음
 orai doctor --deep    # shelf의 실제 검색(vector, lex+vec, 본문 조회), CodeGraph 심볼 조회, OpenSpec 스펙 검증까지

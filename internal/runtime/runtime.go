@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/openspec"
 	"github.com/oXpace/orai/internal/project"
@@ -163,6 +164,14 @@ func numbered(lines, steps []string) string {
 	}
 	return strings.Join(lines, "\n") + "\n"
 }
+
+// GuidanceStale reports whether the generated guidance (AGENTS.md block, skill, role
+// guide blocks) differs from what this Orai writes. A variable for tests.
+var GuidanceStale = func(p *project.Project) bool {
+	return scaffold.Diagnose(p.Root).Status != doctor.Healthy
+}
+
+const staleGuidance = "지침이 이 Orai 버전과 다름 → orai setup (생성한 부분만 고친다)"
 
 // RecoveryContext is re-injected by the SessionStart hook (startup, resume, compact): a
 // one-line reminder of identity and where the documents are, never a second bootstrap.
@@ -522,6 +531,9 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	screen := newView(notices, quiet)
 	pending, _ := pendingCount(root, role.Name)
 	screen.started(p, role, savedID, pending, added)
+	if GuidanceStale(p) {
+		screen.warn(staleGuidance)
+	}
 	cmd := exec.Command(binary, args[1:]...)
 	cmd.Dir, cmd.Env = cwd, env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr

@@ -165,6 +165,11 @@ func (v view) stopped(p *project.Project, role config.Role, next nextRun, captur
 	}
 }
 
+// warn prints a warning line; warnings show even when quiet.
+func (v view) warn(text string) {
+	fmt.Fprintln(v.out, v.paint(styleWarning, "! "+text))
+}
+
 // StatusRole prints one role as a table, from the same values as the status JSON.
 func StatusRole(p *project.Project, name string, out io.Writer) error {
 	role, err := findRole(p, name)

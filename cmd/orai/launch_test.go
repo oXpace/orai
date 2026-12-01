@@ -58,6 +58,10 @@ func TestRunShowsWhatStartedAndHowItEnded(t *testing.T) {
 		}
 		return out.String(), errOut.String(), code
 	}
+	// Generated guidance current, so the start shows no stale-guidance warning.
+	if out, errOut, code := run(nil, "setup", "--no-tools"); code != 0 {
+		t.Fatalf("setup: %d %q %q", code, out, errOut)
+	}
 	const id = "ed936671-e8a5-4d6d-a38f-c5bcc152ab10"
 	const folder = "  Codex · 기본 모델\n  프로젝트 폴더 · 새 메시지 0\n"
 	fresh := "● app › lead  새 대화\n" + folder
@@ -114,6 +118,17 @@ func TestRunShowsWhatStartedAndHowItEnded(t *testing.T) {
 	}
 	if _, _, code = run(nil, "status", "lead", "extra"); code != 2 {
 		t.Fatalf("status with two names: %d", code)
+	}
+
+	// 시나리오: 낡은 지침으로 실행 (warnings show even with -q)
+	if err := os.Remove(filepath.Join(project, ".agents", "skills", "orai", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, errOut, _ := run([]string{"FAKE_CAPTURE=" + id}, "lead", "-q"); !strings.Contains(errOut, "! 지침이 이 Orai 버전과 다름 → orai setup") {
+		t.Fatalf("stale guidance: %q", errOut)
+	}
+	if out, errOut, code := run(nil, "setup", "--no-tools"); code != 0 {
+		t.Fatalf("setup again: %d %q %q", code, out, errOut)
 	}
 
 	// Asking for help never starts, or with --fresh replaces, a role.
