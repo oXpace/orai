@@ -92,12 +92,32 @@ func workBody(o options, lead int, stdin io.Reader, readStdin bool) (string, err
 	return "", nil
 }
 
-func workErr(err error) (int, error) {
+func workErr(p *project.Project, err error) (int, error) {
 	var usage *work.UsageError
 	if errors.As(err, &usage) {
 		return exitUsage, usagef("%s", usage.Error())
 	}
-	return 1, err
+	return 1, retiredErr(p, err)
+}
+
+// retiredErr adds what became of a renamed or removed role to a send that failed for
+// want of its mailbox (a reply to a message from the old name), so the sender knows
+// whom to send to instead.
+func retiredErr(p *project.Project, err error) error {
+	var unknown *mail.UnknownMailboxError
+	if p == nil || !errors.As(err, &unknown) {
+		return err
+	}
+	var hints []string
+	for _, handle := range unknown.Handles {
+		if hint := runtime.RetiredHint(p, handle); hint != "" {
+			hints = append(hints, hint)
+		}
+	}
+	if len(hints) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w; %s", err, strings.Join(hints, "; "))
 }
 
 func knownHandle(p *project.Project, target string) error {
@@ -106,6 +126,9 @@ func knownHandle(p *project.Project, target string) error {
 		if h == target {
 			return nil
 		}
+	}
+	if hint := runtime.RetiredHint(p, target); hint != "" {
+		return usagef("unknown recipient %q: %s", target, hint)
 	}
 	return usagef("unknown recipient %q; choose from %s", target, strings.Join(handles, ", "))
 }
@@ -171,18 +194,18 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		}
 		body, err := workBody(o, 2, stdin, work.NeedsBody(action))
 		if err != nil {
-			return workErr(err)
+			return workErr(p, err)
 		}
 		if o.has("job") && action != "done" {
 			return exitUsage, usagef("--job goes with `orai todo done`")
 		}
 		cites, err := jobCites(p, o)
 		if err != nil {
-			return workErr(err)
+			return workErr(p, err)
 		}
 		result, err := work.Answer(root, me, o.args[1], action, body, cites...)
 		if err != nil {
-			return workErr(err)
+			return workErr(p, err)
 		}
 		if o.flag("json") {
 			return 0, printJSON(stdout, result)
@@ -207,7 +230,7 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		ref, err = work.ParseRef(o.args[1])
 	}
 	if err != nil {
-		return workErr(err)
+		return workErr(p, err)
 	}
 	if ref.Change != "" {
 		worktree, err := callerWorktree(p)
@@ -215,16 +238,16 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			return exitUsage, err
 		}
 		if err := work.CheckChange(worktree, ref.Change); err != nil {
-			return workErr(err)
+			return workErr(p, err)
 		}
 	}
 	body, err := workBody(o, lead, stdin, ref.Name != "")
 	if err != nil {
-		return workErr(err)
+		return workErr(p, err)
 	}
 	result, err := work.Assign(root, me, action, ref, body)
 	if err != nil {
-		return workErr(err)
+		return workErr(p, err)
 	}
 	if o.flag("json") {
 		return 0, printJSON(stdout, result)
@@ -253,15 +276,15 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		}
 		body, err := workBody(o, 2, stdin, work.NeedsBody(action))
 		if err != nil {
-			return workErr(err)
+			return workErr(p, err)
 		}
 		cites, err := jobCites(p, o)
 		if err != nil {
-			return workErr(err)
+			return workErr(p, err)
 		}
 		result, err := work.Judge(root, me, o.args[1], action, body, cites...)
 		if err != nil {
-			return workErr(err)
+			return workErr(p, err)
 		}
 		if o.flag("json") {
 			return 0, printJSON(stdout, result)
@@ -284,15 +307,15 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	}
 	body, err := workBody(o, 2, stdin, false)
 	if err != nil {
-		return workErr(err)
+		return workErr(p, err)
 	}
 	cites, err := jobCites(p, o)
 	if err != nil {
-		return workErr(err)
+		return workErr(p, err)
 	}
 	result, err := work.RequestReview(root, me, action, worktree, ref.Change, o.get("again"), body, cites...)
 	if err != nil {
-		return workErr(err)
+		return workErr(p, err)
 	}
 	if o.flag("json") {
 		return 0, printJSON(stdout, result)

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -166,6 +167,9 @@ func RenameRole(p *project.Project, old, new string, dry bool, out io.Writer) er
 		if err := mail.Init(root, p.Config.Handles()); err != nil {
 			return err
 		}
+		if err := recordRetired(p, old, retired{To: new}); err != nil {
+			return err
+		}
 	}
 	fmt.Fprintf(out, "%d file(s) %s from %s to %s. Messages others sent keep %s in their headers (the format stays AMQ's).\n",
 		len(moves), verb, old, new, old)
@@ -217,11 +221,59 @@ func RemoveRole(p *project.Project, name string, dry bool, out io.Writer) error 
 				return err
 			}
 		}
+		if err := recordRetired(p, name, retired{Archived: rel(p, archive)}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 type move struct{ from, to string }
+
+// retired is what became of a name rename or remove took away: the new name, or the
+// archive its traces went to.
+type retired struct {
+	To       string `json:"to,omitempty"`
+	Archived string `json:"archived,omitempty"`
+	At       string `json:"at"`
+}
+
+// retiredFile records retired names. It is not under .orai/roles/: a <name>.json there
+// is a role's state, which roles.leftover would read as a role named "renamed".
+func retiredFile(p *project.Project) string { return filepath.Join(p.StateDir(), "renamed-roles.json") }
+
+func readRetired(p *project.Project) map[string]retired {
+	names := map[string]retired{}
+	if data, err := os.ReadFile(retiredFile(p)); err == nil {
+		_ = json.Unmarshal(data, &names)
+	}
+	return names
+}
+
+func recordRetired(p *project.Project, name string, r retired) error {
+	names := readRetired(p)
+	r.At = time.Now().UTC().Format(time.RFC3339)
+	names[name] = r
+	return state.WriteJSON(retiredFile(p), names)
+}
+
+// RetiredHint says what became of a name that is not declared, from what rename and
+// remove recorded: "dev was renamed to engineer" or "dev was removed (archived in …)".
+// It is empty for a declared name or one with no record.
+func RetiredHint(p *project.Project, name string) string {
+	if _, declared := p.Config.Roles[name]; declared || name == config.UserHandle {
+		return ""
+	}
+	r, ok := readRetired(p)[name]
+	switch {
+	case !ok:
+		return ""
+	case r.To != "":
+		return fmt.Sprintf("%s was renamed to %s (`orai role rename`); send to %s", name, r.To, r.To)
+	default:
+		return fmt.Sprintf("%s was removed (`orai role remove`; what it left is in %s)", name, r.Archived)
+	}
+}
 
 func within(path, dir string) bool {
 	r, err := filepath.Rel(dir, path)

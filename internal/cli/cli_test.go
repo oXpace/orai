@@ -357,3 +357,47 @@ func TestHeadersListingAndReplyByThread(t *testing.T) {
 		t.Fatalf("an ID with --thread: %+v", r)
 	}
 }
+
+// 시나리오: 바뀐 이름에게서 받은 메시지에 답하기
+// 시나리오: 지운 이름으로 보내기
+func TestSendingToARetiredNameSaysWhatBecameOfIt(t *testing.T) {
+	clearEnv(t)
+	dir := t.TempDir()
+	p := newProject(t, dir)
+	root := mail.Root(p.MailRoot())
+	sent, err := root.Send("dev", []string{"lead"}, "change: add-x commit: abc", mail.SendOptions{Kind: "review_request", Thread: "change/add-x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The person renames dev to engineer in orai.toml, then carries what dev left.
+	renamed := strings.Replace(twoRoles, "[roles.dev]", "[roles.engineer]", 1)
+	if err := os.WriteFile(filepath.Join(dir, "orai.toml"), []byte(renamed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if r := run("", "role", "rename", "dev", "engineer"); r.code != 0 {
+		t.Fatalf("rename: %+v", r)
+	}
+	p, _ = project.Load(dir)
+	asRole(t, p, "lead")
+	r := run("", "reply", sent.ID, "판정: 승인")
+	if r.code == 0 || !strings.Contains(r.errOut, "renamed to engineer") {
+		t.Fatalf("reply to the old name: %+v", r)
+	}
+	if pending, _ := root.Pending("engineer"); len(pending) != 0 {
+		t.Fatalf("the reply was delivered anyway: %v", pending)
+	}
+
+	// Removing records the archive instead.
+	removed := strings.Replace(renamed, "[roles.engineer]", "[roles.qa]", 1)
+	os.WriteFile(filepath.Join(dir, "orai.toml"), []byte(removed), 0o644)
+	clearEnv(t)
+	if r := run("", "role", "remove", "engineer"); r.code != 0 {
+		t.Fatalf("remove: %+v", r)
+	}
+	asRole(t, p, "lead")
+	r = run("", "send", "engineer", "안녕")
+	if r.code != 2 || !strings.Contains(r.errOut, "engineer was removed") || !strings.Contains(r.errOut, ".orai/archive/engineer-") {
+		t.Fatalf("send to a removed name: %+v", r)
+	}
+}

@@ -73,12 +73,19 @@ func (r Root) resolve(handle, id string, leaves ...string) (string, error) {
 
 func (r Root) session() string { return filepath.Base(string(r)) }
 
+// UnknownMailboxError names the handles that have no complete mailbox.
+type UnknownMailboxError struct{ Handles []string }
+
+func (e *UnknownMailboxError) Error() string {
+	return "unknown or incomplete mailbox: " + strings.Join(e.Handles, ", ")
+}
+
 func (r Root) requireHandles(handles ...string) error {
 	if !r.Initialized() {
 		return fmt.Errorf("mailboxes are not initialized at %s", r)
 	}
 	if missing := r.Missing(handles); len(missing) > 0 {
-		return fmt.Errorf("unknown or incomplete mailbox: %s", strings.Join(missing, ", "))
+		return &UnknownMailboxError{Handles: missing}
 	}
 	return nil
 }
