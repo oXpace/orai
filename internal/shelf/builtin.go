@@ -55,6 +55,19 @@ func diagnoseBuiltIn(s *Settings, deep bool) []doctor.Check {
 		fmt.Sprintf("%s over %d document(s); needs no server or index", BuiltIn, count), "").
 		WithDetail(map[string]any{"engine": config.EngineBuiltIn, "documents": count})}
 
+	// Extglob forms it does not read: its documents may differ from what QMD would index.
+	var unread []string
+	for _, name := range s.collectionNames() {
+		for _, item := range UnreadableByBuiltIn(s.Patterns[name]) {
+			unread = append(unread, name+": "+item)
+		}
+	}
+	if len(unread) > 0 {
+		checks = append(checks, doctor.New("shelf.patterns", doctor.Healthy,
+			BuiltIn+" does not read the extglob in "+strings.Join(unread, "; ")+", so its documents may differ from QMD's",
+			"It reads !(a|b) as a whole folder or file name and items starting with ! as exclusions; write the pattern with those, {a,b} and ** if the documents must match QMD's"))
+	}
+
 	// An address left in the project's MCP settings has no server behind it now.
 	entries, _ := localEntries(s.Project.Root)
 	var files []string
