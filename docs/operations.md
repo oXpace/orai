@@ -586,7 +586,7 @@ orai code sync     # 만든 그래프를 파일에 맞게 갱신 (역할 세션 
 orai code check    # 진단과 smoke 심볼 조회
 ```
 
-- 그래프는 checkout마다 따로 둔다(`.codegraph/`). 역할이 자기 worktree에서 고친 코드는 그 checkout의 그래프에만 반영되기 때문이다. `git worktree add`로 역할 작업 폴더나 하위 세션용 worktree를 새로 만들었으면 그 안에서 `orai code init`을 실행한다. 그래프가 있는 같은 저장소의 worktree 가운데 가장 적게 다른 것(바뀐 파일과 커밋하지 않은 파일 수가 가장 적은 것, 같으면 메인 checkout)의 그래프를 복사하고 `codegraph sync`로 맞춘다. 복사할 그래프가 없거나 복사본이 열리지 않으면 처음부터 만든다. 그래프가 있는지는 `.codegraph/codegraph.db`로 판단한다(`.codegraph/.gitignore`만 커밋된 폴더는 그래프가 아니다). `orai doctor`의 `codegraph.worktrees`가 빠진 곳을 알려 준다.
+- 그래프는 checkout마다 따로 둔다(`.codegraph/`). 역할이 자기 worktree에서 고친 코드는 그 checkout의 그래프에만 반영되기 때문이다. `git worktree add`로 역할 작업 폴더나 하위 세션용 worktree를 새로 만들었으면 그 안에서 `orai code init`을 실행한다. 그래프가 있는 같은 저장소의 worktree 가운데 가장 적게 다른 것(바뀐 파일과 커밋하지 않은 파일 수가 가장 적은 것, 같으면 메인 checkout)의 그래프를 복사하고 `codegraph sync`로 맞춘다. 복사하는 것은 `codegraph.db`와 `codegraph.db-wal`뿐이다(원본 서버의 `writer.pid`·`daemon.pid`를 옮기면 복사본 서버가 auto-sync 없이 뜬다, 0.8.1에서 고침). 복사할 그래프가 없거나 복사본이 열리지 않으면 처음부터 만든다. 그래프가 있는지는 `.codegraph/codegraph.db`로 판단한다(`.codegraph/.gitignore`만 커밋된 폴더는 그래프가 아니다). `orai doctor`의 `codegraph.worktrees`가 빠진 곳을 알려 준다.
 - 역할 세션에는 그 역할의 작업 폴더에 그래프가 있을 때만 MCP 서버 `codegraph`가 연결된다(`codegraph serve --mcp --path <작업 폴더>`). 이 서버가 파일 변경을 감시해 그래프를 스스로 갱신한다.
 - Orai는 `codegraph install`을 실행하지 않고 전역 에이전트 설정을 바꾸지 않는다. 전역에 직접 등록한 `codegraph`가 따로 있으면 Orai가 넘긴 쪽이 쓰인다(Codex 0.171.0의 유효 설정, Claude Code 2.1.325의 비대화형 실행에서 확인. 역할 세션 TUI와, 전역 설정의 도구별 승인(`tools.*`)이 남는지는 미검증).
 - `orai search --in code`는 검색하는 위치에서 가장 가까운 그래프를 쓴다. 빈 검색이나 부정확한 호출 관계를 코드가 없다는 근거로 삼지 않는다.
