@@ -396,3 +396,36 @@ func TestLatestInThreadAndSubjectFromFirstLine(t *testing.T) {
 		t.Fatal("first line is not cut at 60 runes")
 	}
 }
+
+// 시나리오: 짧은 ID로 받기
+func TestShortIDsResolveWithinTheOwnMailbox(t *testing.T) {
+	root := Root(filepath.Join(t.TempDir(), "mail", "s"))
+	if err := Init(root, []string{"lead", "dev"}); err != nil {
+		t.Fatal(err)
+	}
+	sent, _ := root.Send("lead", []string{"dev"}, "hello", SendOptions{Kind: "question"})
+	short := ShortID(sent.ID)
+	if len(short) != 8 || !strings.HasSuffix(sent.ID, "_"+short) || ShortID("mail-1") != "mail-1" {
+		t.Fatalf("short %q of %q", short, sent.ID)
+	}
+	got, err := root.Read("dev", short)
+	if err != nil || got.Header.ID != sent.ID {
+		t.Fatalf("read by short id: %+v %v", got, err)
+	}
+	if shown, err := root.Show("lead", short); err != nil || shown.Box != "sent" {
+		t.Fatalf("show sent by short id: %+v %v", shown, err)
+	}
+	if reply, err := root.Reply("dev", short, "answer", ""); err != nil || reply.InReplyTo != sent.ID {
+		t.Fatalf("reply by short id: %+v %v", reply, err)
+	}
+	// Two messages ending the same way: the short form is refused, the full ID works.
+	twin := strings.Replace(sent.ID, "_pid", "_pid9", 1)
+	data, _ := os.ReadFile(filepath.Join(root.box("dev", "inbox/cur"), sent.ID+".md"))
+	os.WriteFile(filepath.Join(root.box("dev", "inbox/cur"), twin+".md"), []byte(strings.ReplaceAll(string(data), sent.ID, twin)), 0o600)
+	if _, err := root.Original("dev", short); !errors.Is(err, ErrAmbiguous) {
+		t.Fatalf("ambiguous short id: %v", err)
+	}
+	if _, err := root.Original("dev", sent.ID); err != nil {
+		t.Fatal(err)
+	}
+}

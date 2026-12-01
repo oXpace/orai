@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/state"
 )
 
@@ -43,7 +44,10 @@ func Fresh(pending func() ([]string, error), announced map[string]bool) ([]strin
 }
 
 func Notice(ids []string) string {
-	sorted := append([]string(nil), ids...)
+	sorted := make([]string, len(ids))
+	for i, id := range ids {
+		sorted[i] = mail.ShortID(id) // orai inbox, read and reply take the short form
+	}
 	sort.Strings(sorted)
 	return NoticePrefix + strings.Join(sorted, ", ")
 }

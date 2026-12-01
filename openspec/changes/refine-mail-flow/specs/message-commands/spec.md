@@ -23,3 +23,16 @@
 - **GIVEN** 받은 todo 두 개 가운데 하나에만 `상태:` 줄로 답했다
 - **WHEN** `orai inbox`를 실행한다
 - **THEN** 출력 끝에 답하지 않은 todo 1건이 나온다
+
+### Requirement: 메시지 ID는 끝 8자리로 줄여 쓸 수 있다
+메시지 ID를 받는 명령(`orai inbox <ID>`, `orai read`, `orai reply`, `orai todo`와 `orai review`의 회신, `--again`)은 ID 끝의 16진수 8자리만 받아도 자기 메일함에서 그것으로 끝나는 메시지 하나를 찾아야 한다(SHALL). 둘 이상이 맞으면 아무것도 하지 않고 후보 ID를 알려야 한다(MUST). 전체 ID는 그대로 받는다.
+
+#### Scenario: 짧은 ID로 받기
+- **GIVEN** ID가 `…_pid21786_6f12ab34`인 받지 않은 메시지
+- **WHEN** `orai inbox 6f12ab34`를 실행한다
+- **THEN** 그 메시지가 전문으로 나오고 받은 것이 된다
+
+#### Scenario: 겹치는 짧은 ID
+- **GIVEN** 자기 메일함에 끝 8자리가 같은 메시지가 둘 있다
+- **WHEN** 그 8자리로 `orai reply`를 실행한다
+- **THEN** 보내지 않고 두 전체 ID를 알린다

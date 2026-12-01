@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -25,6 +26,49 @@ func validID(id string) (string, error) {
 		return "", fmt.Errorf("invalid message id %q", id)
 	}
 	return id, nil
+}
+
+// shortPattern is a short ID: the 8 random hex digits that end every ID NewID makes.
+var shortPattern = regexp.MustCompile(`^[0-9a-f]{8}$`)
+
+// ShortID is the part of id that notifications show: its last 8 random hex digits, or
+// the whole id when it does not end that way.
+func ShortID(id string) string {
+	if i := strings.LastIndex(id, "_"); i >= 0 && shortPattern.MatchString(id[i+1:]) {
+		return id[i+1:]
+	}
+	return id
+}
+
+// ErrAmbiguous is a short ID that more than one message in the mailbox ends with.
+var ErrAmbiguous = errors.New("short message id matches more than one message")
+
+// resolve turns a short ID into the one full ID in leaves (mailbox folders of handle)
+// that ends with it. Anything else is returned as given.
+func (r Root) resolve(handle, id string, leaves ...string) (string, error) {
+	if !shortPattern.MatchString(id) {
+		return id, nil
+	}
+	var found []string
+	seen := map[string]bool{}
+	for _, leaf := range leaves {
+		matches, _ := filepath.Glob(filepath.Join(r.box(handle, leaf), "*_"+id+".md"))
+		for _, m := range matches {
+			full := strings.TrimSuffix(filepath.Base(m), ".md")
+			if !seen[full] {
+				seen[full] = true
+				found = append(found, full)
+			}
+		}
+	}
+	switch len(found) {
+	case 0:
+		return id, nil // not found under the short form: the caller reports it as usual
+	case 1:
+		return found[0], nil
+	}
+	sort.Strings(found)
+	return "", fmt.Errorf("%w: %s is %s; give the full ID", ErrAmbiguous, id, strings.Join(found, ", "))
 }
 
 func (r Root) session() string { return filepath.Base(string(r)) }
@@ -140,7 +184,11 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 
 // find locates a message in the handle's inbox, preferring new/.
 func (r Root) find(handle, id string) (string, string, error) {
-	id, err := validID(id)
+	id, err := r.resolve(handle, id, "inbox/new", "inbox/cur")
+	if err != nil {
+		return "", "", err
+	}
+	id, err = validID(id)
 	if err != nil {
 		return "", "", err
 	}
