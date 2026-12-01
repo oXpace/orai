@@ -45,6 +45,11 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise.toml`의 버전을 이전 번호로 바꾸고 `orai setup`을 다시 실행한다.
 
+### 0.8.0 → 0.8.1
+
+- 0.8.0의 `orai code init`으로 그래프를 복사한 worktree의 `.codegraph/`에 `writer.pid`나 `daemon.pid`가 있으면, 그 worktree의 역할 세션을 끝낸 뒤 두 파일을 지우고 다시 연다. 원본 서버의 파일이라 그대로 두면 그 worktree의 그래프가 고친 코드를 따라가지 않는다.
+- 그 밖에는 공통 절차만 하면 된다.
+
 ### 0.7.x → 0.8.0
 
 - `job`, `todo`, `review`, `role`이 예약어가 됐다. 역할 이름이 그중 하나면 `orai.toml`에서 이름을 바꾼다(메일함과 대화는 옛 이름에 남는다).
