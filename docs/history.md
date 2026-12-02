@@ -296,6 +296,10 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 미검증: Linux의 실제 QMD, 다른 QMD 버전의 제외 목록.
 
+### 2026-12-02, 0.9.1 배포
+
+역할 세션이나 그 서브에이전트가 작업 폴더 밖으로 옮긴 뒤 compact하면 SessionStart hook이 `session cwd does not match the role worktree`로 실패하고 역할 문맥을 잃던 결함(#73, PR 74)과, 서브에이전트 안에서 실행된 Orai hook이 역할 신원을 다루던 문제(PR 76)를 고쳤다. 기록된 ID와 같은 ID의 hook은 cwd를 보지 않고 기록된 transcript를 바꾸지 않으며, `agent_id`가 있는 hook은 무시한다. 실제 Claude transcript에서 compact 뒤에도 세션 ID가 같고 cwd만 바뀌는 것을 근거로 삼았다. trunk `7a72b89`(CI 통과)에서 Release `0.9.1`을 게시했고 바이너리 세 개가 첨부됐다. 빈 폴더에서 격리한 mise로 `mise use github:oXpace/orai@0.9.1` → `orai 0.9.1` → `orai setup --no-tools`를 확인했다. 실제 서브에이전트의 hook 입력과 로그인한 세션의 `cd` 뒤 compact는 확인하지 않았다(#73).
+
 ### 2026-12-01, 0.9.0 배포
 
 바뀐 역할 이름 안내(#58), 여러 받는 사람과 여러 ID(#37), 묶음 패턴의 부정·제외(#48), 리더 줄(`leader`), 자동 sync 하나만·끄기(#44, #47), 하위 worktree의 `projectPath` 안내(#57)를 PR 64~69로 머지하고, PR 70·71에서 change 6개 보관과 문서·도움말을 맞췄다. trunk `24418f0`(CI 통과)에서 Release `0.9.0`을 게시했다(auto mode가 `gh release create`를 거부해 사용자의 직접 지시로 실행). 바이너리 세 개가 첨부됐고, 빈 폴더에서 격리한 mise로 `mise use github:oXpace/orai@0.9.0` → `orai 0.9.0` → `orai setup --preset manager-engineer --no-tools`(`leader = "user"`, 매니저 지침 블록의 리더 줄)를 확인했다. 패턴 기대값은 실제 QMD 2.8.3, `projectPath`는 실제 CodeGraph 1.6.2로 확인했다. 실제 역할 세션 안의 흐름은 확인하지 않았다.
