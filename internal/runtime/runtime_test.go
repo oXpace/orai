@@ -360,7 +360,7 @@ func TestCaptureRejectsStaleNonceCwdIdentityOrStoppedRun(t *testing.T) {
 		nonce   string
 	}{
 		{nil, nil, "old-run"},
-		{nil, map[string]string{"cwd": filepath.Join(f.p.Root, "other")}, "run-one"},
+		{map[string]any{"session_id": nil}, map[string]string{"cwd": filepath.Join(f.p.Root, "other")}, "run-one"},
 		{nil, map[string]string{"session_id": otherSID}, "run-one"},
 		{map[string]any{"status": "stopped"}, nil, "run-one"},
 		{nil, map[string]string{"session_id": "not-a-uuid"}, "run-one"},
@@ -376,6 +376,27 @@ func TestCaptureRejectsStaleNonceCwdIdentityOrStoppedRun(t *testing.T) {
 	}
 	if _, err := f.capture(t, f.event(nil), "run-one", "ghost"); err == nil || !strings.Contains(err.Error(), "not configured") {
 		t.Fatalf("unconfigured role: %v", err)
+	}
+}
+
+// Scenario: 폴더를 옮긴 뒤 compact한다
+func TestCaptureKeepsContextAfterTheSessionMovedFolders(t *testing.T) {
+	f := newFixture(t)
+	for _, source := range []string{"compact", "resume"} {
+		for _, cwd := range []string{filepath.Join(f.p.Root, "internal"), t.TempDir()} {
+			f.state(t, map[string]any{"status": "running", "transcript": "before.jsonl"})
+			out, err := f.capture(t, f.event(map[string]string{"source": source, "cwd": cwd}), "run-one", "lead")
+			if err != nil {
+				t.Fatalf("%s from %s: %v", source, cwd, err)
+			}
+			if !strings.Contains(out, "역할=lead") {
+				t.Fatalf("%s from %s: context %q", source, cwd, out)
+			}
+			saved, _ := state.ReadJSON(f.files.State())
+			if saved["session_id"] != sid || saved["cwd"] != f.p.Root || saved["status"] != "running" {
+				t.Fatalf("%s from %s: state %v", source, cwd, saved)
+			}
+		}
 	}
 }
 

@@ -279,11 +279,14 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 	if str(current, "nonce") != nonce || (str(current, "status") != "starting" && str(current, "status") != "running") {
 		return errors.New("stale launch hook; refusing identity capture")
 	}
-	if !samePath(str(event, "cwd"), str(current, "cwd")) {
+	saved := str(current, "session_id")
+	// The hook's cwd follows the session's `cd`; once the ID is recorded, nonce and ID
+	// identify compact and resume, so only a first or replacing capture checks the folder.
+	if saved != sid && !samePath(str(event, "cwd"), str(current, "cwd")) {
 		return errors.New("session cwd does not match the role worktree")
 	}
 	cleared := str(event, "source") == "clear"
-	if saved := str(current, "session_id"); saved != "" && saved != sid {
+	if saved != "" && saved != sid {
 		if !cleared {
 			return errors.New("unexpected conversation identity; use --fresh explicitly")
 		}
