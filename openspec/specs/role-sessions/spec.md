@@ -33,7 +33,7 @@
 - **THEN** clear 뒤의 ID로 재개하고 clear 전 상태는 `history/`에 남아 있다
 
 ### Requirement: 신원은 같은 실행의 nonce로만 캡처한다
-SessionStart hook이 보낸 세션 신원은 환경의 run nonce가 상태 파일의 nonce와 같고, 작업 폴더가 역할 작업 폴더와 같을 때만 기록해야 한다(SHALL). 이미 기록된 ID와 다른 ID는 hook의 source가 `clear`이고, transcript 경로가 있을 때만 받아 ID와 transcript를 함께 교체해야 한다(SHALL). 그 밖의 경우는 기록하지 않고 거부해야 한다(MUST). 멈춘 실행으로의 캡처도 거부한다.
+SessionStart hook이 보낸 세션 신원은 환경의 run nonce가 상태 파일의 nonce와 같을 때만 기록해야 한다(SHALL). 신원을 처음 기록하거나 바꿀 때는 hook의 작업 폴더가 역할 작업 폴더와 같아야 한다(MUST). 이미 기록된 ID와 같은 ID로 온 hook(compact, resume)은 세션이 다른 폴더로 옮겼어도 받아 역할 문맥을 다시 넣어야 한다(SHALL). 이미 기록된 ID와 다른 ID는 hook의 source가 `clear`이고, transcript 경로가 있을 때만 받아 ID와 transcript를 함께 교체해야 한다(SHALL). 그 밖의 경우는 기록하지 않고 거부해야 한다(MUST). 멈춘 실행으로의 캡처도 거부한다.
 
 #### Scenario: 이전 실행이 남긴 hook
 - **GIVEN** 상태 파일의 nonce와 다른 nonce를 가진 hook 입력
@@ -41,9 +41,14 @@ SessionStart hook이 보낸 세션 신원은 환경의 run nonce가 상태 파�
 - **THEN** 신원이 기록되지 않고 기존 신원이 그대로다
 
 #### Scenario: 다른 폴더에서 온 hook
-- **GIVEN** nonce는 같지만 cwd가 역할 작업 폴더와 다르다
+- **GIVEN** 세션 ID가 아직 기록되지 않았고, nonce는 같지만 cwd가 역할 작업 폴더와 다르다
 - **WHEN** `_capture`가 실행된다
 - **THEN** 캡처가 거부된다
+
+#### Scenario: 폴더를 옮긴 뒤 compact한다
+- **GIVEN** 신원 캡처가 끝났고 세션이 역할 작업 폴더 밖으로 `cd`했다
+- **WHEN** 같은 nonce, 기록된 ID, source `compact`나 `resume`, 다른 cwd로 `_capture`가 실행된다
+- **THEN** 기록된 ID가 유지되고 hook의 추가 문맥에 역할 문맥이 있다
 
 #### Scenario: 기록된 ID와 다른 ID
 - **GIVEN** 이미 세션 ID가 기록된 실행
