@@ -96,7 +96,7 @@ orai run <role>
   └─ 종료: status=stopped, lock 해제
 ```
 
-**신원 캡처.** provider의 SessionStart hook이 `_capture`를 호출한다. `_capture`는 환경변수의 run nonce가 상태 파일의 nonce와 같을 때만 세션 ID·transcript를 기록한다. 이전 실행이 남긴 낡은 hook은 nonce가 달라 거부되고, 신원을 덮어쓰지 못한다. 신원을 처음 기록하거나 바꾸는 hook은 cwd가 역할 worktree와 다르면 거부한다. hook의 cwd는 세션의 `cd`를 따라가므로, 기록된 ID와 같은 ID로 온 compact·resume hook은 cwd를 보지 않고 문맥을 다시 넣는다. 이미 기록된 ID와 다른 ID는 `source=clear`이고 transcript 경로가 있을 때만 받는다. 이때 이전 상태를 `history/`에 남긴 뒤 ID와 transcript를 함께 바꾸고, 그 밖의 다른 ID는 거부한다. hook 출력은 역할·기준 경로 한 줄(300자 미만)만 복원하며 지침 전체를 다시 주입하지 않는다.
+**신원 캡처.** provider의 SessionStart hook이 `_capture`를 호출한다. `_capture`는 환경변수의 run nonce가 상태 파일의 nonce와 같을 때만 세션 ID·transcript를 기록한다. 이전 실행이 남긴 낡은 hook은 nonce가 달라 거부되고, 신원을 덮어쓰지 못한다. 신원을 처음 기록하거나 바꾸는 hook은 cwd가 역할 worktree와 다르면 거부한다. hook의 cwd는 세션의 `cd`를 따라가므로, 기록된 ID와 같은 ID로 온 compact·resume hook은 cwd를 보지 않고 문맥을 다시 넣되, 이미 기록된 transcript는 바꾸지 않는다. provider 설정의 hook은 서브에이전트 안에서도 실행되므로, 입력에 `agent_id`가 있는 hook(Claude Code의 서브에이전트·팀원)은 아무것도 하지 않고 성공한다. 이미 기록된 ID와 다른 ID는 `source=clear`이고 transcript 경로가 있을 때만 받는다. 이때 이전 상태를 `history/`에 남긴 뒤 ID와 transcript를 함께 바꾸고, 그 밖의 다른 ID는 거부한다. hook 출력은 역할·기준 경로 한 줄(300자 미만)만 복원하며 지침 전체를 다시 주입하지 않는다.
 
 **정확한 재개.** 기본 동작은 캡처된 UUID로 재개하는 것이다. provider, cwd, 기록된 transcript 파일이 모두 일치해야 한다. "가장 최근 대화"를 추측하거나 writer lock을 지워 복구하지 않는다. `orai run`의 새 대화는 `--fresh`로만 시작하며, 이때 이전 상태는 `history/`로 옮긴다. 실행 중 `/clear`로 생긴 대화는 신원 캡처가 이어받으므로 다음 실행은 그 대화로 재개한다.
 

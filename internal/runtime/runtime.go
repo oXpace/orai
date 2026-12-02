@@ -257,7 +257,9 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 	if err := json.NewDecoder(in).Decode(&event); err != nil {
 		return fmt.Errorf("hook input: %w", err)
 	}
-	if str(event, "hook_event_name") != "SessionStart" {
+	// Provider hooks also run inside subagents (Claude Code marks them with agent_id); they
+	// are not the role's conversation.
+	if str(event, "hook_event_name") != "SessionStart" || str(event, "agent_id") != "" {
 		return nil
 	}
 	role, ok := p.Config.Roles[roleName]
@@ -298,8 +300,10 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 			return err
 		}
 	}
+	// The same conversation keeps its transcript; Codex gives subagent hooks the parent's ID.
+	replaced := saved != sid || str(current, "transcript") == ""
 	current["session_id"] = sid
-	if transcript := str(event, "transcript_path"); transcript != "" {
+	if transcript := str(event, "transcript_path"); transcript != "" && replaced {
 		current["transcript"] = transcript
 	}
 	current["status"] = "running"

@@ -400,6 +400,39 @@ func TestCaptureKeepsContextAfterTheSessionMovedFolders(t *testing.T) {
 	}
 }
 
+// Scenario: 서브에이전트에서 온 hook
+func TestCaptureIgnoresSubagentHooks(t *testing.T) {
+	f := newFixture(t)
+	for i, event := range []map[string]string{
+		{"source": "compact", "cwd": t.TempDir()},
+		{"source": "startup", "session_id": otherSID},
+		{"source": "clear", "session_id": otherSID, "cwd": t.TempDir()},
+		{"source": "startup", "transcript_path": "subagent.jsonl"},
+	} {
+		event["agent_id"] = "a76a8e781cdbaaba4"
+		before := f.state(t, map[string]any{"status": "running", "transcript": "before.jsonl"})
+		out, err := f.capture(t, f.event(event), "run-one", "lead")
+		if err != nil || out != "" {
+			t.Fatalf("case %d: out %q err %v", i, out, err)
+		}
+		if after, _ := state.ReadJSON(f.files.State()); !equalJSON(after, before) {
+			t.Fatalf("case %d: state changed to %v", i, after)
+		}
+	}
+}
+
+// A same-ID hook keeps the recorded transcript; Codex gives subagent hooks the parent's ID.
+func TestCaptureKeepsTheRecordedTranscriptForTheSameID(t *testing.T) {
+	f := newFixture(t)
+	f.state(t, map[string]any{"status": "running", "transcript": "before.jsonl"})
+	if _, err := f.capture(t, f.event(map[string]string{"transcript_path": "other.jsonl"}), "run-one", "lead"); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := state.ReadJSON(f.files.State()); saved["transcript"] != "before.jsonl" {
+		t.Fatalf("state %v", saved)
+	}
+}
+
 func equalJSON(a, b any) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)

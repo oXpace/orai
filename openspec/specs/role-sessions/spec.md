@@ -33,7 +33,7 @@
 - **THEN** clear 뒤의 ID로 재개하고 clear 전 상태는 `history/`에 남아 있다
 
 ### Requirement: 신원은 같은 실행의 nonce로만 캡처한다
-SessionStart hook이 보낸 세션 신원은 환경의 run nonce가 상태 파일의 nonce와 같을 때만 기록해야 한다(SHALL). 신원을 처음 기록하거나 바꿀 때는 hook의 작업 폴더가 역할 작업 폴더와 같아야 한다(MUST). 이미 기록된 ID와 같은 ID로 온 hook(compact, resume)은 세션이 다른 폴더로 옮겼어도 받아 역할 문맥을 다시 넣어야 한다(SHALL). 이미 기록된 ID와 다른 ID는 hook의 source가 `clear`이고, transcript 경로가 있을 때만 받아 ID와 transcript를 함께 교체해야 한다(SHALL). 그 밖의 경우는 기록하지 않고 거부해야 한다(MUST). 멈춘 실행으로의 캡처도 거부한다.
+SessionStart hook이 보낸 세션 신원은 환경의 run nonce가 상태 파일의 nonce와 같을 때만 기록해야 한다(SHALL). 신원을 처음 기록하거나 바꿀 때는 hook의 작업 폴더가 역할 작업 폴더와 같아야 한다(MUST). 이미 기록된 ID와 같은 ID로 온 hook(compact, resume)은 세션이 다른 폴더로 옮겼어도 받아 역할 문맥을 다시 넣어야 한다(SHALL) 이때 이미 기록된 transcript는 바꾸지 않는다. 서브에이전트 안에서 온 hook(입력에 `agent_id`가 있다)은 신원을 기록하지 않고 문맥도 내지 않은 채 성공해야 한다(SHALL). 이미 기록된 ID와 다른 ID는 hook의 source가 `clear`이고, transcript 경로가 있을 때만 받아 ID와 transcript를 함께 교체해야 한다(SHALL). 그 밖의 경우는 기록하지 않고 거부해야 한다(MUST). 멈춘 실행으로의 캡처도 거부한다.
 
 #### Scenario: 이전 실행이 남긴 hook
 - **GIVEN** 상태 파일의 nonce와 다른 nonce를 가진 hook 입력
@@ -69,6 +69,11 @@ SessionStart hook이 보낸 세션 신원은 환경의 run nonce가 상태 파�
 - **GIVEN** 신원 캡처가 끝난 실행
 - **WHEN** transcript 경로가 빈 clear hook이 다른 ID로 온다
 - **THEN** 캡처가 거부되고 기존 ID와 transcript가 유지된다
+
+#### Scenario: 서브에이전트에서 온 hook
+- **GIVEN** 신원 캡처가 끝난 실행
+- **WHEN** 같은 nonce로 `agent_id`가 있고 cwd나 세션 ID가 다른 `_capture`가 실행된다
+- **THEN** 오류 없이 끝나고 상태가 그대로이며 추가 문맥을 내지 않는다
 
 ### Requirement: 한 역할은 한 번에 하나만 실행된다
 같은 프로젝트의 같은 역할이 이미 실행 중이면 두 번째 실행을 거부해야 한다(MUST). 다른 프로젝트의 같은 이름 역할은 막지 않는다.
