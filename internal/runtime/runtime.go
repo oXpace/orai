@@ -285,7 +285,7 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 	saved := str(current, "session_id")
 	// The hook's cwd follows the session's `cd`; once the ID is recorded, nonce and ID
 	// identify compact and resume, so only a first or replacing capture checks the folder.
-	if saved != sid && !samePath(str(event, "cwd"), str(current, "cwd")) {
+	if saved != sid && !insidePath(str(event, "cwd"), str(current, "cwd")) {
 		return errors.New("session cwd does not match the role worktree")
 	}
 	cleared := str(event, "source") == "clear"
@@ -322,19 +322,22 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 	return err
 }
 
-func samePath(a, b string) bool {
-	if a == "" || b == "" {
+// insidePath reports whether dir is root or a folder under it, comparing both with
+// symbolic links resolved, so a link inside root that points elsewhere is outside.
+func insidePath(dir, root string) bool {
+	if dir == "" || root == "" {
 		return false
 	}
-	ra, _ := filepath.EvalSymlinks(a)
-	rb, _ := filepath.EvalSymlinks(b)
-	if ra == "" {
-		ra = filepath.Clean(a)
+	rd, _ := filepath.EvalSymlinks(dir)
+	rr, _ := filepath.EvalSymlinks(root)
+	if rd == "" {
+		rd = filepath.Clean(dir)
 	}
-	if rb == "" {
-		rb = filepath.Clean(b)
+	if rr == "" {
+		rr = filepath.Clean(root)
 	}
-	return ra == rb
+	rel, err := filepath.Rel(rr, rd)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 // ValidateSaved accepts only the exact recorded conversation; never "latest".

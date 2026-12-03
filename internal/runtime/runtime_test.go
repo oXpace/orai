@@ -360,7 +360,7 @@ func TestCaptureRejectsStaleNonceCwdIdentityOrStoppedRun(t *testing.T) {
 		nonce   string
 	}{
 		{nil, nil, "old-run"},
-		{map[string]any{"session_id": nil}, map[string]string{"cwd": filepath.Join(f.p.Root, "other")}, "run-one"},
+		{map[string]any{"session_id": nil}, map[string]string{"cwd": filepath.Join(filepath.Dir(f.p.Root), "other")}, "run-one"},
 		{nil, map[string]string{"session_id": otherSID}, "run-one"},
 		{map[string]any{"status": "stopped"}, nil, "run-one"},
 		{nil, map[string]string{"session_id": "not-a-uuid"}, "run-one"},
