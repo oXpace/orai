@@ -102,3 +102,40 @@
 #### Scenario: 기본은 남긴다
 - **WHEN** 겹치는 항목의 질문마다 Enter를 누른다
 - **THEN** 어떤 외부 파일도 바뀌지 않는다
+
+### Requirement: setup은 바꾼 것을 되돌릴 수 있게 기록한다
+`orai setup`(대화형과 비대화형 모두)은 무언가를 바꾼 실행마다 `.orai/backups/<시각>/manifest.json`에 바꾼 항목을 적어야 한다(SHALL). 항목마다 원래 경로, 한 일(만듦, 고침, 옮김, 명령 실행), 원본의 백업 경로(있으면), setup이 남긴 내용의 해시가 있어야 한다(MUST). `mise use`를 실행하기 전에는 프로젝트의 mise 설정 파일을 백업해야 한다(MUST).
+
+#### Scenario: 파일을 고친 실행
+- **GIVEN** 생성 표식이 있는 스킬이 예전 버전이다
+- **WHEN** `orai setup`을 실행한다
+- **THEN** 그 실행의 `manifest.json`에 스킬 경로, 고침, 원본 백업 경로, 새 내용의 해시가 있다
+
+#### Scenario: 바꾼 것이 없는 실행
+- **WHEN** 이미 최신인 프로젝트에서 `orai setup`을 실행한다
+- **THEN** 새 백업 폴더가 생기지 않는다
+
+### Requirement: 백업 목록을 보여 준다
+`orai setup --backups`는 아무것도 바꾸지 않고, 백업 실행을 최근 것부터 시각, 항목 수, 바뀐 경로 요약, 되돌릴 수 있는지와 함께 보여야 한다(SHALL). `manifest.json`이 없는 예전 백업은 되돌릴 수 없다고 표시하고 폴더 경로를 보여야 한다(SHALL).
+
+#### Scenario: 예전 백업이 섞여 있다
+- **GIVEN** 0.9로 만든 백업 폴더 하나와 목록이 있는 백업 폴더 하나
+- **WHEN** `orai setup --backups`를 실행한다
+- **THEN** 두 줄이 나오고, 예전 것은 되돌릴 수 없다는 표시와 폴더 경로가 있다
+
+### Requirement: 백업으로 되돌린다
+`orai setup --restore <시각>`은 그 실행의 항목을 거꾸로 되돌려야 한다(SHALL): 고친 파일은 원본으로, 옮긴 것은 원래 자리로 되돌리고, 만든 파일은 지운다. 되돌리기 전에 지금 상태를 새 백업 실행으로 남겨, 되돌리기도 다시 되돌릴 수 있어야 한다(MUST). setup이 남긴 뒤 내용이 바뀐 항목(해시가 다름)이나 원래 자리에 다른 것이 생긴 항목은 건너뛰고 알려야 하며(MUST), 대화형이면 그 항목마다 덮어쓸지 물을 수 있다(MAY, 기본 건너뜀). 실행한 명령(서버 정지 등)은 되돌리지 않고 그 사실을 알려야 한다(SHALL). 건너뛴 항목이 있으면 종료 코드는 1이다. `--dry-run`과 함께면 계획만 보인다.
+
+#### Scenario: 외부 지침 정리를 되돌린다
+- **GIVEN** 대화형 setup이 `~/.claude/skills/openspec` 링크를 백업으로 옮겼다
+- **WHEN** `orai setup --restore <그 시각>`을 실행한다
+- **THEN** 링크가 원래 자리에 같은 대상을 가리키며 돌아오고, 되돌리기 직전 상태가 새 백업 실행으로 남는다
+
+#### Scenario: 그 뒤에 고친 파일
+- **GIVEN** setup이 `orai.local.toml`에 `engine`을 쓴 뒤 사용자가 그 파일을 고쳤다
+- **WHEN** 비대화형으로 `orai setup --restore <그 시각>`을 실행한다
+- **THEN** 그 파일은 그대로이고 건너뛴 이유가 나오며 종료 코드는 1이다
+
+#### Scenario: 없는 시각
+- **WHEN** 없는 시각으로 `orai setup --restore`를 실행한다
+- **THEN** 종료 코드 2로 끝나고 `orai setup --backups`를 안내한다
