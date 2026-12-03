@@ -20,6 +20,7 @@ const todoHelp = `usage: orai todo <role|user> <change>[:<task>] [BODY | --body 
        orai todo <role|user> --name <short name> (BODY | --body TEXT | --file PATH)
        orai todo accept|reject|block|done <ID> [BODY | --body TEXT | --file PATH]
        orai todo list [--json]
+       orai todo --batch <file|-> [--json]
 
 Hand work over and answer it; Orai writes the format (kind todo, the thread, the first
 line, the state line), you write only the content.
@@ -37,6 +38,15 @@ line, the state line), you write only the content.
                         latest state (대기 until answered); --all adds done and refused
                         ones. Only todos in the format above are tracked (not older or
                         free-form ones). Reads only your mailbox
+
+  --batch FILE|-         hand over several todos at once from a JSON array, such as
+                        [{"to":"engineer","change":"add-x","task":"1.1"},
+                         {"to":"reviewer","name":"check-a","body":"..."}]
+                        (keys: to; change and task, or name; body or file). Every item
+                        is checked first and nothing is sent if one is wrong (exit 2).
+                        A todo you already sent (same recipient, thread and first line)
+                        is skipped with its earlier ID, so running a list again sends
+                        only what failed. One line per item: sent|skipped|failed
 
 Outside a role session add --as user. The answers are status messages whose second line
 is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still works, and is the way to
@@ -152,9 +162,15 @@ func callerWorktree(p *project.Project) (string, error) {
 }
 
 func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
-	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "name": true, "job": true, "all": false})
+	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "name": true, "job": true, "all": false, "batch": true})
 	if err != nil {
 		return exitUsage, err
+	}
+	if o.has("batch") {
+		if len(o.args) > 0 || o.has("body") || o.has("file") || o.has("name") || o.has("job") || o.flag("all") {
+			return exitUsage, usagef("usage: orai todo --batch <file|-> [--json]")
+		}
+		return runTodoBatch(o, stdin, stdout)
 	}
 	if len(o.args) == 0 {
 		fmt.Fprint(stdout, todoHelp)
@@ -255,6 +271,111 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		return 0, printJSON(stdout, result)
 	}
 	return 0, printSent(stdout, "sent", result, "todo")
+}
+
+// runTodoBatch hands over several todos from a JSON array (a file, or - for stdin).
+// Every item is checked before any is sent; an item already sent (same recipient,
+// thread and first line) is skipped; a failed delivery does not stop the rest.
+func runTodoBatch(o options, stdin io.Reader, stdout io.Writer) (int, error) {
+	p, me, code, err := mailIdentity(o, true)
+	if err != nil {
+		return code, err
+	}
+	var data []byte
+	if source := o.get("batch"); source == "-" {
+		data, err = io.ReadAll(stdin)
+	} else {
+		data, err = os.ReadFile(source)
+	}
+	if err != nil {
+		return 1, err
+	}
+	items, err := work.ParseBatch(data)
+	if err != nil {
+		return workErr(p, err)
+	}
+	type planned struct {
+		ref  work.Ref
+		body string
+	}
+	plans := make([]planned, len(items))
+	var problems []string
+	worktree := ""
+	for i, item := range items {
+		fail := func(err error) { problems = append(problems, fmt.Sprintf("item %d: %v", i+1, err)) }
+		if err := knownHandle(p, item.To); err != nil {
+			fail(err)
+			continue
+		}
+		ref, err := item.Ref()
+		if err != nil {
+			fail(err)
+			continue
+		}
+		if ref.Change != "" {
+			if worktree == "" {
+				if worktree, err = callerWorktree(p); err != nil {
+					return exitUsage, err
+				}
+			}
+			if err := work.CheckChange(worktree, ref.Change); err != nil {
+				fail(err)
+				continue
+			}
+		}
+		body := item.Body
+		if item.File != "" {
+			if item.Body != "" {
+				fail(errors.New("give body or file, not both"))
+				continue
+			}
+			text, err := os.ReadFile(item.File)
+			if err != nil {
+				fail(err)
+				continue
+			}
+			body = string(text)
+		}
+		if ref.Name != "" && strings.TrimSpace(body) == "" {
+			fail(errors.New("a todo without a change needs its completion conditions as the body"))
+			continue
+		}
+		plans[i] = planned{ref, body}
+	}
+	if len(problems) > 0 {
+		return exitUsage, usagef("nothing was sent:\n  %s", strings.Join(problems, "\n  "))
+	}
+	root := mail.Root(p.MailRoot())
+	already, err := work.SentTodos(root, me)
+	if err != nil {
+		return 1, err
+	}
+	results := make([]work.BatchResult, len(items))
+	status := 0
+	for i, item := range items {
+		ref := plans[i].ref
+		r := work.BatchResult{Item: i + 1, To: item.To, Thread: ref.Thread()}
+		if id, sent := already[work.TodoKey(item.To, ref.Thread(), ref.FirstLine())]; sent {
+			r.Result, r.ID = "skipped", id
+		} else if sent, err := work.Assign(root, me, item.To, ref, plans[i].body); err != nil {
+			r.Result, r.Reason, status = "failed", retiredErr(p, err).Error(), 1
+		} else {
+			r.Result, r.ID = "sent", sent.ID
+			already[work.TodoKey(item.To, ref.Thread(), ref.FirstLine())] = sent.ID
+		}
+		results[i] = r
+	}
+	if o.flag("json") {
+		return status, printJSON(stdout, results)
+	}
+	for _, r := range results {
+		detail := r.Reason
+		if detail == "" {
+			detail = mail.ShortID(r.ID)
+		}
+		fmt.Fprintf(stdout, "%-7s  %s  %s  %s\n", r.Result, r.To, r.Thread, detail)
+	}
+	return status, nil
 }
 
 func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {

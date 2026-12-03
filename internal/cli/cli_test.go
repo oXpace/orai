@@ -13,6 +13,7 @@ import (
 
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
+	"github.com/oXpace/orai/internal/work"
 )
 
 const twoRoles = `schema = 2
@@ -524,4 +525,64 @@ func tree(t *testing.T, dir string) string {
 		return nil
 	})
 	return strings.Join(lines, "\n")
+}
+
+// Contract tests for send-todo-batch (openspec work-actions).
+func TestTodoBatchHandsOverSeveralTodos(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	if err := os.MkdirAll(filepath.Join(p.Root, "openspec", "changes", "add-x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asRole(t, p, "lead")
+	root := mail.Root(p.MailRoot())
+
+	// 시나리오: 잘못된 항목이 하나 있다
+	bad := `[{"to":"dev","change":"add-x","task":"1.1"},{"to":"nobody","name":"x","body":"b"},{"to":"user","change":"add-y"}]`
+	r := run(bad, "todo", "--batch", "-")
+	if r.code != 2 || !strings.Contains(r.errOut, "item 2:") || !strings.Contains(r.errOut, "item 3:") || strings.Contains(r.errOut, "item 1:") {
+		t.Fatalf("bad batch: %+v", r)
+	}
+	if pending, _ := root.Pending("dev"); len(pending) != 0 {
+		t.Fatalf("a bad batch sent %v", pending)
+	}
+	for _, input := range []string{`{}`, `[]`, `[{"to":"dev","change":"add-x","extra":1}]`, `[{"to":"dev","name":"a","task":"1"}]`} {
+		if r := run(input, "todo", "--batch", "-"); r.code != 2 {
+			t.Fatalf("%s: %+v", input, r)
+		}
+	}
+
+	// 시나리오: 두 역할에 서로 다른 과제 / 다시 실행한다
+	first := `[{"to":"dev","change":"add-x","task":"1.1"}]`
+	r = run(first, "todo", "--batch", "-", "--json")
+	var once []work.BatchResult
+	if r.code != 0 || json.Unmarshal([]byte(r.out), &once) != nil || len(once) != 1 || once[0].Result != "sent" {
+		t.Fatalf("first: %+v", r)
+	}
+	list := filepath.Join(p.Root, "list.json")
+	both := `[{"to":"dev","change":"add-x","task":"1.1"},{"to":"user","name":"check-a","body":"확인할 것"}]`
+	if err := os.WriteFile(list, []byte(both), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r = run("", "todo", "--batch", list)
+	if r.code != 0 || !strings.Contains(r.out, "skipped  dev  change/add-x  "+mail.ShortID(once[0].ID)) ||
+		!strings.Contains(r.out, "sent     user  todo/check-a  ") {
+		t.Fatalf("again: %+v", r)
+	}
+	devMail, _ := root.Pending("dev")
+	if len(devMail) != 1 {
+		t.Fatalf("dev got %v", devMail)
+	}
+	msg, err := root.Original("dev", devMail[0])
+	if err != nil || msg.Header.Kind != "todo" || msg.Header.Thread != "change/add-x" || !strings.HasPrefix(msg.Body, "change: add-x task: 1.1\n") {
+		t.Fatalf("dev's todo: %+v %v", msg, err)
+	}
+	userMail, _ := root.Pending("user")
+	if msg, _ := root.Original("user", userMail[0]); msg.Header.Thread != "todo/check-a" || !strings.Contains(msg.Body, "확인할 것") {
+		t.Fatalf("user's todo: %+v", msg)
+	}
+	if r := run("", "todo", "--batch", list, "dev"); r.code != 2 {
+		t.Fatalf("batch with a recipient: %+v", r)
+	}
 }

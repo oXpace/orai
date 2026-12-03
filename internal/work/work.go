@@ -479,3 +479,83 @@ func MarkClosed(path, id string, now time.Time) error {
 	marks[id] = now.UTC().Format(time.RFC3339)
 	return state.WriteJSON(path, marks)
 }
+
+// BatchItem is one todo of `orai todo --batch`: to whom, about what (a change and
+// optionally a task, or a short name), and the body or a file holding it.
+type BatchItem struct {
+	To     string `json:"to"`
+	Change string `json:"change,omitempty"`
+	Task   string `json:"task,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Body   string `json:"body,omitempty"`
+	File   string `json:"file,omitempty"`
+}
+
+// BatchResult is what became of one item: sent, skipped (already sent; ID is the earlier
+// message) or failed (Reason says why).
+type BatchResult struct {
+	Item   int    `json:"item"` // from 1, in the list's order
+	To     string `json:"to"`
+	Thread string `json:"thread"`
+	ID     string `json:"id,omitempty"`
+	Result string `json:"result"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// ParseBatch reads a JSON array of items; an unknown key is an error.
+func ParseBatch(data []byte) ([]BatchItem, error) {
+	dec := json.NewDecoder(strings.NewReader(string(data)))
+	dec.DisallowUnknownFields()
+	var items []BatchItem
+	if err := dec.Decode(&items); err != nil {
+		return nil, usagef("the batch must be a JSON array of {to, change[, task] | name, body | file}: %v", err)
+	}
+	if len(items) == 0 {
+		return nil, usagef("the batch is empty")
+	}
+	return items, nil
+}
+
+// Ref is the item's subject, checked as the single-todo command checks it.
+func (b BatchItem) Ref() (Ref, error) {
+	switch {
+	case b.Change != "" && b.Name != "":
+		return Ref{}, usagef("give change or name, not both")
+	case b.Name != "":
+		if b.Task != "" {
+			return Ref{}, usagef("task goes with change, not name")
+		}
+		return NameRef(b.Name)
+	case b.Change != "":
+		text := b.Change
+		if b.Task != "" {
+			text += ":" + b.Task
+		}
+		return ParseRef(text)
+	}
+	return Ref{}, usagef("give change (and optionally task) or name")
+}
+
+// SentTodos indexes the todos me already sent by recipient, thread and first line, so a
+// batch run again sends only what did not go out the first time.
+func SentTodos(root mail.Root, me string) (map[string]string, error) {
+	_, sent, err := root.Mailbox(me)
+	if err != nil {
+		return nil, err
+	}
+	index := map[string]string{}
+	for _, m := range sent {
+		h := m.Header
+		if h.Kind != "todo" || len(h.To) != 1 {
+			continue
+		}
+		key := TodoKey(h.To[0], h.Thread, firstLine(m.Body))
+		if earlier, seen := index[key]; !seen || h.ID < earlier {
+			index[key] = h.ID // the first one sent (IDs start with the UTC time)
+		}
+	}
+	return index, nil
+}
+
+// TodoKey identifies a todo for SentTodos: recipient, thread and first line.
+func TodoKey(to, thread, line string) string { return to + "\x00" + thread + "\x00" + line }
