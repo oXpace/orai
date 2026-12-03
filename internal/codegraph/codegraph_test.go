@@ -7,6 +7,7 @@ package codegraph_test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -224,5 +225,32 @@ func TestCodegraphStepInitFailureReportsStderrTail(t *testing.T) {
 	got := codegraph.SetupStep(p)
 	if !strings.HasPrefix(got, "codegraph: init failed: ") || !strings.Contains(got, "disk full") {
 		t.Fatalf("SetupStep() = %q, want a failure mentioning disk full", got)
+	}
+}
+
+func TestCodegraphReindexRecommendedNamesTheBinaryItRan(t *testing.T) {
+	status := completeStatus()
+	status["version"] = "1.6.7"
+	status["index"] = map[string]any{"state": "complete", "reindexRecommended": true, "builtWithVersion": "1.6.2"}
+	statusData, err := json.Marshal(status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := codegraphProject(t, string(statusData), "[]")
+	binary, err := exec.LookPath("codegraph")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checks := codegraph.Diagnose(p, false)
+	if len(checks) != 1 || checks[0].Component != "codegraph" || checks[0].Status != doctor.Degraded {
+		t.Fatalf("checks = %+v, want one codegraph degraded", checks)
+	}
+	if !strings.Contains(checks[0].Reason, "built by codegraph 1.6.2") || !strings.Contains(checks[0].Reason, "is 1.6.7") {
+		t.Fatalf("reason = %q, want the build and running versions", checks[0].Reason)
+	}
+	want := "`" + binary + " index " + p.Root + "`"
+	if checks[0].NextAction != want {
+		t.Fatalf("next action = %q, want %q", checks[0].NextAction, want)
 	}
 }
