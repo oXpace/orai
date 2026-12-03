@@ -51,12 +51,17 @@
 - **THEN** 교체는 성공으로 보고된다
 
 ### Requirement: 알림은 메시지를 파싱하지 않는다
-대기 메시지 확인(알림 경로)은 `inbox/new`의 파일 이름에서 ID만 얻어야 하며 파일 내용을 읽지 않아야 한다(SHALL).
+대기 메시지 확인(알림 경로)은 `inbox/new`의 파일 이름에서 ID를 얻고, 파일에서는 머리말의 `notify` 값만 읽어야 하며 본문을 읽지 않아야 한다(SHALL). 머리말을 읽지 못한 파일은 깨우는 메시지로 본다.
 
 #### Scenario: 깨진 파일이 있어도 알림 ID가 나온다
 - **GIVEN** `inbox/new`에 내용이 깨진 `<id>.md`
 - **WHEN** 대기 메시지를 확인한다
-- **THEN** 파일을 읽지 않고 그 ID가 목록에 있다
+- **THEN** 그 ID가 깨우는 메시지로 목록에 있다
+
+#### Scenario: passive 머리말
+- **GIVEN** `inbox/new`에 머리말이 `notify: passive`인 `<id>.md`
+- **WHEN** 대기 메시지를 확인한다
+- **THEN** 그 ID가 passive로 목록에 있고 본문은 읽지 않는다
 
 ### Requirement: 답장 kind는 원본 kind를 따른다
 답장은 원본의 thread를 잇고 refs에 원본 ID를 넣어야 한다(SHALL). question에는 answer, review_request에는 review_response, todo에는 status(우선순위 low) kind를 붙인다.

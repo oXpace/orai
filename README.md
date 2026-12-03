@@ -46,7 +46,7 @@ orai setup --dry-run --role lead=codex --role dev=claude   # 바뀔 내용만 �
 orai setup --role lead=codex --role dev=claude
 ```
 
-기존 파일은 덮어쓰지 않는다. Orai가 생성한 스킬 파일과 AGENTS.md·역할 지침 안의 Orai 블록만 최신으로 바꾸고 원본을 `.orai/backups/`에 남긴다. Git 저장소와 커밋은 건드리지 않는다. 충돌이 하나라도 있으면 아무것도 바꾸지 않고 목록을 보여준다.
+기존 파일은 덮어쓰지 않는다. Orai가 생성한 스킬 파일과 AGENTS.md·역할 지침 안의 Orai 블록만 최신으로 바꾸고 원본을 `.orai/backups/`에 남긴다. Git 저장소와 커밋은 건드리지 않는다. 충돌이 하나라도 있으면 아무것도 바꾸지 않고 목록을 보여준다. 터미널에서 실행하면 Orai 고정, 역할, 검색 엔진, 겹치는 외부 지침 정리, 예전 버전이 남긴 흔적 정리를 하나씩 묻는다(기본은 모두 그대로, 진행 전 요약 확인). 바꾼 실행은 `orai setup --backups`로 보고 `orai setup --restore <시각>`으로 되돌린다.
 
 **setup이 프로젝트에 넣는 것** (새 프로젝트와 기존 프로젝트 모두)
 
@@ -65,7 +65,7 @@ orai setup --role lead=codex --role dev=claude
 | `.orai/`, `.agent-mail/` | 로컬 상태(세션, QMD를 켰을 때의 색인, 백업)와 메일함 | 안 한다 |
 | `docs/README.md` | shelf에 등록한 폴더가 없을 때만 만드는 시작 페이지 | 한다 |
 
-`AGENTS.md`, 두 `.gitignore`, 역할 지침의 원본은 바꾸기 전에 `.orai/backups/`에 보관한다.
+setup이 바꾼 파일의 원본은 실행마다 `.orai/backups/<시각>/`에 바뀐 항목 목록(`manifest.json`)과 함께 남고, `orai setup --restore <시각>`이 그 실행을 되돌린다.
 
 **setup이 끝난 뒤**
 
@@ -136,6 +136,9 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 역할 없이 한 역할에 일 맡기기 | `orai todo <역할> --name <이름> --as user '완료 조건'` |
 | 테스트·빌드를 겹치지 않게 돌리고 결과 나누기 | `orai job run <mise task>`, 받은 쪽은 `orai job show <job-ID>` |
 | 내가 받고 보낸 todo의 상태 | `orai todo list` |
+| 새 메시지가 없어도 답할 요청이 남았는지 | `orai inbox --open` (보낸 쪽은 `--open --sent`) |
+| 하루 계획을 여러 역할에 한 번에 맡기기 | `orai todo --batch plan.json` |
+| 역할마다 진행 중인 change와 task 진행률 | `orai status` |
 | 역할을 더하기 | `orai setup --role reviewer=claude` |
 | 역할 이름 바꾸기·지우기 | `orai.toml`의 표를 고친 뒤 `orai role rename <옛> <새>`(메일함·대화·지침을 옮긴다) 또는 `orai role remove <이름>`(`.orai/archive`에 보관) |
 | 하위 세션이 만든 worktree에서 코드 찾기 | 그 안에서 `orai code init` (가장 가까운 그래프를 복사해 맞춘다). codegraph 도구에는 그 worktree를 `projectPath`로 넘긴다 |
@@ -144,13 +147,14 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | QMD 자동 sync만 끄기 | `[integrations.shelf]`에 `autosync = false` (이 컴퓨터만이면 `orai.local.toml`) |
 | 의미 검색 켜기 | `[integrations.shelf]`의 `engine`을 `"qmd"`로, `orai shelf init` |
 | 문제 확인 | `orai doctor`의 "Next steps"를 순서대로 실행한다 |
+| setup이 바꾼 것 되돌리기 | `orai setup --backups` → `orai setup --restore <시각>` |
 
 ## 버전 올리기
 
 ```sh
 mise use --pin github:oXpace/orai    # 최신 릴리스로 고정을 바꾼다
 orai doctor                          # guidance 항목이 갱신할 지침을 알려 준다
-orai setup                           # 스킬과 AGENTS.md·역할 지침·.gitignore의 Orai 블록을 새 버전에 맞게 갱신
+orai setup                           # 스킬과 AGENTS.md·역할 지침·.gitignore의 Orai 블록을 새 버전에 맞게 갱신, 터미널이면 예전 버전의 흔적도 묻는다
 orai doctor
 ```
 
@@ -174,6 +178,7 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | 역할 지침 블록 갱신, `guidance`·`roles.leftover` 진단, 기본 역할 흐름 안내 | fake·fixture 테스트 통과. 실제 역할 세션이 흐름대로 움직이는지는 **미검증** |
 | `orai job` (실제 mise 2026.11.14: 실패 코드, changed, 대기, 제한 시간, 중단, 남은 자식), `orai todo`·`orai review`, `orai role rename·remove`, worktree 그래프 복사(실제 CodeGraph 1.6.2) | macOS에서 확인(fake·fixture와 실제 도구). 실제 역할 세션 안의 흐름은 **미검증** |
 | 바뀐 이름 안내, 여러 받는 사람·여러 ID, 패턴의 부정·제외(QMD 2.8.3이 고른 결과와 대조), 리더 줄, 자동 sync 넘겨받기·끄기, 하위 worktree의 `projectPath`(실제 CodeGraph 1.6.2) | macOS에서 확인(fake·fixture와 실제 도구). 실제 역할 세션 안의 흐름은 **미검증** |
+| 0.10.0: 대화형 setup·백업 되돌리기·버전 흔적, 역할마다 알림 채널 하나·알린 기록, passive 수락 회신, `inbox --open`, `todo --batch`, status 작업 항목, 고정 hook 명령 | fake·fixture 테스트 통과. 대화형 setup은 맥의 실제 pty·임시 HOME에서 한 번 확인, passive는 실제 amq 0.209.0과 교차 확인. 실제 Claude 두 대화의 채널 대기·이어받기, Codex hook 신뢰가 한 번만 묻는지, 실제 `mise use --pin`은 **미검증** |
 | Codex↔Claude 실제 요청·회신, 종료 후 동일 대화 복구 | macOS에서 확인 (실제 업무에 사용 중, 여러 Mac) |
 | Linux | 프리뷰. 코어 테스트는 CI(Ubuntu)에서 돌고, 정식 지원은 1.0에서 한다 |
 
