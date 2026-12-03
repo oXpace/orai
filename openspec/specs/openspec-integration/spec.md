@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 새 프로젝트는 OpenSpec 연동을 선언한다
-`orai setup`이 새로 만드는 `orai.toml`은 `[integrations.openspec]`과 shelf 묶음 `openspec/specs`를 포함해야 한다(SHALL). 기존 `orai.toml`은 고치지 않는다.
+`orai setup`이 새로 만드는 `orai.toml`은 `[integrations.openspec]`과 shelf 묶음 `openspec/specs`를 포함해야 한다(SHALL). 기존 `orai.toml`에는 대화형 setup에서 사용자가 고르고 진행을 확인했을 때만 그 표를 더한다(`project-config`의 "현재 schema만 읽는다").
 
 #### Scenario: 빈 폴더에서 setup
 - **WHEN** 빈 프로젝트에서 `orai setup --no-tools`를 실행한다
@@ -19,7 +19,7 @@
 - **THEN** `openspec/` 파일을 만들지 않고 doctor의 `openspec`은 not-configured다
 
 ### Requirement: setup은 스킬 없이 한 번 init한다
-`[integrations.openspec]`이 있고 OpenSpec 2.0 이상이 설치돼 있으며 `openspec/changes`가 없으면, `orai setup`은 OpenSpec 스킬을 만들지 않도록 `openspec init --tools none`을 실행해야 한다(SHALL). `openspec/changes`가 있으면 다시 실행하지 않고, 이미 있는 OpenSpec 스킬은 지우거나 고치지 않는다.
+`[integrations.openspec]`이 있고 OpenSpec 2.0 이상이 설치돼 있으며 `openspec/changes`가 없으면, `orai setup`은 OpenSpec 스킬을 만들지 않도록 `openspec init --tools none`을 실행해야 한다(SHALL). `openspec/changes`가 있으면 다시 실행하지 않는다. 이미 있는 OpenSpec 스킬은 대화형 setup에서 사용자가 고르고 진행을 확인했을 때만 백업으로 옮기고, 그 밖에는 지우거나 고치지 않는다(MUST).
 
 #### Scenario: 처음 setup
 - **GIVEN** OpenSpec 2.1.1이 설치되고 `openspec/changes`가 없다
@@ -29,8 +29,13 @@
 
 #### Scenario: 이미 설치된 OpenSpec 스킬
 - **GIVEN** 프로젝트에 `.agents/skills/openspec-propose`가 있다
-- **WHEN** `orai setup`을 실행한다
+- **WHEN** 비대화형으로 `orai setup`을 실행한다
 - **THEN** 그 스킬의 파일이 그대로 남는다
+
+#### Scenario: 대화형에서 걷어낸다
+- **GIVEN** 프로젝트에 `.agents/skills/openspec-propose`가 있다
+- **WHEN** 대화형 setup에서 그 항목을 걷어내고 진행한다
+- **THEN** 그 폴더는 `.orai/backups/<시각>/` 아래에 있다
 
 #### Scenario: 스킬 없이 준비된 프로젝트의 진단
 - **GIVEN** `openspec/changes`가 있고 OpenSpec 스킬이 없다

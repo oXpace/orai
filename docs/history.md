@@ -296,6 +296,19 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 미검증: Linux의 실제 QMD, 다른 QMD 버전의 제외 목록.
 
+### 2026-12-03, 0.10.0 (macOS)
+
+0.10.0 범위 11개(PR 87~93)를 worktree `claude/project-thread-f1fmn1`에서 구현했다. 스펙 delta마다 계약 테스트를 먼저 두었다.
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check` (CodeGraph 재색인·텔레메트리, 하위 폴더 clear, 지침 공유, status 작업 항목, 고정 hook, 채널 잠금·대기·이어받기·등록된 실행, 알린 기록, passive, `inbox --open`, `todo --batch`, 백업 기록·되돌리기, 대화형 setup, 버전 흔적) | fake provider·채널·notifier·openspec·codegraph, 가짜 HOME·mise·서버 정지 | 통과 |
+| `notify: passive` 양방향 | 실제 amq 0.209.0 | Orai가 쓴 passive를 `amq read`가, amq가 쓴 passive를 Orai가 읽음 |
+| 대화형 setup | 맥의 `script` pty, 임시 프로젝트·임시 HOME | 질문·요약·진행, 프로젝트 OpenSpec 스킬을 백업으로 옮김, 실행 기록 |
+| PATH의 `orai`가 mise shim인 경우 | 이 맥의 `~/.local/share/mise/shims/orai` → `mise` 확인 | 경로 대신 `orai version`으로 비교하도록 고침 |
+
+미검증: 실제 Claude 대화 둘의 채널 대기·이어받기와 `channel_ready` 결과 문구, Codex가 고정 hook 명령을 한 번만 신뢰하는지, 실제 `mise use --pin`, 실제 사용자 폴더의 지침 정리, 실제 QMD 서버가 떠 있는 상태의 흔적 정리, Linux. #82의 원인(두 번째 Claude가 생긴 경로)은 판정하지 않았다.
+
 ### 2026-12-02, 0.9.1 배포
 
 역할 세션이나 그 서브에이전트가 작업 폴더 밖으로 옮긴 뒤 compact하면 SessionStart hook이 `session cwd does not match the role worktree`로 실패하고 역할 문맥을 잃던 결함(#73, PR 74)과, 서브에이전트 안에서 실행된 Orai hook이 역할 신원을 다루던 문제(PR 76)를 고쳤다. 기록된 ID와 같은 ID의 hook은 cwd를 보지 않고 기록된 transcript를 바꾸지 않으며, `agent_id`가 있는 hook은 무시한다. 실제 Claude transcript에서 compact 뒤에도 세션 ID가 같고 cwd만 바뀌는 것을 근거로 삼았다. trunk `7a72b89`(CI 통과)에서 Release `0.9.1`을 게시했고 바이너리 세 개가 첨부됐다. 빈 폴더에서 격리한 mise로 `mise use github:oXpace/orai@0.9.1` → `orai 0.9.1` → `orai setup --no-tools`를 확인했다. 실제 서브에이전트의 hook 입력과 로그인한 세션의 `cd` 뒤 compact는 확인하지 않았다(#73).

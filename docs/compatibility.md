@@ -39,7 +39,7 @@ Go 의존성의 정본은 `go.mod`와 `go.sum`이다. mise는 Go 버전과 task�
 
 | 도구 | 확인 버전 | 설치 출처(확인) | Orai가 쓰는 capability | doctor 검사 |
 |---|---|---|---|---|
-| Codex CLI | 0.171.0 | Homebrew cask `codex` | `resume <UUID>`, `queue --thread --message`, `-c hooks.SessionStart`(`clear`는 다음 입력 때 전달), `-c mcp_servers.*`, `--add-dir` | 도움말 + `codex login status` |
+| Codex CLI | 0.171.0 | Homebrew cask `codex` | `resume <UUID>`, `queue --thread --message`, `-c hooks.SessionStart`(`clear`는 다음 입력 때 전달. 신뢰는 컴퓨터에 한 칸, hash에 명령이 들어가므로 0.10.0부터 고정 명령 `command -v orai … exec orai _capture`를 넘긴다), `-c mcp_servers.*`, `--add-dir` | 도움말 + `codex login status` |
 | Claude Code | 2.1.325 | 네이티브 설치 (`~/.local/share/claude/versions`) | `--session-id`, `--resume`, `--settings`, `--mcp-config`, `--dangerously-load-development-channels server:orai`, `--name`, `--effort` | 도움말 + `claude auth status` (channel 플래그는 도움말에 없어 실행 시 확인). `--deep`은 `claude mcp get shelf`의 출력(`URL:` 줄)으로 같은 이름의 다른 서버를 찾는다 |
 | QMD | 2.8.3 | npm `@tobilu/qmd` (mise `npm:` 설치, Node 26.13.1로 확인) | `--index`, `QMD_CONFIG_DIR`/`INDEX_PATH`, `collection show`, `update`, `embed`, `mcp --http --daemon --host --port`, `mcp stop`, `update`(`node_modules`·`.git`·`.cache`·`vendor`·`dist`·`build` 폴더, 점으로 시작하는 이름, 공백뿐인 파일은 색인하지 않는다), 묶음 패턴은 `splitGlobMask` 뒤 fast-glob 3.3.3·picomatch 4.0.5로 읽는다(`!(…)` 조각과 `!` 제외 항목, 2026-12-01 확인), MCP `status`(문서가 없는 묶음은 목록에서 빠진다)/`query`(`searches` lex+vec, 결과의 `file`·`line`·`snippet`·`context`)/`get`, `context list`/`add`/`rm` | 포트·MCP·식별·색인·폴더 설명, `--deep`에서 검색. `orai search`도 같은 `query`를 쓴다 |
 | CodeGraph | 1.6.2 | 번들 설치 `~/.codegraph/versions/v1.6.2` (npm 설치 아님) | `status --json`(`pendingChanges`, `index.reindexRecommended`: 1.6.6·1.6.7은 올린 뒤 재색인을 권한다), 환경변수 `CODEGRAPH_TELEMETRY=0`(사용 보고 끄기, 그 프로세스가 띄운 daemon까지), `query --json --limit --path`(`node.name`·`kind`·`filePath`·`startLine`·`endLine`·`signature`·`docstring`), `init <경로>`, `sync <경로>`, `serve --mcp --path`(역할 세션 주입). 새 worktree는 이웃의 `.codegraph/codegraph.db`와 `-wal`만 복사한 뒤 `sync`로 맞춘다(1.6.2: 색인에 절대경로가 없고 sync가 파일 내용으로 비교함을 2026-12-01 확인. `writer.pid`는 경로 없이 pid만 적어, 복사하면 원본 서버를 쓰기 잠금 보유자로 보고 읽기 전용으로 뜬다). 도구 호출의 `projectPath`로 서버 하나가 다른 worktree의 색인에 답한다(2026-12-01 확인, 하위 세션 안내에 쓴다). `install`은 쓰지 않는다 | `status --json`, 역할 worktree 그래프 유무, `--deep`에서 심볼 조회. 2026-11-22 Linux에서 1.6.0 출력 형식 확인 |
@@ -61,7 +61,7 @@ Orai는 서버와 provider 사이에 끼지 않으므로 MCP로는 이 차이를
 
 ### AMQ (선택, 필요 없음)
 
-0.2.0부터 Orai는 메일함을 직접 관리하므로 AMQ가 필요 없다. 디스크 형식은 AMQ schema 1과 같다. 그래서 AMQ를 설치했다면 `amq`로 같은 메일함을 읽고 쓸 수 있고, 역할 세션에는 이를 위한 `AM_ROOT`·`AM_ME`·`AM_SESSION`이 설정된다. 호환성은 AMQ 0.160.0(2026-11-22 CI macOS, `0750b87`)과 0.85.0(Homebrew `avivsinai/tap/amq`, 이전에는 0.80.1)의 양방향 테스트로 확인했다(Orai → `amq drain`·`amq reply`, `amq send` → Orai 수신·답장). AMQ가 이 형식을 바꾸면 이 호환성은 깨질 수 있다.
+0.2.0부터 Orai는 메일함을 직접 관리하므로 AMQ가 필요 없다. 디스크 형식은 AMQ schema 1과 같다. 그래서 AMQ를 설치했다면 `amq`로 같은 메일함을 읽고 쓸 수 있고, 역할 세션에는 이를 위한 `AM_ROOT`·`AM_ME`·`AM_SESSION`이 설정된다. 호환성은 AMQ 0.160.0(2026-11-22 CI macOS, `0750b87`)과 0.85.0(Homebrew `avivsinai/tap/amq`, 이전에는 0.80.1)의 양방향 테스트로 확인했다(Orai → `amq drain`·`amq reply`, `amq send` → Orai 수신·답장). 머리말의 선택 필드 `notify: passive`(AMQ 0.172.0부터)는 Orai 0.10.0이 같은 뜻으로 읽고 쓴다(2026-12-03 실제 amq 0.209.0과 양방향 확인). AMQ가 이 형식을 바꾸면 이 호환성은 깨질 수 있다.
 
 ### 설치 방식 선택 근거
 

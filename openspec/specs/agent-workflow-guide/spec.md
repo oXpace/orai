@@ -160,9 +160,32 @@ change를 누가 맡기는지는 Orai 스킬이 아니라 생성되는 역할 �
 - **THEN** 블록에 리더 줄이 생기지 않는다
 
 ### Requirement: 겹치는 외부 지침을 알린다
-`orai doctor`와 `orai setup`의 진단은 프로젝트와 사용자 폴더에서 Orai의 안내와 겹치는 다른 도구의 지침(CodeGraph 지시 블록, CodeGraph를 부르는 UserPromptSubmit 훅, OpenSpec·AMQ 스킬)을 찾아 위치와 지우는 방법을 알려야 한다(SHALL). 그 파일을 바꾸지 않아야 한다(MUST).
+`orai doctor`와 `orai setup`의 진단은 프로젝트와 사용자 폴더에서 Orai의 안내와 겹치는 다른 도구의 지침(CodeGraph 지시 블록, CodeGraph를 부르는 UserPromptSubmit 훅, OpenSpec·AMQ 스킬)을 찾아 위치와 지우는 방법을 알려야 한다(SHALL). 그 파일은 대화형 `orai setup`에서 사용자가 항목별로 고르고 진행을 확인했을 때만, 백업한 뒤 바꿔야 한다(MUST). doctor와 비대화형 setup은 바꾸지 않는다. doctor의 안내는 터미널에서 `orai setup`을 실행하면 정리할 수 있다고 알려야 한다(SHALL).
 
 #### Scenario: 전역 CodeGraph 블록
 - **GIVEN** `~/.claude/CLAUDE.md`에 `<!-- CODEGRAPH_START -->` 블록이 있다
 - **WHEN** `orai doctor`를 실행한다
-- **THEN** `guidance.overlap`이 그 파일과 지우는 방법을 알리고 파일은 그대로다
+- **THEN** `guidance.overlap`이 그 파일과 지우는 방법, 대화형 `orai setup`을 알리고 파일은 그대로다
+
+#### Scenario: 비대화형 setup
+- **GIVEN** `~/.claude/skills/openspec-propose`가 있다
+- **WHEN** 터미널이 아닌 곳에서 `orai setup`을 실행한다
+- **THEN** 그 폴더는 그대로다
+
+### Requirement: 역할 지침은 저장소로 공유한다
+`orai setup`은 공유 설정(`orai.toml`)에 선언된 역할의 지침을 git에서 빼지 않아야 하고(MUST), 이 컴퓨터의 설정(`orai.local.toml`)에만 선언된 역할의 지침은 저장소의 로컬 exclude로 빼야 한다(SHALL). 추적되지 않은 공유 역할 지침이 있으면 경로와 커밋 방법을 알리되 커밋하지 않아야 한다(MUST).
+
+#### Scenario: 새 프로젝트
+- **GIVEN** `orai.toml`에 역할 `engineer`가 선언된 git 저장소
+- **WHEN** `orai setup`을 실행한다
+- **THEN** `.agents/roles/engineer.md`가 git에서 무시되지 않고, setup 출력이 그 경로를 커밋하라고 알린다
+
+#### Scenario: 이 컴퓨터에만 있는 역할
+- **GIVEN** `orai.local.toml`에만 역할 `scratch`가 있다
+- **WHEN** `orai setup`을 실행한다
+- **THEN** `.agents/roles/scratch.md`는 `.git/info/exclude`의 Orai 블록으로 무시되고 `.agents/.gitignore`에는 없다
+
+#### Scenario: 0.9로 만든 프로젝트
+- **GIVEN** `.agents/.gitignore` 블록에 `/roles/`가 있다
+- **WHEN** `orai setup`을 실행한다
+- **THEN** 블록이 비고 블록 밖의 내용은 그대로다

@@ -33,7 +33,7 @@
 - **THEN** clear 뒤의 ID로 재개하고 clear 전 상태는 `history/`에 남아 있다
 
 ### Requirement: 신원은 같은 실행의 nonce로만 캡처한다
-SessionStart hook이 보낸 세션 신원은 환경의 run nonce가 상태 파일의 nonce와 같을 때만 기록해야 한다(SHALL). 신원을 처음 기록하거나 바꿀 때는 hook의 작업 폴더가 역할 작업 폴더와 같아야 한다(MUST). 이미 기록된 ID와 같은 ID로 온 hook(compact, resume)은 세션이 다른 폴더로 옮겼어도 받아 역할 문맥을 다시 넣어야 한다(SHALL) 이때 이미 기록된 transcript는 바꾸지 않는다. 서브에이전트 안에서 온 hook(입력에 `agent_id`가 있다)은 신원을 기록하지 않고 문맥도 내지 않은 채 성공해야 한다(SHALL). 이미 기록된 ID와 다른 ID는 hook의 source가 `clear`이고, transcript 경로가 있을 때만 받아 ID와 transcript를 함께 교체해야 한다(SHALL). 그 밖의 경우는 기록하지 않고 거부해야 한다(MUST). 멈춘 실행으로의 캡처도 거부한다.
+SessionStart hook이 보낸 세션 신원은 환경의 run nonce가 상태 파일의 nonce와 같을 때만 기록해야 한다(SHALL). 신원을 처음 기록하거나 바꿀 때는 hook의 작업 폴더가 역할 작업 폴더 안(하위 폴더 포함)이어야 한다(MUST). 이미 기록된 ID와 같은 ID로 온 hook(compact, resume)은 세션이 다른 폴더로 옮겼어도 받아 역할 문맥을 다시 넣어야 한다(SHALL) 이때 이미 기록된 transcript는 바꾸지 않는다. 서브에이전트 안에서 온 hook(입력에 `agent_id`가 있다)은 신원을 기록하지 않고 문맥도 내지 않은 채 성공해야 한다(SHALL). 이미 기록된 ID와 다른 ID는 hook의 source가 `clear`이고, transcript 경로가 있을 때만 받아 ID와 transcript를 함께 교체해야 한다(SHALL). 그 밖의 경우는 기록하지 않고 거부해야 한다(MUST). 멈춘 실행으로의 캡처도 거부한다.
 
 #### Scenario: 이전 실행이 남긴 hook
 - **GIVEN** 상태 파일의 nonce와 다른 nonce를 가진 hook 입력
@@ -41,7 +41,7 @@ SessionStart hook이 보낸 세션 신원은 환경의 run nonce가 상태 파�
 - **THEN** 신원이 기록되지 않고 기존 신원이 그대로다
 
 #### Scenario: 다른 폴더에서 온 hook
-- **GIVEN** 세션 ID가 아직 기록되지 않았고, nonce는 같지만 cwd가 역할 작업 폴더와 다르다
+- **GIVEN** 세션 ID가 아직 기록되지 않았고, nonce는 같지만 cwd가 역할 작업 폴더 밖이다
 - **WHEN** `_capture`가 실행된다
 - **THEN** 캡처가 거부된다
 
@@ -74,6 +74,16 @@ SessionStart hook이 보낸 세션 신원은 환경의 run nonce가 상태 파�
 - **GIVEN** 신원 캡처가 끝난 실행
 - **WHEN** 같은 nonce로 `agent_id`가 있고 cwd나 세션 ID가 다른 `_capture`가 실행된다
 - **THEN** 오류 없이 끝나고 상태가 그대로이며 추가 문맥을 내지 않는다
+
+#### Scenario: 하위 폴더에서 clear한다
+- **GIVEN** 신원 캡처가 끝났고 세션이 역할 작업 폴더의 하위 폴더로 `cd`했다
+- **WHEN** 같은 nonce, source `clear`, 새 ID와 transcript 경로, 그 하위 폴더 cwd로 `_capture`가 실행된다
+- **THEN** ID와 transcript가 함께 바뀌고 추가 문맥에 clear 뒤 역할 문맥이 있다
+
+#### Scenario: 작업 폴더 밖에서 clear한다
+- **GIVEN** 신원 캡처가 끝났고 세션이 역할 작업 폴더의 형제 폴더로 `cd`했다
+- **WHEN** 같은 nonce, source `clear`, 새 ID와 transcript 경로, 그 폴더 cwd로 `_capture`가 실행된다
+- **THEN** 캡처가 거부되고 기록된 ID가 유지된다
 
 ### Requirement: 한 역할은 한 번에 하나만 실행된다
 같은 프로젝트의 같은 역할이 이미 실행 중이면 두 번째 실행을 거부해야 한다(MUST). 다른 프로젝트의 같은 이름 역할은 막지 않는다.
@@ -263,3 +273,48 @@ SessionStart hook이 다시 넣는 역할 문맥은 받지 않은 메시지가 �
 - **GIVEN** 생성된 스킬 파일이 없다
 - **WHEN** `orai lead -q`를 실행한다
 - **THEN** 경고 줄에 `orai setup`이 있고 스킬은 여전히 없다
+
+### Requirement: hook 명령은 버전과 프로젝트에 묶이지 않는다
+Orai가 provider에 넘기는 SessionStart hook 명령은 실행 파일 경로, 버전, 프로젝트 경로를 담지 않는 고정 문자열이어야 하고, PATH의 `orai`가 없으면 아무것도 하지 않고 성공해야 한다(SHALL). `_capture`는 프로젝트를 역할 세션 환경의 `ORAI_PROJECT`로 정해야 한다(MUST). 역할을 시작할 때 자식 환경의 PATH에서 `orai`를 찾지 못하면 시작하지 않아야 한다(MUST).
+
+#### Scenario: 두 프로젝트의 hook
+- **GIVEN** 서로 다른 프로젝트 두 개의 Codex 역할
+- **WHEN** 각각 `orai <역할> --dry-run`을 실행한다
+- **THEN** 두 provider 명령의 SessionStart hook 명령이 같다
+
+#### Scenario: 폴더를 옮긴 세션의 hook
+- **GIVEN** 역할 세션 환경(`ORAI_PROJECT`, nonce)에서 cwd가 프로젝트 밖이다
+- **WHEN** hook 명령이 실행된다
+- **THEN** `ORAI_PROJECT`의 프로젝트에서 신원 캡처 규칙대로 처리된다
+
+#### Scenario: 업그레이드 중 실행 파일이 없다
+- **GIVEN** PATH에 `orai`가 없다
+- **WHEN** hook 명령이 실행된다
+- **THEN** 출력 없이 종료 코드 0으로 끝난다
+
+#### Scenario: PATH에 orai가 없는 실행
+- **GIVEN** 자식 환경의 PATH에서 `orai`를 찾을 수 없다
+- **WHEN** `orai <역할>`을 실행한다
+- **THEN** provider를 시작하지 않고 PATH를 고치라고 알린다
+
+### Requirement: 알렸지만 받지 않은 메시지와 대기 채널을 보인다
+`orai status`는 실행 중인 역할의 알림 항목에 알렸지만 받지 않은 메시지 수와 가장 오래된 알림의 경과 시간, 같은 역할의 대기 채널을 보여야 한다(SHALL). 대기 채널이 살아 있으면 알림을 `준비됨`으로 표시하지 않고 JSON의 `delivery_ready`도 false여야 한다(MUST). `--json`은 기존 필드의 이름을 바꾸지 않고 이 값들을 필드로 더한다. `orai doctor`는 알린 지 10분이 지나도록 받지 않은 메시지가 있거나 대기 채널이 살아 있는 역할을 degraded로 보고하고 다음 조치를 적어야 한다(SHALL).
+
+#### Scenario: 알렸지만 받지 않았다
+- **GIVEN** 실행 중인 역할에 12분 전에 알린, 받지 않은 메시지 2개가 있다
+- **WHEN** `orai status <역할>`을 실행한다
+- **THEN** 알림 항목에 `알렸지만 받지 않음 2건`과 가장 오래된 것이 12분 전이라는 표시가 있다
+
+#### Scenario: 같은 역할의 채널이 둘이다
+- **GIVEN** 알림을 맡은 채널과 살아 있는 대기 채널이 있는 Claude 역할
+- **WHEN** `orai status <역할>`을 실행한다
+- **THEN** 알림 항목에 대기 채널 수와 pid가 나오고 `준비됨`으로 표시하지 않으며, `--json`의 `delivery_ready`는 false다
+
+#### Scenario: doctor의 오래된 알림
+- **GIVEN** 알린 지 10분이 지난, 받지 않은 메시지가 있는 실행 중인 역할
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** `role.<역할>`이 degraded이고 다음 조치에 그 역할 터미널의 진행 중인 턴·대화상자 확인과 `orai inbox`가 있다
+
+#### Scenario: status JSON의 호환
+- **WHEN** `orai status --json`을 실행한다
+- **THEN** 기존 필드의 이름은 그대로이고, 대기 채널이 없으면 기존 필드의 값도 이전과 같으며, 알림 기록과 대기 채널 필드가 더해진다
