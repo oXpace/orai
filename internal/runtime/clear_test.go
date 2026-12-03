@@ -126,7 +126,7 @@ func TestClearDoesNotLoosenTheOtherCaptureRules(t *testing.T) {
 		{"fork", "running", with("source", "fork"), "run-one"},
 		{"no source", "running", with("source", ""), "run-one"},
 		{"stale nonce", "running", with(), "old-run"},
-		{"other cwd", "running", with("cwd", filepath.Join(f.p.Root, "other")), "run-one"},
+		{"cwd outside the worktree", "running", with("cwd", filepath.Join(filepath.Dir(f.p.Root), "other")), "run-one"},
 		{"stopped run", "stopped", with(), "run-one"},
 		{"not a UUID", "running", with("session_id", "not-a-uuid"), "run-one"},
 		{"no transcript", "running", with("transcript_path", ""), "run-one"},
@@ -227,5 +227,62 @@ func TestClearContextPointsAtGuidesAndInbox(t *testing.T) {
 	f.state(t, map[string]any{"status": "running", "captured_at": 1.0})
 	if out, err = f.capture(t, f.clearEvent(), "run-one", "lead"); err != nil || strings.Contains(out, "역할 지침") {
 		t.Fatalf("no guide: %v %s", err, out)
+	}
+}
+
+// Scenario: 하위 폴더에서 clear한다
+func TestClearFromASubfolderOfTheWorktreeIsAccepted(t *testing.T) {
+	f := newFixture(t)
+	sub := filepath.Join(f.p.Root, "internal", "deep")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.state(t, map[string]any{"status": "running", "captured_at": 1.0})
+	event := f.event(map[string]string{"source": "clear", "session_id": otherSID, "cwd": sub,
+		"transcript_path": filepath.Join(f.p.Root, "cleared.jsonl")})
+	out, err := f.capture(t, event, "run-one", "lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "역할=lead") {
+		t.Fatalf("context %q", out)
+	}
+	after, _ := state.ReadJSON(f.files.State())
+	if after["session_id"] != otherSID || after["transcript"] != filepath.Join(f.p.Root, "cleared.jsonl") || after["cwd"] != f.p.Root {
+		t.Fatalf("state %v", after)
+	}
+
+	// The first capture of a run takes the same rule.
+	f.state(t, map[string]any{"session_id": nil})
+	if _, err := f.capture(t, f.event(map[string]string{"cwd": sub}), "run-one", "lead"); err != nil {
+		t.Fatalf("first capture from a subfolder: %v", err)
+	}
+}
+
+// Scenario: 작업 폴더 밖에서 clear한다 (형제 폴더, 이름이 앞부분만 같은 폴더, 링크로 빠져나간 폴더)
+func TestClearOutsideTheWorktreeIsRejected(t *testing.T) {
+	f := newFixture(t)
+	parent := filepath.Dir(f.p.Root)
+	sibling := filepath.Join(parent, "sibling")
+	prefixed := f.p.Root + "-other"
+	escape := filepath.Join(f.p.Root, "escape")
+	for _, dir := range []string{sibling, prefixed} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(sibling, escape); err != nil {
+		t.Fatal(err)
+	}
+	for _, cwd := range []string{sibling, prefixed, escape, filepath.Join(escape, "..", "..")} {
+		before := f.state(t, map[string]any{"status": "running", "captured_at": 1.0})
+		event := f.event(map[string]string{"source": "clear", "session_id": otherSID, "cwd": cwd,
+			"transcript_path": filepath.Join(f.p.Root, "cleared.jsonl")})
+		if _, err := f.capture(t, event, "run-one", "lead"); err == nil || !strings.Contains(err.Error(), "role worktree") {
+			t.Fatalf("clear from %s: %v", cwd, err)
+		}
+		if after, _ := state.ReadJSON(f.files.State()); !equalJSON(after, before) {
+			t.Fatalf("clear from %s changed state to %v", cwd, after)
+		}
 	}
 }
