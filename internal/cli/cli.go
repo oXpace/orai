@@ -4,15 +4,18 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"github.com/oXpace/orai/internal/backup"
 	"github.com/oXpace/orai/internal/channel"
 	"github.com/oXpace/orai/internal/codegraph"
 	"github.com/oXpace/orai/internal/config"
@@ -440,7 +443,7 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 	}
 	switch word {
 	case "setup":
-		return runSetup(rest, stdout)
+		return runSetup(rest, stdin, stdout)
 	case "run":
 		return runRole(rest, stdout, stderr)
 	case "status":
@@ -554,15 +557,29 @@ func withProject(argv []string, spec map[string]bool, fn func(*project.Project, 
 	return fn(p, o)
 }
 
-func runSetup(argv []string, stdout io.Writer) (int, error) {
+func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	o, err := parse(argv, map[string]bool{"project": true, "preset": true, "branch": true, "role": true,
-		"dry-run": false, "no-tools": false, "local": false})
+		"dry-run": false, "no-tools": false, "local": false, "backups": false, "restore": true,
+		"interactive": false, "no-interactive": false})
 	if err != nil {
 		return exitUsage, err
 	}
 	if len(o.args) > 0 {
 		return exitUsage, usagef("setup takes no positional arguments")
 	}
+	if o.flag("backups") || o.has("restore") {
+		return runBackups(o, stdout)
+	}
+	if o.flag("interactive") && o.flag("no-interactive") {
+		return exitUsage, usagef("--interactive and --no-interactive contradict each other")
+	}
+	if o.flag("interactive") && !terminalIn(stdin) {
+		return exitUsage, usagef("--interactive needs a terminal to answer in; run `orai setup` there, or drop --interactive")
+	}
+	// Asked only of a person at a terminal: never of a script, CI, an agent in a role
+	// session, or a dry run.
+	guided := !o.flag("dry-run") && !o.flag("no-interactive") && (o.flag("interactive") ||
+		(terminalIn(stdin) && terminalOut(stdout) && os.Getenv("CI") == "" && os.Getenv("ORAI_ROLE") == ""))
 	if o.flag("local") && len(o.lists["role"]) == 0 {
 		return exitUsage, usagef("--local goes with --role: it says where the new role is declared")
 	}
@@ -602,8 +619,122 @@ func runSetup(argv []string, stdout io.Writer) (int, error) {
 		func(p *project.Project) string { return shelf.SetupStep(p, stdout) },
 		codegraph.SetupStep,
 	}
-	return setup.Run(root, opts, o.flag("dry-run"), !o.flag("no-tools"), stdout, steps,
-		func(p *project.Project) []doctor.Check { return Diagnose(p, false) })
+	diagnose := func(p *project.Project) []doctor.Check { return Diagnose(p, false) }
+	if guided {
+		g := &setup.Guide{In: bufio.NewReader(stdin), Out: stdout, Version: version.String(),
+			LookPath: exec.LookPath, MiseUse: miseUse, UsesQMD: shelf.UsesQMD,
+			StopShelf: func(p *project.Project) error { return shelf.Lifecycle(p, "stop", io.Discard) }}
+		code, err := setup.RunGuided(root, opts, !o.flag("no-tools"), g, steps, diagnose)
+		if errors.Is(err, setup.ErrCancelled) {
+			fmt.Fprintln(stdout, err.Error())
+			return 1, nil
+		}
+		return code, err
+	}
+	return setup.Run(root, opts, o.flag("dry-run"), !o.flag("no-tools"), stdout, steps, diagnose)
+}
+
+// terminalIn and terminalOut report whether setup talks to a person: a character
+// device that is not the null device (a child with no stdin reads /dev/null, which is a
+// character device too). Tests replace them.
+var terminalIn = func(r io.Reader) bool { f, ok := r.(*os.File); return ok && realTerminal(f) }
+
+var terminalOut = func(w io.Writer) bool { f, ok := w.(*os.File); return ok && realTerminal(f) }
+
+func realTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull)
+	return err != nil || !os.SameFile(info, null)
+}
+
+// miseUse runs `mise use --pin spec` in root; mise writes its own file. Tests replace it.
+var miseUse = func(root, spec string) error {
+	cmd := exec.Command("mise", "use", "--pin", spec)
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// runBackups lists setup's backup runs (--backups) or undoes one (--restore STAMP).
+// Neither asks anything, so both work anywhere, a role session included.
+func runBackups(o options, stdout io.Writer) (int, error) {
+	if o.flag("backups") && o.has("restore") {
+		return exitUsage, usagef("--backups lists the runs; --restore STAMP undoes one: give one of them")
+	}
+	for _, other := range []string{"preset", "branch", "role", "no-tools", "local", "interactive", "no-interactive"} {
+		if o.has(other) {
+			return exitUsage, usagef("--%s does not go with --backups or --restore", other)
+		}
+	}
+	root := o.get("project")
+	if root == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return 1, err
+		}
+		root = cwd
+	}
+	located, err := project.Locate(root)
+	if err != nil {
+		return 1, err
+	}
+	if o.flag("backups") {
+		runs, err := backup.List(located)
+		if err != nil {
+			return 1, err
+		}
+		if len(runs) == 0 {
+			fmt.Fprintln(stdout, "no setup backups in "+backup.Dir(located))
+			return 0, nil
+		}
+		for _, r := range runs {
+			if !r.Restorable {
+				fmt.Fprintf(stdout, "%s  no record (before 0.10), not restorable: %s\n", r.Stamp, r.Folder)
+				continue
+			}
+			paths := r.Paths
+			more := ""
+			if len(paths) > 3 {
+				paths, more = paths[:3], fmt.Sprintf(" and %d more", len(r.Paths)-3)
+			}
+			line := fmt.Sprintf("%s  %d change(s): %s%s", r.Stamp, r.Entries, strings.Join(paths, ", "), more)
+			if len(r.Paths) == 0 {
+				line = fmt.Sprintf("%s  %d command(s) only, nothing to restore", r.Stamp, r.Entries)
+			}
+			if r.RestoreOf != "" {
+				line += "  (restore of " + r.RestoreOf + ")"
+			}
+			fmt.Fprintln(stdout, line)
+		}
+		fmt.Fprintln(stdout, "Undo one: orai setup --restore <stamp> (--dry-run first shows what it would do).")
+		return 0, nil
+	}
+	dry := o.flag("dry-run")
+	steps, stamp, err := backup.Restore(located, o.get("restore"), version.String(), dry)
+	var unknown *backup.UnknownRun
+	if errors.As(err, &unknown) {
+		return exitUsage, usagef("%v", err)
+	}
+	if err != nil {
+		backup.Print(stdout, steps, dry)
+		return 1, err
+	}
+	backup.Print(stdout, steps, dry)
+	switch {
+	case dry:
+		fmt.Fprintln(stdout, "Preview only. Run without --dry-run to restore.")
+	case stamp != "":
+		fmt.Fprintf(stdout, "What was there before is kept as %s (orai setup --restore %s undoes this).\n", stamp, stamp)
+	}
+	if backup.Skipped(steps) {
+		return 1, nil
+	}
+	return 0, nil
 }
 
 func runRole(argv []string, stdout, stderr io.Writer) (int, error) {

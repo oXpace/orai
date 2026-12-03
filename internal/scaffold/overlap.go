@@ -19,7 +19,23 @@ type Overlap struct {
 	Path   string `json:"path"`
 	What   string `json:"what"`
 	Remove string `json:"remove"`
+	// Kind is OverlapBlock, OverlapSkills or OverlapHook; Items are the skill folders or
+	// links found in Path (full paths), for Kind OverlapSkills. User says the item is in
+	// the user's own folders (it then affects every project).
+	Kind  string   `json:"kind"`
+	Items []string `json:"items,omitempty"`
+	User  bool     `json:"user"`
 }
+
+// Overlap kinds.
+const (
+	OverlapBlock  = "block"
+	OverlapSkills = "skills"
+	OverlapHook   = "hook"
+)
+
+// CodegraphMarkers are the lines around CodeGraph's instruction block.
+var CodegraphMarkers = [2]string{codegraphStart, codegraphEnd}
 
 const (
 	codegraphStart = "<!-- CODEGRAPH_START -->"
@@ -47,7 +63,7 @@ func FindOverlaps(root string) []Overlap {
 				continue
 			}
 			if text := string(data); strings.Contains(text, codegraphStart) && strings.Contains(text, codegraphEnd) {
-				found = append(found, Overlap{Path: file,
+				found = append(found, Overlap{Path: file, Kind: OverlapBlock, User: !project,
 					What:   "CodeGraph instruction block (role sessions already get the codegraph server and the Orai skill's guidance)",
 					Remove: "delete the lines from " + codegraphStart + " to " + codegraphEnd + "; `codegraph install --refresh` or `codegraph upgrade` may write it back"})
 			}
@@ -66,12 +82,13 @@ func FindOverlaps(root string) []Overlap {
 				for i, m := range matches {
 					names[i] = filepath.Base(m)
 				}
-				found = append(found, Overlap{Path: skills, What: prefix.what + ": " + strings.Join(names, ", "),
+				found = append(found, Overlap{Path: skills, Kind: OverlapSkills, Items: matches, User: !project,
+					What:   prefix.what + ": " + strings.Join(names, ", "),
 					Remove: "remove those folders (or links) from " + skills})
 			}
 		}
 		if file := filepath.Join(base, ".claude", "settings.json"); promptHookRuns(file, "codegraph") {
-			found = append(found, Overlap{Path: file,
+			found = append(found, Overlap{Path: file, Kind: OverlapHook, User: !project,
 				What:   "a UserPromptSubmit hook that runs codegraph and adds code context to every prompt, code question or not",
 				Remove: "delete that hook from hooks.UserPromptSubmit in " + file})
 		}
@@ -125,5 +142,5 @@ func OverlapCheck(root string) doctor.Check {
 	}
 	return doctor.New(component, doctor.Degraded,
 		"guidance repeated in every session (extra tokens): "+strings.Join(what, "; "),
-		strings.Join(how, "; ")+". Orai does not change these files").WithDetail(map[string]any{"overlaps": found})
+		strings.Join(how, "; ")+". `orai setup` in a terminal asks about each one and removes the ones you pick, keeping a backup; nothing else changes these files").WithDetail(map[string]any{"overlaps": found})
 }

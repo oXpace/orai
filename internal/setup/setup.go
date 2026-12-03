@@ -67,7 +67,13 @@ func Run(
 	if len(actions) == 0 {
 		mark(out, "✓", style.Green, "Files already current.")
 	}
+	return finish(root, tools, out, steps, diagnose, notes)
+}
 
+// finish runs the tool steps on the project as the files now are, prints the notes and
+// the diagnosis, and returns 1 when a tool step failed.
+func finish(root string, tools bool, out io.Writer, steps []func(*project.Project) string,
+	diagnose func(*project.Project) []doctor.Check, notes []string) (int, error) {
 	proj, err := project.Load(root)
 	if err != nil {
 		return 1, err

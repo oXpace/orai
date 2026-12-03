@@ -35,7 +35,7 @@ func TestOverlapCheckFindsAndOnlyReports(t *testing.T) {
 	if c.Status != doctor.Degraded {
 		t.Fatalf("status %+v", c)
 	}
-	for _, want := range []string{"CLAUDE.md: CodeGraph", "AGENTS.md: CodeGraph", "openspec-propose", "UserPromptSubmit", "does not change"} {
+	for _, want := range []string{"CLAUDE.md: CodeGraph", "AGENTS.md: CodeGraph", "openspec-propose", "UserPromptSubmit", "`orai setup` in a terminal"} {
 		if !strings.Contains(c.Reason+c.NextAction, want) {
 			t.Errorf("check lacks %q: %+v", want, c)
 		}

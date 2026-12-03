@@ -311,3 +311,32 @@ func TestLocalSettingsFromTheBinary(t *testing.T) {
 		t.Fatalf("without the local file: %d %s", code, status)
 	}
 }
+
+// Scenario: 에이전트가 실행한 setup / 터미널 없이 강제 (add-guided-setup)
+func TestSetupAsksNothingWithoutATerminal(t *testing.T) {
+	project := filepath.Join(t.TempDir(), "app")
+	_ = os.Mkdir(project, 0o755)
+	if _, errOut, code := orai(t, project, "", "", "setup", "--no-tools"); code != 0 {
+		t.Fatalf("setup: %d %s", code, errOut)
+	}
+	before, _ := os.ReadFile(filepath.Join(project, "orai.toml"))
+	out, errOut, code := orai(t, project, "", "", "setup", "--interactive", "--no-tools")
+	if code != 2 || !strings.Contains(errOut, "needs a terminal") {
+		t.Fatalf("--interactive without a terminal: %d %q %q", code, out, errOut)
+	}
+	out, _, code = orai(t, project, "", "", "setup", "--no-tools")
+	if code != 0 || strings.Contains(out, "(default)") || strings.Contains(out, "> ") {
+		t.Fatalf("a non-terminal setup asked: %d %q", code, out)
+	}
+	if after, _ := os.ReadFile(filepath.Join(project, "orai.toml")); string(after) != string(before) {
+		t.Fatal("orai.toml changed")
+	}
+	// The run that made the project is recorded and listed; --restore undoes it.
+	out, _, code = orai(t, project, "", "", "setup", "--backups")
+	if code != 0 || !strings.Contains(out, "change(s): ") || !strings.Contains(out, "orai.toml") {
+		t.Fatalf("--backups: %d %q", code, out)
+	}
+	if _, errOut, code := orai(t, project, "", "", "setup", "--restore", "20000101T000000"); code != 2 || !strings.Contains(errOut, "--backups") {
+		t.Fatalf("unknown stamp: %d %q", code, errOut)
+	}
+}
