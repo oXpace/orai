@@ -30,6 +30,7 @@ import (
 	"github.com/oXpace/orai/internal/providers"
 	"github.com/oXpace/orai/internal/scaffold"
 	"github.com/oXpace/orai/internal/state"
+	"github.com/oXpace/orai/internal/version"
 )
 
 // MCPServers returns the per-process MCP entries for a role (wired to the shelf and the
@@ -230,8 +231,23 @@ const hookCommand = "command -v orai >/dev/null 2>&1 || exit 0; exec orai _captu
 // HookCommand is the hook command for a project's roles: the same for all of them.
 func HookCommand(*project.Project) string { return hookCommand }
 
+// hookVersion is what `orai version` prints for the orai at path, run in dir as the
+// hook would be; "" when it cannot tell within a few seconds.
+var hookVersion = func(path, dir string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "version")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // hookBinary finds the orai the hook command will run, on PATH as the provider inherits
-// it; "" when there is none.
+// it; "" when there is none. The path is not resolved: it may be a version manager's
+// shim, which only reaches orai when run under its own name.
 var hookBinary = func() string {
 	path, err := exec.LookPath("orai")
 	if err != nil {
@@ -240,10 +256,18 @@ var hookBinary = func() string {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		return resolved
+	return path // unresolved: a shim must be run as itself to reach orai
+}
+
+// sameFile reports whether two paths name the same file once links are resolved.
+func sameFile(a, b string) bool {
+	if ra, err := filepath.EvalSymlinks(a); err == nil {
+		a = ra
 	}
-	return path
+	if rb, err := filepath.EvalSymlinks(b); err == nil {
+		b = rb
+	}
+	return a == b
 }
 
 // ProviderArgs returns the provider argv and the session id bound before launch (Claude fresh).
@@ -580,8 +604,15 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	if GuidanceStale(p) {
 		screen.warn(staleGuidance)
 	}
-	if hookOrai != Executable() {
-		screen.warn("hook은 PATH의 다른 orai가 처리: " + hookOrai)
+	// The orai on PATH may be a version manager's shim (mise links it to mise itself), so
+	// a different path proves nothing: ask it which version it runs.
+	if !sameFile(hookOrai, Executable()) {
+		switch other := hookVersion(hookOrai, cwd); {
+		case other == "":
+			screen.warn("PATH의 orai를 실행하지 못함 → hook이 대화를 기록하지 못할 수 있음: " + hookOrai)
+		case other != "orai "+version.String():
+			screen.warn("hook은 PATH의 다른 orai가 처리: " + other + " (" + hookOrai + ")")
+		}
 	}
 	cmd := exec.Command(binary, args[1:]...)
 	cmd.Dir, cmd.Env = cwd, env

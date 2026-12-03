@@ -191,10 +191,16 @@ func (c *Channel) ownerPID() string {
 	return "?"
 }
 
-// registered reports whether the role's state names this channel's run.
+// registered reports whether the role's state names this channel's run. A state that
+// cannot be read (missing, or caught mid-write) says nothing against it: only a state
+// naming another run retires the channel.
 func (c *Channel) registered() bool {
-	current, _ := state.ReadJSON(c.files().State())
-	return current != nil && current["nonce"] == c.Nonce
+	current, err := state.ReadJSON(c.files().State())
+	if err != nil || current == nil {
+		return true
+	}
+	nonce, ok := current["nonce"].(string)
+	return !ok || nonce == c.Nonce
 }
 
 // setError records a changed error ("" clears it) and persists it once per change.

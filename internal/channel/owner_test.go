@@ -278,3 +278,16 @@ func TestTheChannelHoldsPassiveMessagesForTheNextNotification(t *testing.T) {
 		return len(notified) == 2
 	})
 }
+
+// A role state that cannot be read does not retire the channel.
+func TestAnUnreadableRoleStateDoesNotRetireTheChannel(t *testing.T) {
+	fastRetry(t)
+	dir, mail := t.TempDir(), &sharedMail{}
+	a := startPeer(t, dir, "n1", mail) // no role state written
+	a.ready()
+	a.waitState("ready", true)
+	mail.set("m1")
+	if got := a.notification(3 * time.Second); got != "새 메시지\nIDs: m1" {
+		t.Fatalf("notification %q", got)
+	}
+}

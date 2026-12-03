@@ -456,13 +456,8 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 					fmt.Fprintln(stdout, "no roles in orai.toml; `orai setup --role NAME=PROVIDER` adds one")
 					return 0, nil
 				}
-				for i, name := range names {
-					if i > 0 {
-						fmt.Fprintln(stdout)
-					}
-					if err := runtime.StatusRole(p, name, stdout); err != nil {
-						return 1, err
-					}
+				if err := runtime.StatusRoles(p, stdout); err != nil {
+					return 1, err
 				}
 				return 0, nil
 			case 1:

@@ -168,3 +168,22 @@ func roleCheck(t *testing.T, f fixture, name string) doctor.Check {
 	t.Fatalf("no role.%s check", name)
 	return doctor.Check{}
 }
+
+// A channel whose role state cannot be read keeps notifying; only a state naming
+// another run retires it (see channel.registered). Text status reads each worktree's
+// OpenSpec progress once for all roles.
+func TestTextStatusReadsOpenSpecOncePerWorktree(t *testing.T) {
+	clearOraiEnv(t)
+	p := writeProject(t, t.TempDir(), twoRoles+"\n[integrations.openspec]\n")
+	if err := os.MkdirAll(filepath.Join(p.Root, "openspec"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runs := fakeOpenSpecList(t, `{"changes":[]}`, false)
+	var out bytes.Buffer
+	if err := StatusRoles(p, &out); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(runs); strings.Count(string(data), "run") != 1 || strings.Count(out.String(), "작업    -") != 2 {
+		t.Fatalf("runs %q\n%s", data, out.String())
+	}
+}
