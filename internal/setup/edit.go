@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/oXpace/orai/internal/backup"
 )
 
 // Line edits on files people also edit by hand: only the lines named change, the rest
@@ -175,9 +177,9 @@ func RemovePromptHook(data []byte, tool string) ([]byte, bool, error) {
 	if len(hooks) == 0 {
 		delete(settings, "hooks")
 	}
-	out, err := json.MarshalIndent(settings, "", "  ")
+	out, err := backup.JSON(settings)
 	if err != nil {
 		return nil, false, err
 	}
-	return append(out, '\n'), true, nil
+	return out, true, nil
 }

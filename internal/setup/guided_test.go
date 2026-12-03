@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oXpace/orai/internal/backup"
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/scaffold"
@@ -302,5 +303,87 @@ func TestOverlapsAreRemovedOneByOneWithABackup(t *testing.T) {
 	run := filepath.Join(root, ".orai", "backups", runs[len(runs)-1])
 	if _, err := os.Stat(filepath.Join(run, ".claude", "skills", "openspec-propose", "SKILL.md")); err != nil {
 		t.Fatalf("skill not in the backup: %v", err)
+	}
+}
+
+// The preset and hand-named roles reach orai.toml; an engine written to orai.toml rides
+// together with a new table in one edit.
+func TestRolesAndASharedEngineChangeAreApplied(t *testing.T) {
+	fakeHome(t)
+	root := newProject(t)
+	h := &harness{}
+	// pin: no, roles: preset, engine: Enter, then proceed.
+	if _, err := setup.RunGuided(root, scaffold.Options{}, false, h.guide("\n2\n\n\n"), nil, noDiagnosis); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, project.ConfigName))
+	if !strings.Contains(string(data), "[roles.manager]") || !strings.Contains(string(data), "[roles.engineer]") {
+		t.Fatalf("preset roles missing:\n%s", data)
+	}
+
+	named := newProject(t, "integrations.codegraph")
+	h = &harness{}
+	// pin: no, roles: by hand (one bad line, one good), engine: switch to QMD in orai.toml,
+	// codegraph: add, proceed.
+	input := "\n3\nbad line\nlead=codex\n\n2\n2\n2\n\n"
+	if _, err := setup.RunGuided(named, scaffold.Options{}, false, h.guide(input), nil, noDiagnosis); err != nil {
+		t.Fatalf("%v\n%s", err, h.out.String())
+	}
+	data, _ = os.ReadFile(filepath.Join(named, project.ConfigName))
+	text := string(data)
+	if !strings.Contains(text, "[roles.lead]") || !strings.Contains(text, "engine = \"qmd\"") || !strings.Contains(text, "\n[integrations.codegraph]\n") {
+		t.Fatalf("orai.toml:\n%s\n%s", text, h.out.String())
+	}
+}
+
+// Scenario: schema 1을 정리하지 않으면 setup은 지금처럼 멈춘다.
+func TestDecliningAnEarlyLeftoverStopsSetup(t *testing.T) {
+	fakeHome(t)
+	root := resolvePath(t, t.TempDir())
+	os.WriteFile(filepath.Join(root, project.ConfigName), []byte("schema = 1\n"), 0o644)
+	h := &harness{}
+	g := h.guide("\n" + strings.Repeat("\n", 10))
+	g.Migrations = func(string) []setup.Leftover {
+		return []setup.Leftover{{ID: "config-schema-1", Early: true, Summary: "schema 1", Plan: "convert",
+			Apply: func(*backup.Run) error { return nil }}}
+	}
+	var early setup.ErrEarlyLeftover
+	if _, err := setup.RunGuided(root, scaffold.Options{}, false, g, nil, noDiagnosis); !errors.As(err, &early) {
+		t.Fatalf("err %v", err)
+	}
+	if strings.Contains(h.out.String(), "Add some?") {
+		t.Fatal("kept asking after the early leftover was declined")
+	}
+}
+
+// A leftover that fails halfway leaves its files as they were.
+func TestAFailedLeftoverIsPutBack(t *testing.T) {
+	fakeHome(t)
+	root := newProject(t)
+	one, two := filepath.Join(root, "one.json"), filepath.Join(root, "two.json")
+	os.WriteFile(one, []byte("first\n"), 0o644)
+	h := &harness{}
+	g := h.guide("\n\n\n2\n\n")
+	g.Migrations = func(string) []setup.Leftover {
+		return []setup.Leftover{{ID: "broken", Summary: "two files", Plan: "rewrite both",
+			Apply: func(run *backup.Run) error {
+				kept, _ := run.Save(one)
+				os.WriteFile(one, []byte("changed\n"), 0o644)
+				run.Changed(one, backup.OpEdit, kept, []byte("changed\n"))
+				return os.ErrPermission // the second file fails
+			}}}
+	}
+	code, err := setup.RunGuided(root, scaffold.Options{}, false, g, nil, noDiagnosis)
+	if err != nil || code != 1 {
+		t.Fatalf("code %d err %v", code, err)
+	}
+	if data, _ := os.ReadFile(one); string(data) != "first\n" {
+		t.Fatalf("one.json %q", data)
+	}
+	if _, err := os.Stat(two); !os.IsNotExist(err) {
+		t.Fatal("two.json appeared")
+	}
+	if !strings.Contains(h.out.String(), "was put back") {
+		t.Fatalf("output:\n%s", h.out.String())
 	}
 }

@@ -663,6 +663,10 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			fmt.Fprintln(stdout, err.Error())
 			return 1, nil
 		}
+		var early setup.ErrEarlyLeftover
+		if errors.As(err, &early) {
+			return exitUsage, usagef("%v", err)
+		}
 		return code, err
 	}
 	return setup.Run(root, opts, o.flag("dry-run"), !o.flag("no-tools"), stdout, steps, diagnose)
@@ -705,17 +709,24 @@ func runBackups(o options, stdout io.Writer) (int, error) {
 			return exitUsage, usagef("--%s does not go with --backups or --restore", other)
 		}
 	}
-	root := o.get("project")
-	if root == "" {
+	// The folder is found as setup finds it, not by its orai.toml: undoing the run that
+	// made orai.toml leaves none, and that restore must still be listed and undone.
+	var located string
+	if explicit := o.get("project"); explicit != "" {
+		abs, err := filepath.Abs(explicit)
+		if err != nil {
+			return 1, err
+		}
+		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+			abs = resolved
+		}
+		located = abs
+	} else {
 		cwd, err := os.Getwd()
 		if err != nil {
 			return 1, err
 		}
-		root = cwd
-	}
-	located, err := project.Locate(root)
-	if err != nil {
-		return 1, err
+		located = project.SetupTarget(cwd)
 	}
 	if o.flag("backups") {
 		runs, err := backup.List(located)

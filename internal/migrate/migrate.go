@@ -71,7 +71,7 @@ func Find(root string) []setup.Leftover {
 		found = append(found, setup.Leftover{ID: "shelf-registration-left", Since: "0.7.0", Owner: "shelf.registration",
 			Summary: "the built-in search is in use, but " + strings.Join(where, ", ") + " still registers a shelf MCP server",
 			Plan:    "remove that entry and nothing else (" + strings.Join(where, ", ") + " is shared: commit the change)",
-			Apply:   func(run *backup.Run) error { return removeRegistrations(run, root, regs) }})
+			Apply:   func(run *backup.Run) error { return removeRegistrations(run, p.Root, regs) }})
 	}
 	if pid := shelf.LeftoverServer(p); pid > 0 {
 		found = append(found, setup.Leftover{ID: "shelf-server-left", Since: "0.7.0",
@@ -152,11 +152,11 @@ func removeRegistrations(run *backup.Run, root string, regs []shelf.Registration
 			for _, name := range names {
 				delete(servers, name)
 			}
-			out, err := json.MarshalIndent(doc, "", "  ")
+			out, err := backup.JSON(doc)
 			if err != nil {
 				return err
 			}
-			edited = append(out, '\n')
+			edited = out
 		}
 		if err := rewrite(run, path, edited); err != nil {
 			return err

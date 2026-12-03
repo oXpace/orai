@@ -32,8 +32,14 @@ func (g *Guide) askLeftover(a *answers, l Leftover) error {
 	}
 	pick, err := g.choose(fmt.Sprintf("Left from an older Orai (%s): %s\n  Applying: %s", l.Since, l.Summary, l.Plan),
 		[]string{"Leave it", "Apply (originals are kept in the backup)"}, 0)
-	if err != nil || pick == 0 {
+	if err != nil {
 		return err
+	}
+	if pick == 0 {
+		if l.Early {
+			return ErrEarlyLeftover{l}
+		}
+		return nil
 	}
 	if l.Choose != nil {
 		if l, err = l.Choose(g); err != nil {
@@ -44,10 +50,27 @@ func (g *Guide) askLeftover(a *answers, l Leftover) error {
 	return nil
 }
 
-// applyLeftover applies a picked leftover.
+// applyLeftover applies a picked leftover. One that fails halfway is put back from the
+// run's backups, so a leftover is either applied or left as it was.
 func applyLeftover(run *backup.Run, l Leftover) error {
 	if l.Apply == nil {
 		return nil
 	}
-	return l.Apply(run)
+	mark := run.Mark()
+	err := l.Apply(run)
+	if err != nil {
+		if undoErr := run.Undo(mark); undoErr != nil {
+			return fmt.Errorf("%v; putting it back also failed: %v", err, undoErr)
+		}
+		return fmt.Errorf("%v; what it had changed was put back", err)
+	}
+	return nil
+}
+
+// ErrEarlyLeftover is a leftover left in place that keeps the settings from being read
+// (schema 1): setup stops there, as it does without asking.
+type ErrEarlyLeftover struct{ Leftover Leftover }
+
+func (e ErrEarlyLeftover) Error() string {
+	return e.Leftover.Summary + "; setup cannot go on without it (" + e.Leftover.Plan + ")"
 }

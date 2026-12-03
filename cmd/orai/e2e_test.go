@@ -340,3 +340,38 @@ func TestSetupAsksNothingWithoutATerminal(t *testing.T) {
 		t.Fatalf("unknown stamp: %d %q", code, errOut)
 	}
 }
+
+// Scenario: 백업으로 되돌린다 — undoing the run that made the project, then that undo.
+func TestRestoringTheFirstSetupCanBeUndone(t *testing.T) {
+	project := filepath.Join(t.TempDir(), "app")
+	_ = os.Mkdir(project, 0o755)
+	if _, errOut, code := orai(t, project, "", "", "setup", "--no-tools"); code != 0 {
+		t.Fatalf("setup: %d %s", code, errOut)
+	}
+	entries, _ := os.ReadDir(filepath.Join(project, ".orai", "backups"))
+	if len(entries) != 1 {
+		t.Fatalf("runs %v", entries)
+	}
+	first := entries[0].Name()
+	out, errOut, code := orai(t, project, "", "", "setup", "--restore", first)
+	if code != 0 {
+		t.Fatalf("restore: %d %q %q", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(project, "orai.toml")); !os.IsNotExist(err) {
+		t.Fatal("orai.toml still there")
+	}
+	start := strings.Index(out, "kept as ")
+	if start < 0 {
+		t.Fatalf("no new run named: %q", out)
+	}
+	undo := strings.Fields(out[start+len("kept as "):])[0]
+	if out, _, code := orai(t, project, "", "", "setup", "--backups"); code != 0 || !strings.Contains(out, "restore of "+first) {
+		t.Fatalf("--backups without orai.toml: %d %q", code, out)
+	}
+	if out, errOut, code := orai(t, project, "", "", "setup", "--restore", undo); code != 0 {
+		t.Fatalf("restore the restore: %d %q %q", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(project, "orai.toml")); err != nil {
+		t.Fatal("orai.toml did not come back")
+	}
+}

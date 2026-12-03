@@ -461,17 +461,20 @@ func RunGuided(root string, opts scaffold.Options, tools bool, g *Guide,
 			}
 			mark(out, "✓", style.Green, "Applied: "+fix.ID)
 		}
+		pinned := false
 		if a.pin != "" {
 			if err := pin(root, run, g, a.pin); err != nil {
 				mark(out, "✗", style.Red, "mise use --pin "+a.pin+": "+err.Error())
 				failed = true
 			} else {
+				pinned = true
 				mark(out, "✓", style.Green, "Pinned Orai: mise use --pin "+a.pin)
 			}
 		}
 		for _, note := range notes {
-			// Setup's own pin advice says less than the guided one when mise is missing.
-			if strings.Contains(note, "does not pin Orai") && hasNote(a.notes, "mise is not installed") {
+			// Setup's own pin advice: said better by the guided note when mise is missing,
+			// and no longer true once the pin was made.
+			if strings.Contains(note, "does not pin Orai") && (hasNote(a.notes, "mise is not installed") || pinned) {
 				continue
 			}
 			a.notes = append(a.notes, note)

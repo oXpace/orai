@@ -213,9 +213,14 @@ func (r *Run) Move(path string) error {
 	return nil
 }
 
-// Close writes the manifest when the run recorded anything.
+// Close writes the manifest when the run recorded anything. A folder that holds only
+// copies and no entry (a step failed after keeping its original) is removed, so it is
+// not mistaken for a backup from before 0.10.
 func (r *Run) Close() error {
 	if len(r.Manifest.Entries) == 0 {
+		if r.Folder != "" {
+			return os.RemoveAll(r.Folder)
+		}
 		return nil
 	}
 	dir, err := r.folder()
@@ -373,4 +378,49 @@ func ReadManifest(folder string) (Manifest, error) {
 		return m, err
 	}
 	return m, json.Unmarshal(data, &m)
+}
+
+// Mark is the number of entries so far, for Undo.
+func (r *Run) Mark() int { return len(r.Manifest.Entries) }
+
+// Undo reverses the entries recorded since mark (a step that failed halfway) and drops
+// them from the run: rewritten files get their originals back, made files go, moved
+// items come back. It returns the first error it meets, after trying every entry.
+func (r *Run) Undo(mark int) error {
+	var first error
+	keep := func(err error) {
+		if err != nil && first == nil {
+			first = err
+		}
+	}
+	for i := len(r.Manifest.Entries) - 1; i >= mark; i-- {
+		e := r.Manifest.Entries[i]
+		path := r.Abs(e.Path)
+		switch e.Op {
+		case OpCreate:
+			keep(os.RemoveAll(path))
+		case OpUpdate, OpEdit:
+			if e.Backup != "" {
+				os.Remove(path)
+				keep(copyItem(filepath.Join(r.Folder, filepath.FromSlash(e.Backup)), path))
+			}
+		case OpMove:
+			keep(moveItem(filepath.Join(r.Folder, filepath.FromSlash(e.Backup)), path))
+		}
+	}
+	r.Manifest.Entries = r.Manifest.Entries[:mark]
+	return first
+}
+
+// JSON encodes settings for a file people read: two-space indentation and <, > and &
+// left as they are.
+func JSON(value any) ([]byte, error) {
+	var buf strings.Builder
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(value); err != nil {
+		return nil, err
+	}
+	return []byte(buf.String()), nil
 }
