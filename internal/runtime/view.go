@@ -174,11 +174,30 @@ func (v view) warn(text string) {
 
 // StatusRole prints one role as a table, from the same values as the status JSON.
 func StatusRole(p *project.Project, name string, out io.Writer) error {
+	return statusRole(p, name, out, progressCache{})
+}
+
+// StatusRoles prints every role's table, as `orai status` shows them, reading each
+// worktree's OpenSpec progress once.
+func StatusRoles(p *project.Project, out io.Writer) error {
+	work := progressCache{}
+	for i, name := range p.Config.RoleNames() {
+		if i > 0 {
+			fmt.Fprintln(out)
+		}
+		if err := statusRole(p, name, out, work); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func statusRole(p *project.Project, name string, out io.Writer, work progressCache) error {
 	role, err := findRole(p, name)
 	if err != nil {
 		return err
 	}
-	item := roleStatus(p, role, progressCache{})
+	item := roleStatus(p, role, work)
 
 	run, notify := "실행 중", "-"
 	if item.Running {
