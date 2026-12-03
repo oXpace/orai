@@ -624,6 +624,28 @@ func TestChildEnvKeepsOpenSpecTelemetryOffUnlessTheProjectTurnsItOn(t *testing.T
 	}
 }
 
+// CodeGraph's usage reporting follows the same rule as OpenSpec's.
+func TestChildEnvKeepsCodegraphTelemetryOffUnlessTheProjectTurnsItOn(t *testing.T) {
+	clearOraiEnv(t)
+	t.Setenv("CODEGRAPH_TELEMETRY", "1")
+	for _, tc := range []struct{ extra, want string }{
+		{"", "1"},
+		{"\n[integrations.codegraph]\n", "0"},
+		{"\n[integrations.codegraph]\ntelemetry = true\n", "1"},
+	} {
+		p := writeProject(t, t.TempDir(), twoRoles+tc.extra)
+		var values []string
+		for _, kv := range childEnv(p, p.Config.Roles["lead"], "n1") {
+			if value, ok := strings.CutPrefix(kv, "CODEGRAPH_TELEMETRY="); ok {
+				values = append(values, value)
+			}
+		}
+		if len(values) != 1 || values[0] != tc.want {
+			t.Errorf("with %q: CODEGRAPH_TELEMETRY = %v, want [%s]", tc.extra, values, tc.want)
+		}
+	}
+}
+
 func TestStatusCountsPendingWithoutConsuming(t *testing.T) {
 	f := newFixture(t)
 	root := mail.Root(f.p.MailRoot())

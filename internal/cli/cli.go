@@ -142,6 +142,11 @@ specs:
   openspec/config.yaml with test-first rules (only when there is none) and runs
   ` + "`openspec init --tools none`" + ` once (the Orai skill covers its workflow). Role sessions get
   OPENSPEC_TELEMETRY=0 unless the table says telemetry = true. Remove the table to opt out.
+
+code graph:
+  With [integrations.codegraph], role sessions and the codegraph server they get run
+  with CODEGRAPH_TELEMETRY=0 unless the table says telemetry = true. A CodeGraph daemon
+  already running keeps the setting it started with until it restarts.
 `
 
 const runHelp = `usage: orai run <role> [--fresh] [--dry-run] [--quiet] [--project PATH]

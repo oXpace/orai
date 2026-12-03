@@ -134,7 +134,12 @@ func (s *Shelf) ContextPlan() map[string]map[string]string {
 	return plan
 }
 
-type Codegraph struct{ SmokeSymbol string }
+// Codegraph declares the code graph. Telemetry is CodeGraph's own usage reporting, off
+// in role sessions and their codegraph server unless the project turns it on.
+type Codegraph struct {
+	SmokeSymbol string
+	Telemetry   bool
+}
 
 // OpenSpec declares the project's specs as OpenSpec (Fission-AI/OpenSpec) keeps them
 // under openspec/. Telemetry is OpenSpec's own usage reporting, off in role sessions and
@@ -574,13 +579,20 @@ func validate(raw map[string]any) (*Config, error) {
 			}
 		}
 		if value, ok := integrations["codegraph"]; ok {
-			c, err := table(value, "integrations.codegraph", "smoke_symbol")
+			c, err := table(value, "integrations.codegraph", "smoke_symbol", "telemetry")
 			if err != nil {
 				return nil, err
 			}
 			cfg.Codegraph = &Codegraph{}
 			if cfg.Codegraph.SmokeSymbol, err = optionalText(c, "smoke_symbol", "integrations.codegraph.smoke_symbol"); err != nil {
 				return nil, err
+			}
+			if raw, present := c["telemetry"]; present {
+				on, isBool := raw.(bool)
+				if !isBool {
+					return nil, errorf("integrations.codegraph.telemetry must be true or false")
+				}
+				cfg.Codegraph.Telemetry = on
 			}
 		}
 		if value, ok := integrations["openspec"]; ok {

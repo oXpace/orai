@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/oXpace/orai/internal/codegraph"
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/mail"
@@ -421,12 +422,16 @@ func RoleIdentity() (string, error) {
 // foreign context inherited from another project's shell must never reach a role.
 func childEnv(p *project.Project, role config.Role, nonce string) []string {
 	var env []string
-	extra := openspec.Env(p.Config.OpenSpec)
+	spec, graph := openspec.Env(p.Config.OpenSpec), codegraph.Env(p.Config.Codegraph)
+	extra := append(append([]string{}, spec...), graph...)
 	for _, kv := range os.Environ() {
 		if strings.HasPrefix(kv, "AM_") || strings.HasPrefix(kv, "AMQ_GLOBAL_ROOT=") || strings.HasPrefix(kv, "ORAI_") {
 			continue
 		}
-		if len(extra) > 0 && strings.HasPrefix(kv, "OPENSPEC_TELEMETRY=") {
+		if len(spec) > 0 && strings.HasPrefix(kv, "OPENSPEC_TELEMETRY=") {
+			continue
+		}
+		if len(graph) > 0 && strings.HasPrefix(kv, codegraph.TelemetryVar+"=") {
 			continue
 		}
 		env = append(env, kv)
@@ -437,7 +442,8 @@ func childEnv(p *project.Project, role config.Role, nonce string) []string {
 		"ORAI_SESSION="+p.Config.Session, "ORAI_MAIL_ROOT="+root,
 		// The mailbox is AMQ-compatible; these let `amq` itself work inside a role session.
 		"AM_ROOT="+root, "AM_BASE_ROOT="+filepath.Dir(root), "AM_ME="+role.Name, "AM_SESSION="+p.Config.Session)
-	// OpenSpec's usage reporting stays off in a role session unless the project turned it on.
+	// OpenSpec's and CodeGraph's usage reporting stay off in a role session unless the
+	// project turned them on.
 	return append(env, extra...)
 }
 

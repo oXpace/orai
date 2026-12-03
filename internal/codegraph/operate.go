@@ -28,6 +28,18 @@ var runStreaming = func(out io.Writer, argv []string, cwd string) error {
 	return nil
 }
 
+// TelemetryVar is CodeGraph's switch for its own usage reporting.
+const TelemetryVar = "CODEGRAPH_TELEMETRY"
+
+// Env is what a role session gets for CodeGraph: usage reporting off unless the project
+// turned it on. Nil when the code graph is not declared or telemetry is on.
+func Env(cfg *config.Codegraph) []string {
+	if cfg == nil || cfg.Telemetry {
+		return nil
+	}
+	return []string{TelemetryVar + "=0"}
+}
+
 // environment is the process environment for codegraph. Orai never turns on anything
 // the user did not; it passes the environment through as it is.
 func environment() []string { return os.Environ() }
@@ -162,6 +174,11 @@ func MCPServers(p *project.Project, role config.Role) map[string]map[string]any 
 		return servers
 	}
 	entry := map[string]any{"command": binary, "args": []string{"serve", "--mcp", "--path", dir}}
+	// Codex does not hand an MCP server the whole parent environment, so the setting
+	// rides on the server definition as well as on the session's own environment.
+	if env := Env(p.Config.Codegraph); len(env) > 0 {
+		entry["env"] = map[string]any{TelemetryVar: "0"}
+	}
 	if role.Provider == "codex" {
 		entry["startup_timeout_sec"] = 30
 		entry["tool_timeout_sec"] = 120
