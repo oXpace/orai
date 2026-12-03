@@ -20,6 +20,10 @@ import (
 	"github.com/oXpace/orai/internal/style"
 )
 
+// Leftovers finds what older versions left behind (wired by the CLI to the migrate
+// package; nil in tests that do not need it).
+var Leftovers func(root string) []Leftover
+
 // Run plans and applies `orai setup` on root, then reports tool steps and a diagnosis to
 // out. It returns the exit code (1 when a tool step failed) and an error when planning,
 // applying or loading failed outright; the caller prints errors (a *scaffold.Conflict is
@@ -40,6 +44,12 @@ func Run(
 	actions, notes, err := scaffold.Plan(root, opts)
 	if err != nil {
 		return 1, err
+	}
+	// Left from older versions: told, never applied without a person at a terminal.
+	if Leftovers != nil {
+		for _, l := range Leftovers(root) {
+			notes = append(notes, fmt.Sprintf("left from an older Orai (%s, since %s): %s; `orai setup` in a terminal can apply it", l.ID, l.Since, l.Summary))
+		}
 	}
 
 	fmt.Fprintf(out, "Project: %s\n", style.Paint(style.Enabled(out), style.Bold, root))

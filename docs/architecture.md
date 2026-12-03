@@ -67,7 +67,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   roles/<role>.channel.lock                     Claude 역할의 알리는 채널 하나 (flock)
   roles/<role>.channel.standby.json             잠금을 기다리는 같은 역할의 다른 채널 (pid/nonce별 항목)
   history/                  --fresh나 /clear로 교체된 이전 상태
-  backups/<stamp>/          setup이 수정한 파일의 원본
+  backups/<stamp>/          setup 실행 하나가 바꾼 것: 원본(프로젝트 밖은 outside/<절대경로>)과 manifest.json
   shelf/                    QMD를 켰을 때 이 프로젝트 전용 설정·DB
   jobs/run.lock             job 실행 자리 (flock; mise와 task 자식에 상속, 내용은 보유 job ID)
   jobs/<ID>/job.json        job 기록: task, 역할, worktree, 상태, 시각, task 종료 코드, HEAD·내용 해시
@@ -80,6 +80,14 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
 ```
 
 모든 상태 파일은 임시 파일에 쓰고 fsync한 뒤 rename으로 원자적으로 교체하며, 권한은 0600으로 만든다. 메시지 배달은 `inbox/tmp`에 쓴 뒤 `link(2)`로 `inbox/new`에 게시하므로 기존 메시지를 덮어쓰지 않는다. 메시지 파일은 `---json` 머리말(schema, id, from, to, thread, subject, created, refs, priority, kind)과 본문으로 되어 있다. 1:1 thread 이름은 `p2p/<작은 handle>__<큰 handle>`이다. 답장은 원본의 thread를 잇고 refs에 원본 ID를 넣으며, question에는 answer, review_request에는 review_response, todo에는 status kind를 붙인다(AMQ 0.124.0과 같다). `inbox`(drain)와 `inbox <ID>`(read)는 메시지를 `cur/`로 옮기고 drained receipt를 남긴다. 옮긴 뒤 receipt 쓰기가 실패해도 메시지는 돌려주고(`receipt_error`), 그 메시지를 다음에 ID로 읽을 때 receipt를 쓴다. `inbox --headers`(`--peek`)와 알림은 목록만 읽으며, 알림은 파일 이름(`<id>.md`)에서 ID만 얻고 파일을 파싱하지 않는다. 파싱할 수 없는 파일은 목록에서 빠지고, drain이나 그 ID의 read가 원본 그대로 `dlq/new/`로 옮긴다(`dead_lettered`). 그래서 깨진 파일 하나가 뒤의 메시지나 알림을 막지 않는다. 배달·이동·dlq 이동은 파일과 함께 디렉터리도 fsync하고, dlq는 복사본을 만든 뒤 원본을 지운다.
+
+## setup 흐름과 되돌리기
+
+`orai setup`은 계획(`scaffold.Plan`, 쓰기 없음, 충돌이면 전부 거부) → 적용 → 도구 단계(OpenSpec, shelf, codegraph) → 진단 순서다. 적용은 실행마다 백업 실행 하나(`.orai/backups/<stamp>/`, 같은 초면 `-2`)로 기록된다. 바꾸기 전 원본을 그 폴더에 두고, `manifest.json`에 항목을 일어난 순서대로 적는다. 항목은 경로(프로젝트 안은 상대, 밖은 절대), 한 일(`create`, `update`, `edit`, `move`, `returned`, `run`), 원본의 백업 경로, setup이 남긴 내용의 해시(링크는 대상 문자열, 폴더는 트리)다. 바꾼 것이 없는 실행은 폴더를 만들지 않는다. `--restore <stamp>`는 항목을 거꾸로 되돌린다. 지금 상태를 먼저 새 실행(`restore_of`)으로 남겨 되돌리기도 되돌릴 수 있고, 해시가 달라진 항목(setup 뒤에 고친 파일)이나 자리를 다른 것이 차지한 항목은 건너뛴다. 옮긴 것은 복사해 되돌려 예전 실행의 기록을 온전히 둔다. 명령(git init, 서버 정지, `mise use`)은 되돌리지 않는다.
+
+**대화형 setup.** 표준 입력과 출력이 모두 터미널(문자 장치이고 `/dev/null`이 아님)이고, `CI`가 없고, 역할 세션 밖이고, `--dry-run`·`--no-interactive`가 없을 때만 묻는다. 에이전트가 부른 setup이 입력을 기다리거나 사용자 폴더를 바꾸지 않게 하려는 것이다. 질문은 번호 목록과 `> ` 한 줄 입력이다(외부 의존성 없음). 순서는 설정을 읽기 전에 처리할 흔적(schema 1), Orai 고정(`mise use --pin`, 릴리스 빌드이고 mise가 있을 때), 역할(선언된 역할과 `--role`·`--preset`이 없을 때), 문서 검색 엔진(이 컴퓨터만 `orai.local.toml` 또는 프로젝트 전체 `orai.toml`), 없는 연결 표(`[integrations.openspec]`, `[integrations.codegraph]`), 겹치는 외부 지침(프로젝트 것 다음 사용자 폴더 것, 항목마다), 버전 흔적이다. 모든 기본값은 지금 상태 유지라 Enter만 누르면 비대화형과 같은 파일이 된다. 다 물은 뒤 계획 전체를 한 번 보이고 진행·다시 고르기·취소를 받는다. 진행 전에는 아무것도 쓰지 않으며, 취소와 입력 끝은 종료 코드 1이다. 설정 파일은 다시 인코딩하지 않고 줄 단위로 고친다(키는 표 머리 바로 아래, 하위 표 앞). 고친 뒤 설정을 다시 읽어 깨졌으면 원본으로 되돌린다. 지시 블록은 짝이 맞는 표식 사이만, Claude 설정의 hook은 그 항목만 지우고(파일은 2칸 들여쓰기로 다시 쓴다), 스킬은 폴더나 링크째 백업으로 옮긴다(링크는 링크만).
+
+**버전 흔적(`internal/migrate`).** 예전 버전이 남긴 것을 마지막 setup 버전 같은 기록이 아니라 파일과 프로세스 상태로 감지한다. 그래서 몇 버전을 건너뛰었든, 어느 컴퓨터든 같은 답이 나오고, 정리한 흔적은 다시 감지되지 않는다. 목록은 코드의 평범한 slice이고 항목마다 ID, 생긴 버전, 설명, 적용 방법, 같은 증상을 이미 알리는 doctor 검사(Owner)가 있다. Owner가 있는 흔적은 그 검사의 다음 단계에 대화형 `orai setup`을 더하고, 없는 것만 `setup.migrations`에 모은다. 적용은 대화형 setup에서 고른 것만(기본은 적용 안 함), 같은 백업 실행에 기록해 `--restore`로 되돌릴 수 있다. 비대화형 setup은 참고 줄로만 알린다. 첫 목록: `config-schema-1`(두 줄만 바꿈), `shelf-registration-left`(내장 검색인데 `.mcp.json`·`.codex/config.toml`에 shelf 등록), `shelf-server-left`(내장 검색인데 QMD 서버가 떠 있음), `shelf-engine-unset`(엔진이 어디에도 없는데 색인이 있음, 엔진과 파일을 묻는다), `shelf-index-left`(내장 검색인데 `.orai/shelf`가 남음, 백업으로 옮김), `role-name-reserved`(안내만), `codegraph-pid-copied`(0.8.0이 복사한 PID 파일, 그 역할이 실행 중이면 적용하지 않음).
 
 ## 세션 수명주기
 

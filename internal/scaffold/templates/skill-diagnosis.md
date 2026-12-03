@@ -30,6 +30,8 @@
 | `orai.toml`의 `context`를 바꿨다 (QMD를 켠 경우) | `orai shelf recover` |
 | 생성 파일이나 설정이 어긋났다 | `orai setup` (바꿀 내용을 먼저 보려면 `orai setup --dry-run`) |
 | 저장된 대화의 재개가 거부된다 | 사용자가 `orai <역할> --fresh`로 새 대화를 시작한다 |
+| 겹치는 외부 지침(`guidance.overlap`)이나 예전 버전의 흔적(`setup.migrations`)이 있다 | 사용자에게 터미널에서 `orai setup`을 실행하라고 알린다. 항목마다 묻고 백업한 뒤 정리한다. 에이전트가 실행한 setup은 묻지도 바꾸지도 않는다 |
+| setup이 바꾼 것을 되돌린다 | `orai setup --backups`로 실행을 고르고 `orai setup --restore <시각>` (`--dry-run`으로 먼저 확인) |
 
 - 그 밖의 조치는 `orai doctor`의 "Next steps"를 따른다.
 - 명령별 항목은 `orai <명령> --help`에 있다.

@@ -21,6 +21,7 @@ import (
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/mail"
+	"github.com/oXpace/orai/internal/migrate"
 	"github.com/oXpace/orai/internal/openspec"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/runtime"
@@ -81,11 +82,38 @@ options:
 `
 
 const setupHelp = `usage: orai setup [--role NAME=PROVIDER[:WORKTREE] ... [--local]] [--preset NAME[:SLOT=ROLE,...]]
-                  [--branch NAME] [--dry-run] [--no-tools] [--project PATH]
+                  [--branch NAME] [--dry-run] [--no-tools] [--interactive | --no-interactive]
+                  [--project PATH]
+       orai setup --backups | --restore STAMP [--dry-run]
 
 Set up the project in this folder: Git repository, orai.toml, agent instructions,
 mailboxes, OpenSpec, project shelf and code graph, then a diagnosis. Safe to re-run: existing
 files are kept, and only what is missing is added.
+
+in a terminal:
+  Run by a person at a terminal (not in CI, not inside a role session, not --dry-run),
+  setup first asks, one numbered question at a time: pin this Orai with mise, add roles
+  (when none are declared), change the document search engine (this computer only, or
+  the whole project), add [integrations.openspec] or [integrations.codegraph], remove
+  other tools' guidance that repeats Orai's (OpenSpec and AMQ skills, CodeGraph's block
+  and prompt hook; items in your own folders affect every project), and apply what an
+  older Orai left behind. Every default keeps things as they are, so Enter throughout
+  does what a non-interactive setup does. It then shows the whole plan once and changes
+  nothing until you pick Proceed; Cancel or Ctrl-D changes nothing (exit 1).
+  --interactive         ask even when setup cannot tell a person is there (stdin must be
+                        a terminal; otherwise exit 2 before reading anything)
+  --no-interactive      never ask
+
+backups:
+  Every run that changes something keeps what it replaced in .orai/backups/<stamp>/
+  with a manifest.json of each change (made, rewritten, edited, moved, command run).
+  --backups             list the runs, newest first (runs from before 0.10 have no record
+                        and cannot be restored)
+  --restore STAMP       undo that run in reverse: rewritten files back, moved items back,
+                        made files removed. What is there now is kept first as a new run,
+                        so a restore can be undone too. An item changed since setup left
+                        it is skipped (exit 1); commands such as a server stop are not
+                        undone. With --dry-run it only shows the plan.
 
 roles:
   --role NAME=PROVIDER[:WORKTREE]
@@ -194,6 +222,11 @@ marks: ✓ healthy   ✗ blocked/unsupported   ! degraded/not-ready
 
 exit codes: 0 healthy, 1 something needs attention, 2 usage or orai.toml error,
 3 a core component (provider CLI, login, mailboxes) is blocked.
+
+setup.migrations lists what an older Orai left behind that no other check reports
+(a copied code graph PID file, a QMD index the built-in search no longer uses);
+checks that already report such a leftover (project, shelf.registration,
+shelf.engine) say that ` + "`orai setup`" + ` in a terminal settles it.
 
 What --deep verifies is set in orai.toml:
   [integrations.shelf.smoke]      lex / vec: two queries; expect: the document
@@ -339,6 +372,7 @@ var commandHelp = map[string]string{
 }
 
 func init() {
+	setup.Leftovers = migrate.Find
 	runtime.MCPServers = func(p *project.Project, role config.Role) map[string]map[string]any {
 		servers := shelf.MCPServers(p, role.Provider)
 		for name, entry := range codegraph.MCPServers(p, role) {
@@ -622,7 +656,7 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	diagnose := func(p *project.Project) []doctor.Check { return Diagnose(p, false) }
 	if guided {
 		g := &setup.Guide{In: bufio.NewReader(stdin), Out: stdout, Version: version.String(),
-			LookPath: exec.LookPath, MiseUse: miseUse, UsesQMD: shelf.UsesQMD,
+			LookPath: exec.LookPath, MiseUse: miseUse, UsesQMD: shelf.UsesQMD, Migrations: migrate.Find,
 			StopShelf: func(p *project.Project) error { return shelf.Lifecycle(p, "stop", io.Discard) }}
 		code, err := setup.RunGuided(root, opts, !o.flag("no-tools"), g, steps, diagnose)
 		if errors.Is(err, setup.ErrCancelled) {
@@ -757,7 +791,9 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	checks = append(checks, shelf.Diagnose(p, deep)...)
 	checks = append(checks, codegraph.Diagnose(p, deep)...)
 	checks = append(checks, openspec.Diagnose(p, deep)...)
-	return append(checks, scaffold.Diagnose(p.Root), scaffold.OverlapCheck(p.Root))
+	checks = append(checks, scaffold.Diagnose(p.Root), scaffold.OverlapCheck(p.Root))
+	found := migrate.Find(p.Root)
+	return append(migrate.Annotate(checks, found), migrate.Check(found))
 }
 
 func runDoctor(argv []string, stdout io.Writer) (int, error) {
@@ -782,8 +818,15 @@ func runDoctor(argv []string, stdout io.Writer) (int, error) {
 		checks = []doctor.Check{doctor.New("project", doctor.NotConfigured, err.Error(),
 			"`orai setup` (add roles with --role NAME=PROVIDER; see `orai setup --help`)").WithCore()}
 	case errors.As(err, &cfgErr):
-		checks = []doctor.Check{doctor.New("project", doctor.Blocked, err.Error(),
-			"Fix orai.toml; the message names the key").WithCore()}
+		next := "Fix orai.toml; the message names the key"
+		if located, lerr := project.Locate(target); lerr == nil {
+			for _, l := range migrate.Find(located) {
+				if l.Owner == "project" && l.Apply != nil {
+					next += "; or `orai setup` in a terminal converts it (" + l.Plan + "), keeping a backup"
+				}
+			}
+		}
+		checks = []doctor.Check{doctor.New("project", doctor.Blocked, err.Error(), next).WithCore()}
 	case err != nil:
 		return 1, err
 	default:

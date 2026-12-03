@@ -79,6 +79,11 @@ func (g *Guide) choose(question string, options []string, def int) (int, error) 
 	}
 }
 
+// Choose is choose for the questions other packages add (a leftover's own question).
+func (g *Guide) Choose(question string, options []string, def int) (int, error) {
+	return g.choose(question, options, def)
+}
+
 // line reads one line; the input ending is ErrCancelled.
 func (g *Guide) line(prompt string) (string, error) {
 	fmt.Fprint(g.Out, prompt)
@@ -156,7 +161,7 @@ func (g *Guide) ask(root string, base scaffold.Options) (*answers, error) {
 	if hasConfig {
 		cfg, _ = config.LoadWithLocal(configPath, filepath.Join(root, config.LocalName))
 	}
-	if len(base.Roles) == 0 && base.Preset == "" && (cfg == nil || len(cfg.Roles) == 0) {
+	if len(base.Roles) == 0 && base.Preset == "" && (!hasConfig || (cfg != nil && len(cfg.Roles) == 0)) {
 		pick, err := g.choose("No roles are declared. Add some?",
 			[]string{"No roles for now (search and diagnosis work without them)", "The manager-engineer preset (manager on Codex, engineer on Claude)", "Name them myself (NAME=PROVIDER[:WORKTREE], one per line)"}, 0)
 		if err != nil {
@@ -222,8 +227,9 @@ func (g *Guide) ask(root string, base scaffold.Options) (*answers, error) {
 		}
 	}
 
-	// 4, 5. OpenSpec and the code graph, for an orai.toml that lacks them.
-	if hasConfig {
+	// 4, 5. OpenSpec and the code graph, for an orai.toml that lacks them (and reads: an
+	// early leftover rewrites it first, and the next setup asks).
+	if hasConfig && cfg != nil {
 		text := string(shared)
 		for _, table := range []struct{ name, what string }{
 			{"integrations.openspec", "OpenSpec (specs and changes; setup runs `openspec init` when it is installed)"},
@@ -374,8 +380,14 @@ func RunGuided(root string, opts scaffold.Options, tools bool, g *Guide,
 			return 1, err
 		}
 		actions, _, err := planWith(root, a)
-		if err != nil {
+		if err != nil && !early(a) {
 			return 1, err
+		}
+		if err != nil {
+			// The settings cannot be read until the early leftover is applied; the rest of
+			// setup is planned and shown as it runs.
+			actions = nil
+			a.notes = append(a.notes, "the rest of setup runs once orai.toml reads again")
 		}
 		g.summary(root, a, actions)
 		pick, err := g.choose("Go ahead?", []string{"Proceed", "Choose again", "Cancel"}, 0)
@@ -603,6 +615,16 @@ func pin(root string, run *backup.Run, g *Guide, spec string) error {
 func hasNote(notes []string, part string) bool {
 	for _, n := range notes {
 		if strings.Contains(n, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// early reports whether a picked leftover must be applied before the settings read.
+func early(a *answers) bool {
+	for _, l := range a.fixes {
+		if l.Early {
 			return true
 		}
 	}
