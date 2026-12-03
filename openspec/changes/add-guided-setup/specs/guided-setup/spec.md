@@ -1,0 +1,104 @@
+## ADDED Requirements
+
+### Requirement: 터미널에서만 묻는다
+`orai setup`은 표준 입력과 표준 출력이 모두 대화형 터미널이고, `CI` 환경변수가 없고, 역할 세션 밖(`ORAI_ROLE`이 없음)이고, `--dry-run`과 `--no-interactive`가 없을 때만 질문해야 한다(SHALL). 그 밖에는 질문 없이 대화형 기능이 없던 때와 같은 파일 변경과 출력을 내야 한다(MUST). `--interactive`는 조건과 상관없이 질문하게 하되, 표준 입력이 터미널이 아니면 입력을 읽기 전에 종료 코드 2로 거부해야 한다(MUST).
+
+#### Scenario: 에이전트가 실행한 setup
+- **GIVEN** 표준 입력이 터미널이 아니다
+- **WHEN** `orai setup`을 실행한다
+- **THEN** 질문을 출력하지 않고 입력을 읽지 않으며, 바뀌는 파일은 대화형 기능이 없던 때와 같다
+
+#### Scenario: 역할 세션 안의 터미널
+- **GIVEN** `ORAI_ROLE`이 있는 환경의 터미널
+- **WHEN** `orai setup`을 실행한다
+- **THEN** 질문하지 않는다
+
+#### Scenario: 터미널 없이 강제
+- **GIVEN** 표준 입력이 파이프다
+- **WHEN** `orai setup --interactive`를 실행한다
+- **THEN** 종료 코드 2로 끝나고 아무것도 바꾸지 않는다
+
+### Requirement: 다 물은 뒤 한 번 확인하고 적용한다
+대화형 setup은 모든 질문에 답을 받은 뒤 적용할 변경 전체(파일, 실행할 명령, 걷어낼 항목과 백업 위치)를 보여 주고, 진행·다시 고르기·취소 중 하나를 받아야 한다(SHALL). 진행을 고르기 전에는 아무것도 바꾸지 않아야 하고(MUST), 취소나 입력 끝(EOF)은 아무것도 바꾸지 않고 종료 코드 1로 끝나야 한다(MUST).
+
+#### Scenario: 요약에서 취소
+- **WHEN** 모든 질문에 답한 뒤 요약에서 취소를 고른다
+- **THEN** 어떤 파일도 바뀌지 않고 실행된 명령도 없다
+
+#### Scenario: 질문 중 입력이 끝난다
+- **WHEN** 두 번째 질문에서 Ctrl-D를 누른다
+- **THEN** 아무것도 바꾸지 않고 종료 코드 1로 끝난다
+
+### Requirement: 기본값은 지금 상태 유지다
+각 질문은 번호 붙은 선택지와 기본값을 보여 주고, 빈 입력(Enter)은 기본값으로 받아야 한다(SHALL). 기본값은 setup이 대화형 기능 없이 하던 것 밖의 변경을 하지 않는 선택이어야 한다(MUST). 그래서 모든 질문과 요약에 Enter만 누른 결과는 비대화형 setup과 같아야 한다(MUST). 알 수 없는 입력에는 같은 질문을 다시 해야 한다(SHALL).
+
+#### Scenario: Enter만 누른다
+- **GIVEN** 같은 프로젝트의 두 복사본
+- **WHEN** 하나는 대화형에서 모든 질문에 Enter를, 다른 하나는 비대화형 `orai setup`을 실행한다
+- **THEN** 두 복사본의 파일이 같다
+
+#### Scenario: 잘못된 답
+- **WHEN** 선택지가 1~3인 질문에 `7`을 입력한다
+- **THEN** 같은 질문이 다시 나온다
+
+### Requirement: 옵션으로 준 답은 묻지 않는다
+`--role`, `--preset`으로 답이 정해진 질문(역할 구성)은 묻지 않고 그 값을 써야 한다(SHALL).
+
+#### Scenario: 역할을 옵션으로 준다
+- **GIVEN** 역할이 선언되지 않은 프로젝트
+- **WHEN** 터미널에서 `orai setup --role dev=claude`를 실행한다
+- **THEN** 역할 구성 질문이 나오지 않고 요약에 `dev`가 나온다
+
+### Requirement: Orai 고정을 묻는다
+프로젝트의 mise 설정에 Orai 고정이 없으면 대화형 setup은 지금 실행 중인 버전으로 고정할지 물어야 한다(SHALL). 고르면 `mise use --pin github:oXpace/orai@<실행 중인 버전>`을 실행하고, mise가 없으면 묻지 않고 설치 안내를 남겨야 한다(MUST). 고정이 있는데 실행 중인 버전과 다르면 묻지 않고 두 버전과 `mise install`을 알려야 한다(SHALL). 개발 빌드(버전에 `dev`가 든 것)와 Orai 소스 checkout에서는 묻지 않는다.
+
+#### Scenario: 고정이 없다
+- **GIVEN** `mise.toml`에 Orai가 없고 mise가 설치돼 있다
+- **WHEN** 대화형 setup에서 고정을 고르고 진행한다
+- **THEN** `mise use --pin github:oXpace/orai@<버전>`이 한 번 실행된다
+
+#### Scenario: 고정을 고르지 않는다
+- **WHEN** 고정 질문에 Enter를 누른다
+- **THEN** `mise`를 실행하지 않고 지금처럼 고정 안내 참고가 남는다
+
+### Requirement: 문서 검색 엔진을 묻는다
+대화형 setup은 지금 쓰이는 엔진(내장 검색 또는 QMD)을 보여 주고 바꿀지 물어야 한다(SHALL). 바꾸면 이 컴퓨터만(`orai.local.toml`)인지 프로젝트 전체(`orai.toml`)인지 묻고, 고른 파일의 `[integrations.shelf]`에 `engine`을 써야 한다(SHALL). QMD로 바꾸면 기존 shelf 단계가 색인과 서버를 준비하고, QMD가 없으면 설치 안내를 남겨야 한다(SHALL). 내장 검색으로 바꾸면 이 프로젝트의 QMD 서버를 멈춰야 하고(SHALL), 색인(`.orai/shelf`)은 남겨 둬야 한다(MUST).
+
+#### Scenario: QMD에서 내장 검색으로
+- **GIVEN** `engine = "qmd"`이고 QMD 서버가 떠 있다
+- **WHEN** 대화형 setup에서 내장 검색, 이 컴퓨터만을 고르고 진행한다
+- **THEN** `orai.local.toml`에 `engine = "builtin"`이 있고, 서버가 멈췄고, `.orai/shelf`는 남아 있고, `orai.toml`의 바이트는 같다
+
+#### Scenario: 엔진을 그대로 둔다
+- **WHEN** 엔진 질문에 Enter를 누른다
+- **THEN** 두 설정 파일 모두 바뀌지 않는다
+
+### Requirement: OpenSpec과 코드 그래프 연결을 묻는다
+`orai.toml`에 `[integrations.openspec]` 또는 `[integrations.codegraph]`가 없으면 대화형 setup은 그 표를 더할지 물어야 한다(SHALL). 더하면 `orai.toml` 끝에 빈 표를 더하고 기존 줄은 바꾸지 않아야 한다(MUST). 있는 표를 지우자고 묻지 않는다.
+
+#### Scenario: 표가 없는 기존 프로젝트
+- **GIVEN** `[integrations.openspec]`이 없는 `orai.toml`
+- **WHEN** 대화형 setup에서 OpenSpec 연결을 고르고 진행한다
+- **THEN** `orai.toml` 끝에 `[integrations.openspec]`이 더해지고 그 위의 줄은 바이트 단위로 같으며, 같은 실행의 OpenSpec 단계가 돈다
+
+### Requirement: 겹치는 외부 지침을 하나씩 묻는다
+대화형 setup은 doctor의 `guidance.overlap`이 찾은 항목을 프로젝트 것과 사용자 폴더 것으로 나눠, 항목마다 걷어낼지 물어야 한다(SHALL). 사용자 폴더 항목은 다른 프로젝트에도 영향이 있음을 질문에 적어야 한다(MUST). 걷어낼 때는 원본을 `.orai/backups/<시각>/`에 먼저 두고, 스킬은 폴더째 옮기고, 지시 블록은 표식 사이만, hook은 그 항목만 지워야 한다(MUST). 스킬이 심볼릭 링크면 링크만 옮기고 가리키는 폴더는 그 폴더의 항목으로 따로 물어야 한다(MUST). 표식 없는 내용과 다른 hook은 바꾸지 않는다.
+
+#### Scenario: 프로젝트의 OpenSpec 스킬
+- **GIVEN** 프로젝트에 `.claude/skills/openspec-propose`가 있다
+- **WHEN** 대화형 setup에서 그 항목을 걷어내고 진행한다
+- **THEN** 그 폴더는 `.orai/backups/<시각>/` 아래에 있고 원래 자리에 없다
+
+#### Scenario: 사용자 폴더의 CodeGraph 블록
+- **GIVEN** `~/.claude/CLAUDE.md`에 CodeGraph 표식 블록과 그 밖의 손글씨 내용이 있다
+- **WHEN** 대화형 setup에서 그 항목을 걷어내고 진행한다
+- **THEN** 표식 사이의 줄만 사라지고 나머지 바이트는 같으며, 원본이 백업에 있다
+
+#### Scenario: 다른 폴더를 가리키는 스킬 링크
+- **GIVEN** `~/.claude/skills/openspec`이 `~/.agents/skills/openspec`을 가리키는 링크다
+- **WHEN** 대화형 setup에서 `~/.claude/skills`의 항목만 걷어내고 `~/.agents/skills`의 항목은 남긴다
+- **THEN** 링크는 백업으로 옮겨지고 `~/.agents/skills/openspec`은 그대로다
+
+#### Scenario: 기본은 남긴다
+- **WHEN** 겹치는 항목의 질문마다 Enter를 누른다
+- **THEN** 어떤 외부 파일도 바뀌지 않는다
