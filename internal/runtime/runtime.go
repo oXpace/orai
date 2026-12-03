@@ -15,6 +15,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -610,7 +612,8 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 			return
 		}
 		notifier := &providers.CodexNotifier{Files: files, Nonce: nonce,
-			Pending: func() ([]string, error) { return root.Pending(role.Name) }, Queue: providers.CodexQueue(env)}
+			Pending: func() ([]string, error) { return root.Pending(role.Name) }, Queue: providers.CodexQueue(env),
+			Passive: func(id string) bool { return root.Passive(role.Name, id) }}
 		if err := root.Watch(ctx, role.Name, 2*time.Second, notifier.Step); err != nil {
 			ticker := time.NewTicker(2 * time.Second)
 			defer ticker.Stop()
@@ -680,6 +683,14 @@ type RoleStatus struct {
 	// they could not be read (never shown as an empty list).
 	Changes      *[]openspec.Change `json:"changes,omitempty"`
 	ChangesError string             `json:"changes_error,omitempty"`
+	// NotifiedPending counts the unread messages this run's notifier announced, and
+	// OldestNotifiedAt is when the oldest of them was first announced (Unix seconds).
+	// That Orai sent a notification says nothing about whether the conversation showed
+	// or handled it. StandbyChannels are the role's other live Claude channels, waiting
+	// for the one that notifies; while any is alive delivery_ready is false.
+	NotifiedPending  int     `json:"notified_pending,omitempty"`
+	OldestNotifiedAt float64 `json:"oldest_notified_at,omitempty"`
+	StandbyChannels  []int   `json:"standby_channels,omitempty"`
 
 	// Whether the delivery record, and so LastError, is of the current run. Not in the JSON.
 	deliveryOfThisRun bool
@@ -718,6 +729,9 @@ type progress struct {
 }
 
 func (c progressCache) of(p *project.Project, role config.Role) progress {
+	if c == nil {
+		return progress{}
+	}
 	dir := filepath.Join(p.Root, role.Worktree)
 	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = resolved
@@ -727,7 +741,9 @@ func (c progressCache) of(p *project.Project, role config.Role) progress {
 	}
 	var got progress
 	got.changes, got.ok, got.err = openspec.Progress(p.Config.OpenSpec, dir)
-	c[dir] = got
+	if c != nil {
+		c[dir] = got
+	}
 	return got
 }
 
@@ -745,12 +761,33 @@ func roleStatus(p *project.Project, role config.Role, work progressCache) RoleSt
 		item.LastError = delivery["last_error"]
 		item.deliveryOfThisRun = delivery["nonce"] == current["nonce"]
 	}
-	pending, err := pendingCount(mail.Root(p.MailRoot()), name)
+	root := mail.Root(p.MailRoot())
+	pending, err := pendingCount(root, name)
 	if err != nil {
 		item.MailError = err.Error()
 	}
 	item.Pending = pending
-	if got := work.of(p, role); got.ok {
+	if active && item.deliveryOfThisRun && root.Initialized() {
+		notified, _ := delivery["notified"].(map[string]any)
+		if ids, err := root.Pending(name); err == nil && len(notified) > 0 {
+			for _, id := range ids {
+				if at, ok := notified[id].(float64); ok {
+					item.NotifiedPending++
+					if item.OldestNotifiedAt == 0 || at < item.OldestNotifiedAt {
+						item.OldestNotifiedAt = at
+					}
+				}
+			}
+		}
+	}
+	if active && role.Provider == "claude" {
+		item.StandbyChannels = standbyChannels(files)
+		if len(item.StandbyChannels) > 0 {
+			item.DeliveryReady = false
+		}
+	}
+	// A nil cache leaves OpenSpec out (doctor needs only the delivery state).
+	if got := work.of(p, role); work != nil && got.ok {
 		if got.err != nil {
 			item.ChangesError = got.err.Error()
 		} else {
@@ -759,6 +796,36 @@ func roleStatus(p *project.Project, role config.Role, work progressCache) RoleSt
 		}
 	}
 	return item
+}
+
+// channelProcess reports whether pid is a live `orai _channel` (a pid in the standby
+// file may since have been reused by another program); tests replace it.
+var channelProcess = func(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	out, err := exec.Command("ps", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
+	return err == nil && strings.Contains(string(out), "_channel")
+}
+
+// standbyChannels lists the live Claude channels of the role that wait for the channel
+// lock, sorted by pid.
+func standbyChannels(files state.RoleFiles) []int {
+	entries, _ := state.ReadJSON(files.ChannelStandby())
+	seen := map[int]bool{}
+	var pids []int
+	for _, raw := range entries {
+		entry, _ := raw.(map[string]any)
+		number, _ := entry["pid"].(float64)
+		pid := int(number)
+		if seen[pid] || !channelProcess(pid) {
+			continue
+		}
+		seen[pid] = true
+		pids = append(pids, pid)
+	}
+	sort.Ints(pids)
+	return pids
 }
 
 // pendingCount is nil when the mailbox cannot be read; one not created yet has none.

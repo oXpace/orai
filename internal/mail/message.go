@@ -22,17 +22,20 @@ var Kinds = []string{"brainstorm", "review_request", "review_response", "questio
 
 // Header mirrors AMQ's message frontmatter (field order and tags included).
 type Header struct {
-	Schema       int            `json:"schema"`
-	ID           string         `json:"id"`
-	From         string         `json:"from"`
-	To           []string       `json:"to"`
-	Thread       string         `json:"thread"`
-	Subject      string         `json:"subject,omitempty"`
-	Created      string         `json:"created"`
-	Refs         []string       `json:"refs,omitempty"`
-	Priority     string         `json:"priority,omitempty"`
-	Kind         string         `json:"kind,omitempty"`
-	Labels       []string       `json:"labels,omitempty"`
+	Schema   int      `json:"schema"`
+	ID       string   `json:"id"`
+	From     string   `json:"from"`
+	To       []string `json:"to"`
+	Thread   string   `json:"thread"`
+	Subject  string   `json:"subject,omitempty"`
+	Created  string   `json:"created"`
+	Refs     []string `json:"refs,omitempty"`
+	Priority string   `json:"priority,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
+	Labels   []string `json:"labels,omitempty"`
+	// Notify is AMQ's notification intent: "passive" means the message need not start a
+	// turn on its own; anything else (or none) wakes the recipient.
+	Notify       string         `json:"notify,omitempty"`
 	Context      map[string]any `json:"context,omitempty"`
 	ReplyTo      string         `json:"reply_to,omitempty"`
 	ReplyProject string         `json:"reply_project,omitempty"`

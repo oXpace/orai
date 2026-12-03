@@ -1,0 +1,280 @@
+package channel
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/oXpace/orai/internal/state"
+)
+
+// Contract tests for keep-one-notifier-per-role (openspec notifications).
+
+// sharedMail is one role's inbox as several channels of that role see it.
+type sharedMail struct {
+	mu    sync.Mutex
+	ids   []string
+	wakes []func()
+}
+
+func (m *sharedMail) set(ids ...string) {
+	m.mu.Lock()
+	m.ids = ids
+	wakes := append([]func(){}, m.wakes...)
+	m.mu.Unlock()
+	for _, wake := range wakes {
+		wake()
+	}
+}
+
+type peer struct {
+	*session
+	stop func()
+}
+
+// startPeer runs a channel of role "design" with nonce in dir, on mail.
+func startPeer(t *testing.T, dir, nonce string, mail *sharedMail) *peer {
+	t.Helper()
+	c := &Channel{Role: "design", Nonce: nonce, Version: "test", StateDir: dir,
+		Pending: func() ([]string, error) {
+			mail.mu.Lock()
+			defer mail.mu.Unlock()
+			return append([]string(nil), mail.ids...), nil
+		},
+		Watch: func(ctx context.Context, wake func()) error {
+			mail.mu.Lock()
+			mail.wakes = append(mail.wakes, wake)
+			mail.mu.Unlock()
+			<-ctx.Done()
+			return nil
+		}}
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	s := &session{t: t, in: inW, lines: make(chan map[string]any, 64), done: make(chan error, 1),
+		finished: make(chan struct{}), state: filepath.Join(dir, "design.channel.json")}
+	go func() { s.done <- c.Run(inR, outW); outW.Close(); close(s.finished) }()
+	go func() {
+		scanner := bufio.NewScanner(outR)
+		for scanner.Scan() {
+			var value map[string]any
+			_ = json.Unmarshal(scanner.Bytes(), &value)
+			s.lines <- value
+		}
+	}()
+	var once sync.Once
+	p := &peer{session: s}
+	p.stop = func() {
+		once.Do(func() {
+			s.in.Close()
+			select {
+			case <-s.finished:
+			case <-time.After(5 * time.Second):
+				t.Error("channel did not stop")
+			}
+		})
+	}
+	t.Cleanup(p.stop)
+	return p
+}
+
+// ready runs the handshake and returns channel_ready's text.
+func (p *peer) ready() string {
+	p.initialize()
+	reply := p.rpc("tools/call", map[string]any{"name": "channel_ready", "arguments": map[string]any{}}, 3)
+	content := reply["result"].(map[string]any)["content"].([]any)
+	return content[0].(map[string]any)["text"].(string)
+}
+
+func (p *peer) notification(timeout time.Duration) string {
+	for {
+		line := p.next(timeout)
+		if line == nil {
+			return ""
+		}
+		if line["method"] == "notifications/claude/channel" {
+			return line["params"].(map[string]any)["content"].(string)
+		}
+	}
+}
+
+func roleState(t *testing.T, dir, nonce string) {
+	t.Helper()
+	if err := state.WriteJSON(filepath.Join(dir, "design.json"), map[string]any{"nonce": nonce, "captured_at": 1.0}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func fastRetry(t *testing.T) {
+	old := Fallback
+	Fallback = 50 * time.Millisecond
+	t.Cleanup(func() { Fallback = old })
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if ok() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("never: %s", what)
+}
+
+// Scenario: 같은 역할에 두 번째 채널이 뜬다 / 대기 채널은 상태 파일을 덮지 않는다
+func TestASecondChannelOfTheRoleStandsBy(t *testing.T) {
+	fastRetry(t)
+	dir, mail := t.TempDir(), &sharedMail{}
+	roleState(t, dir, "n1")
+	a := startPeer(t, dir, "n1", mail)
+	if text := a.ready(); text != "Orai channel ready." {
+		t.Fatalf("owner: %q", text)
+	}
+	a.waitState("ready", true)
+	b := startPeer(t, dir, "n1", mail)
+	text := b.ready()
+	if !strings.Contains(text, "다른 채널") || !strings.Contains(text, strconv.Itoa(os.Getpid())) {
+		t.Fatalf("standby channel_ready: %q", text)
+	}
+	mail.set("m1")
+	if got := a.notification(3 * time.Second); got != "새 메시지\nIDs: m1" {
+		t.Fatalf("owner notification %q", got)
+	}
+	if got := b.notification(300 * time.Millisecond); got != "" {
+		t.Fatalf("standby notified %q", got)
+	}
+	standby, _ := state.ReadJSON(filepath.Join(dir, "design.channel.standby.json"))
+	if len(standby) != 1 {
+		t.Fatalf("standby file %v", standby)
+	}
+	b.stop()
+	after, _ := state.ReadJSON(a.state)
+	if after["ready"] != true || after["nonce"] != "n1" {
+		t.Fatalf("the standby channel rewrote the state: %v", after)
+	}
+	if standby, _ := state.ReadJSON(filepath.Join(dir, "design.channel.standby.json")); len(standby) != 0 {
+		t.Fatalf("standby entry left behind: %v", standby)
+	}
+}
+
+// Scenario: 맡던 채널이 끝난다
+func TestAStandbyChannelTakesOverWhenTheOwnerEnds(t *testing.T) {
+	fastRetry(t)
+	dir, mail := t.TempDir(), &sharedMail{}
+	roleState(t, dir, "n1")
+	a := startPeer(t, dir, "n1", mail)
+	a.ready()
+	a.waitState("ready", true)
+	b := startPeer(t, dir, "n1", mail)
+	b.ready()
+	a.stop()
+	mail.set("m1")
+	if got := b.notification(3 * time.Second); got != "새 메시지\nIDs: m1" {
+		t.Fatalf("after take-over: %q", got)
+	}
+	b.waitState("ready", true)
+}
+
+// Scenario: 이전 실행의 채널 / 등록된 실행이 대기 중이다
+func TestOnlyTheRegisteredRunNotifies(t *testing.T) {
+	fastRetry(t)
+	dir, mail := t.TempDir(), &sharedMail{}
+	roleState(t, dir, "n1")
+	old := startPeer(t, dir, "n1", mail)
+	old.ready()
+	old.waitState("ready", true)
+	current := startPeer(t, dir, "n2", mail)
+	current.ready()
+	roleState(t, dir, "n2") // a second `orai design` registered n2
+	mail.set("m1")
+	if got := old.notification(500 * time.Millisecond); got != "" {
+		t.Fatalf("the old run notified %q", got)
+	}
+	if got := current.notification(3 * time.Second); got != "새 메시지\nIDs: m1" {
+		t.Fatalf("registered run: %q", got)
+	}
+	eventually(t, "the old run's standby reason", func() bool {
+		standby, _ := state.ReadJSON(filepath.Join(dir, "design.channel.standby.json"))
+		for _, entry := range standby {
+			if e, _ := entry.(map[string]any); e["nonce"] == "n1" && e["reason"] == "not the current run" {
+				return true
+			}
+		}
+		return false
+	})
+	if st, _ := state.ReadJSON(current.state); st["nonce"] != "n2" || st["ready"] != true {
+		t.Fatalf("state %v", st)
+	}
+}
+
+// Scenario: 이전 실행의 채널 (대기 채널이 없을 때도 알리지 않는다)
+func TestAChannelOfAnOldRunNeverNotifies(t *testing.T) {
+	fastRetry(t)
+	dir, mail := t.TempDir(), &sharedMail{}
+	roleState(t, dir, "n2")
+	old := startPeer(t, dir, "n1", mail)
+	old.ready()
+	mail.set("m1")
+	if got := old.notification(500 * time.Millisecond); got != "" {
+		t.Fatalf("notified %q", got)
+	}
+}
+
+// Scenario: 알린 뒤 받지 않았다 / 받은 뒤
+func TestTheChannelRecordsWhatItNotified(t *testing.T) {
+	fastRetry(t)
+	dir, mail := t.TempDir(), &sharedMail{}
+	roleState(t, dir, "n1")
+	a := startPeer(t, dir, "n1", mail)
+	a.ready()
+	a.waitState("ready", true)
+	before := float64(time.Now().Unix())
+	mail.set("m1", "m2")
+	a.notification(3 * time.Second)
+	eventually(t, "notified m1 and m2", func() bool {
+		st, _ := state.ReadJSON(a.state)
+		notified, _ := st["notified"].(map[string]any)
+		at, _ := notified["m1"].(float64)
+		last, _ := st["last_notified_at"].(float64)
+		return len(notified) == 2 && at >= before && last >= before
+	})
+	mail.set("m2") // m1 was received
+	eventually(t, "m1 dropped from the record", func() bool {
+		st, _ := state.ReadJSON(a.state)
+		notified, _ := st["notified"].(map[string]any)
+		_, hasM1 := notified["m1"]
+		return len(notified) == 1 && !hasM1
+	})
+}
+
+// Scenario: 수락 회신만 왔다 / 뒤이어 깨우는 메시지가 왔다 (Claude)
+func TestTheChannelHoldsPassiveMessagesForTheNextNotification(t *testing.T) {
+	fastRetry(t)
+	s := startWith(t, func(c *Channel) { c.Passive = func(id string) bool { return id == "p" } })
+	s.initialize()
+	s.rpc("tools/call", map[string]any{"name": "channel_ready", "arguments": map[string]any{}}, 3)
+	s.waitState("ready", true)
+	s.mail.set([]string{"p"}, nil)
+	if extra := s.next(400 * time.Millisecond); extra != nil {
+		t.Fatalf("a passive message alone notified: %v", extra)
+	}
+	s.mail.set([]string{"p", "w"}, nil)
+	note := s.next(3 * time.Second)
+	if note == nil || note["params"].(map[string]any)["content"] != "새 메시지\nIDs: p, w" {
+		t.Fatalf("notification %v", note)
+	}
+	eventually(t, "both IDs recorded as notified", func() bool {
+		st, _ := state.ReadJSON(s.state)
+		notified, _ := st["notified"].(map[string]any)
+		return len(notified) == 2
+	})
+}

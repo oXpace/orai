@@ -203,6 +203,7 @@ Without them, --deep only checks that searches return something.
 const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: orai msg inbox <ID> --again"
 
 var msgHelp = `usage: orai inbox [ID...] [--again] [--headers] [--limit N] [--json] [--as user]
+       orai inbox --open [--sent] [--json] | orai inbox --close <ID>
        orai send <role|user>[,<role>...] [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json] [--as user]
        orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json] [--as user]
        orai reply --thread <thread> [BODY | ...]   (the latest message received on that thread)
@@ -223,6 +224,14 @@ piped stdin; it is sent as written, never run.
                         does not cause the same work twice; --again shows the body
   inbox ID ID ...       the same for each ID (one notification's): a missing ID is
                         reported and the rest are still received (exit code 1)
+  inbox --open          the requests you received (question, todo, review_request) that
+                        are still open, even when no new message is left: one line each,
+                        no body, nothing received. A request closes only with the answer
+                        it asks for (an answer; a todo's 완료 or 반려; a review verdict),
+                        not with 수락 or 막힘
+  inbox --open --sent   the requests you sent that wait for an answer
+  inbox --close ID      mark a received request handled without answering, on this
+                        computer only (.orai/open-requests/); nobody is told
   send a,b --thread T   one message to several recipients; --thread is required
   --kind K              one of: ` + strings.Join(mail.Kinds, ", ") + `
   --json                print the full record as JSON (for scripts); text otherwise
@@ -725,6 +734,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	switch action {
 	case "inbox":
 		spec["peek"], spec["headers"], spec["limit"], spec["again"] = false, false, true, false
+		spec["open"], spec["sent"], spec["close"] = false, false, true
 	case "send":
 		spec["body"], spec["file"], spec["kind"], spec["thread"] = true, true, true, true
 	case "reply":
@@ -754,6 +764,18 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	root := mail.Root(p.MailRoot())
 	switch action {
 	case "inbox":
+		if o.flag("open") || o.flag("sent") || o.has("close") {
+			if o.flag("sent") && !o.flag("open") {
+				return exitUsage, usagef("--sent goes with --open")
+			}
+			if o.has("close") && o.flag("open") {
+				return exitUsage, usagef("--close cannot be combined with --open")
+			}
+			if len(o.args) > 0 || o.flag("again") || o.flag("peek") || o.flag("headers") || hasLimit {
+				return exitUsage, usagef("--open and --close take no message ID and no other inbox option")
+			}
+			return runOpen(p, root, me, o, stdout)
+		}
 		if o.flag("again") && len(o.args) == 0 {
 			return exitUsage, usagef("--again needs a message ID")
 		}
@@ -809,7 +831,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 				if err := printPeek(stdout, items); err != nil {
 					return 1, err
 				}
-				return 0, printUnanswered(stdout, root, me)
+				return 0, printUnanswered(stdout, p, root, me)
 			}
 			return 0, printJSON(stdout, items)
 		}
@@ -824,7 +846,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			if err := printDrained(stdout, result, limit); err != nil {
 				return 1, err
 			}
-			return 0, printUnanswered(stdout, root, me)
+			return 0, printUnanswered(stdout, p, root, me)
 		}
 		return 0, printJSON(stdout, result)
 	case "send":

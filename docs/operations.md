@@ -324,7 +324,7 @@ orai send <role|user>[,<role>...] [본문] [--kind K] [--thread T]   # 본문: �
 orai reply <받은-ID> [본문] [--kind K]
 ```
 
-알림은 메시지 ID 끝 8자리만 싣는다. `orai inbox`, `read`, `reply`, `todo`·`review`의 회신은 그 8자리를 받아 자기 메일함에서 찾는다(겹치면 후보를 알리고 멈춘다). `orai reply --thread <thread>`는 그 thread에서 받은 마지막 메시지에 답한다. 제목 없는 메시지에 답하면 원본 첫 줄이 제목이 된다. `inbox --headers`(같은 뜻 `--peek`)는 받지 않은 메시지의 머리말(보낸 쪽, kind, thread, 제목)만 보여 주고 받지 않는다. `orai inbox`와 `--headers`는 끝에 답하지 않은 todo·검토 요청 수(`unanswered:`)를 알린다. 알림은 새 메시지를 찾은 뒤 1초 기다려 잇달아 온 것까지 한 번에 보낸다. 재개 때 받지 않은 메시지가 있으면 재개 문맥이 그 수를 알린다. `orai inbox <ID> <ID>…`는 알림 하나의 ID를 한 번에 받는다. ID마다 받거나 `already received`라고 하거나 찾지 못했다고 하고, 찾지 못한 것이 있으면 나머지를 받은 뒤 종료 코드 1로 끝난다. `orai send a,b --thread <thread>`는 한 메시지를 여럿에게 보낸다(여럿이면 thread가 필요하다. 하나라도 선언되지 않은 이름이면 아무에게도 보내지 않는다).
+알림은 메시지 ID 끝 8자리만 싣는다. `orai inbox`, `read`, `reply`, `todo`·`review`의 회신은 그 8자리를 받아 자기 메일함에서 찾는다(겹치면 후보를 알리고 멈춘다). `orai reply --thread <thread>`는 그 thread에서 받은 마지막 메시지에 답한다. 제목 없는 메시지에 답하면 원본 첫 줄이 제목이 된다. `inbox --headers`(같은 뜻 `--peek`)는 받지 않은 메시지의 머리말(보낸 쪽, kind, thread, 제목)만 보여 주고 받지 않는다. `orai inbox`와 `--headers`는 끝에 받고 아직 닫히지 않은 요청의 kind별 수(`unanswered: 1 question, 2 todo (orai inbox --open)`)를 알린다. `orai inbox --open`은 새 메시지가 0건이어도 그 요청을 하나씩 보인다(짧은 ID, 보낸 사람, kind, thread, 시각, 제목, `답 없음` 또는 `답 있음, 상태 미확인`). 본문은 내지 않고 메시지를 받음 처리하지 않는다(`orai inbox <ID> --again`으로 다시 읽는다). `--open --sent`는 내가 보내고 답을 기다리는 요청이다. 요청은 질문이면 답장(kind answer), `orai todo` 형식 todo면 마지막 상태가 `완료`·`반려`인 회신, `orai review` 형식 검토 요청이면 판정 줄 회신(형식 없는 검토 요청은 review_response)으로 닫힌다. 수락·막힘 회신으로는 닫히지 않는다. 형식 없는 todo는 메일로 닫히지 않고, status 답장이 있으면 `답 있음, 상태 미확인`이다. 답 없이 처리한 받은 요청은 `orai inbox --close <ID>`로 이 컴퓨터의 `.orai/open-requests/<역할>.json`에 적어 목록에서 뺀다. 메시지는 보내지 않는다. 자기 메일함만 읽는다. 알림은 새 메시지를 찾은 뒤 1초 기다려 잇달아 온 것까지 한 번에 보낸다. 재개 때 받지 않은 메시지가 있으면 재개 문맥이 그 수를 알린다. `orai inbox <ID> <ID>…`는 알림 하나의 ID를 한 번에 받는다. ID마다 받거나 `already received`라고 하거나 찾지 못했다고 하고, 찾지 못한 것이 있으면 나머지를 받은 뒤 종료 코드 1로 끝난다. `orai send a,b --thread <thread>`는 한 메시지를 여럿에게 보낸다(여럿이면 thread가 필요하다. 하나라도 선언되지 않은 이름이면 아무에게도 보내지 않는다).
 
 `orai msg inbox|send|reply`도 같은 명령이고 출력도 같다. 이미 받은 메시지를 ID로 다시 받으면 본문 없이 머리말과 `already received`, 받은 시각만 나온다(`--json`은 `"already_received": true`). 알림은 보낸 뒤 회수할 수 없어서, 에이전트가 전체 수신으로 먼저 받은 메시지의 알림이 뒤늦게 도착할 수 있다. 이때 같은 일을 두 번 하지 않게 하기 위해서다. 일부러 다시 읽으려면 `orai read <ID>`나 `--again`을 쓴다.
 
@@ -335,7 +335,7 @@ orai reply <받은-ID> [본문] [--kind K]
 ```sh
 orai todo <role|user> <change>[:<번호>] [본문]       # kind todo, thread change/<change>, 첫 줄을 Orai가 쓴다
 orai todo <role|user> --name <짧은 이름> <완료 조건>   # change 없는 일 (thread todo/<이름>)
-orai todo accept|reject|block|done <받은-ID> [본문]   # 둘째 줄 상태: 수락|반려|막힘|완료 (reject·block·done은 본문 필수)
+orai todo accept|reject|block|done <받은-ID> [본문]   # 둘째 줄 상태: 수락|반려|막힘|완료 (reject·block·done은 본문 필수). 수락 회신은 받는 쪽을 깨우지 않는다(notify: passive)
 orai todo list [--json]                              # 내 메일함의 받은·보낸 todo와 마지막 상태
 orai review <role|user> <change> [본문] [--again <판정-ID>]   # 첫 줄 change: <change> commit: <HEAD>
 orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 승인|수정 요청 (changes는 본문 필수)
@@ -632,7 +632,8 @@ orai code check    # 진단과 smoke 심볼 조회
 | Codex가 hook 신뢰를 다시 묻는다 | `/hooks`에서 명령을 확인하고 신뢰한다. Codex는 Orai가 넘긴 hook의 신뢰를 컴퓨터에 하나만 저장하고 그 hash에 명령이 들어간다(Codex 0.171.0에서 확인). 0.10.0부터 명령이 버전·프로젝트와 무관한 고정 문자열이라 0.10.0으로 올린 뒤 한 번만 묻는다 |
 | `/clear` 했는데 다음 실행이 이전 대화로 재개된다 | Codex는 clear 뒤 첫 입력이 있었는지와 `/hooks` 신뢰를, Claude는 SessionStart hook 오류를 확인한다 |
 | 세션 ID 미수집 | Codex `/hooks` 신뢰, Claude SessionStart hook 오류를 확인한 뒤 `--fresh` |
-| Claude 알림 준비 안 됨 | channel 동의·MCP 연결·`channel_ready` 호출 여부를 `orai status`로 확인. 초기 연결 중 잠깐 `no MCP server configured`가 보일 수 있다 |
+| Claude 알림 준비 안 됨 | channel 동의·MCP 연결·`channel_ready` 호출 여부를 `orai status`로 확인. 초기 연결 중 잠깐 `no MCP server configured`가 보일 수 있다. 알림 항목에 `같은 역할의 채널 N개 대기 (pid …)`가 있으면 같은 역할의 Claude 대화가 둘 이상 떠 있고 알림은 그중 하나로만 간다. 그 역할의 Claude를 모두 끈 뒤 `orai <역할>`로 한 번만 다시 연다 |
+| `알렸지만 받지 않음 N건` | Orai가 알림을 보냈지만 역할이 아직 `orai inbox`로 받지 않았다. 알림이 대화에 보였는지는 Orai가 알 수 없다. 그 역할 터미널에서 진행 중인 턴이나 열린 대화상자를 확인하고 `orai inbox`를 실행한다. 10분이 지나면 `orai doctor`가 `role.<역할>`을 degraded로 알린다 |
 | Codex queue 오류 | `orai status`의 `last_error`를 확인한다. 실패하는 동안에도 메시지는 메일함에 남는다 |
 | 프로젝트 이동·복사 경고 | `.orai/`를 검토한 뒤 `orai setup`으로 다시 연결하고, 역할은 `--fresh`로 시작 |
 | shelf 서버가 꺼져 있음(`shelf.server` blocked) | `orai shelf recover` |

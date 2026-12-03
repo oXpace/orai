@@ -63,7 +63,9 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   project.json              root, 초기화 버전·시각 (이동·복사 감지)
   roles/<role>.json         provider, cwd, nonce, status, session_id, transcript, captured_at
   roles/<role>.lock         역할당 하나의 실행 (flock; 자식 프로세스에 상속)
-  roles/<role>.delivery.json / .channel.json   알림 준비 상태 (run nonce 단위)
+  roles/<role>.delivery.json / .channel.json   알림 준비 상태 (run nonce 단위), 알렸지만 받지 않은 ID(notified)와 시각
+  roles/<role>.channel.lock                     Claude 역할의 알리는 채널 하나 (flock)
+  roles/<role>.channel.standby.json             잠금을 기다리는 같은 역할의 다른 채널 (pid/nonce별 항목)
   history/                  --fresh나 /clear로 교체된 이전 상태
   backups/<stamp>/          setup이 수정한 파일의 원본
   shelf/                    QMD를 켰을 때 이 프로젝트 전용 설정·DB
@@ -115,7 +117,9 @@ orai run <role>
 
 ## 알림
 
-알림 문구는 `오라이: 새 메시지\nIDs: <짧은 id,…>` 하나로 고정한다. 짧은 ID는 메시지 ID 끝의 무작위 16진수 8자리이고, ID를 받는 명령이 자기 메일함에서 그것으로 끝나는 메시지를 찾는다. Claude 채널은 서버 이름(`orai:`)을 앞에 붙여 보여 주므로 첫 줄을 `새 메시지`로 보낸다. 새 메시지를 찾으면 1초 기다려 잇달아 온 ID를 한 알림에 담는다. notifier와 채널은 `inbox/new` 목록만 읽으므로 메시지 소비와 receipt는 역할이 `orai msg inbox <ID>`를 실행할 때만 생긴다. 알림 성공, 큐 적재, 소비, 업무 완료는 모두 다른 상태다.
+알림 문구는 `오라이: 새 메시지\nIDs: <짧은 id,…>` 하나로 고정한다. 짧은 ID는 메시지 ID 끝의 무작위 16진수 8자리이고, ID를 받는 명령이 자기 메일함에서 그것으로 끝나는 메시지를 찾는다. Claude 채널은 서버 이름(`orai:`)을 앞에 붙여 보여 주므로 첫 줄을 `새 메시지`로 보낸다. 새 메시지를 찾으면 1초 기다려 잇달아 온 ID를 한 알림에 담는다. notifier와 채널은 `inbox/new` 목록과 새 파일의 머리말(앞 4KB까지, 본문은 읽지 않는다)만 읽으므로 메시지 소비와 receipt는 역할이 `orai msg inbox <ID>`를 실행할 때만 생긴다. 알림 성공, 큐 적재, 소비, 업무 완료는 모두 다른 상태다.
+
+**깨울 필요 없는 메시지.** 머리말에 `notify: passive`(AMQ와 같은 필드·값)가 있는 메시지만 새로 왔으면 알리지 않는다. 받는 쪽이 할 일이 없는 메시지에 턴을 쓰지 않으려는 것이다. 그 ID는 다음에 깨우는 메시지를 알릴 때 같은 `IDs:` 줄에 함께 실린다. passive만 남아 있어도 `orai status`의 새 메시지 수와 `orai inbox`에는 나온다. 머리말을 읽지 못하거나 깨졌거나 4KB를 넘으면 깨우는 메시지로 본다. 같은 ID의 머리말은 한 연결 동안 한 번만 읽는다. Orai가 passive로 보내는 것은 `orai todo accept`의 수락 회신 하나다. 반려·막힘·완료는 보낸 쪽이 행동해야 하므로 깨운다. AMQ가 보낸 passive 메시지도 같은 뜻으로 읽는다.
 
 | provider | 경로 | 준비 조건 |
 |---|---|---|
@@ -123,6 +127,10 @@ orai run <role>
 | Claude | `orai _channel` (stdio MCP, `claude/channel` capability) | initialize + `channel_ready` 도구 호출. `channel_ready`는 Orai가 제공하는 MCP 도구이며 Claude의 API 이름이 아니다 |
 
 두 경로 모두 새 메시지를 파일 변경 이벤트로 즉시 감지하고, 이벤트를 놓쳐도 2초 보조 주기로 확인한다. 연결 중에 이미 알린 ID는 다시 알리지 않는다. 전달이 실패하면 다음 주기에 재시도하고, 재연결하면 남아 있는 ID를 다시 알린다.
+
+**역할마다 알리는 채널은 하나다.** Codex notifier는 런처 안에서 역할 잠금과 수명이 같아 역할당 하나뿐이다. Claude 채널은 Claude가 띄우는 MCP 서버라, 같은 역할의 대화가 둘이면 채널도 둘이 된다(#82). 그래서 채널은 시작할 때 `<역할>.channel.lock`을 non-blocking으로 잠그고, 잡은 채널(소유자)만 알리고 `<역할>.channel.json`을 쓴다. 역할 잠금은 런처와 provider가 이미 쥐고 있어 채널이 다시 잡을 수 없으므로 따로 둔다. 잠금을 못 잡은 채널은 대기한다. MCP 요청에는 답하되 메일함을 읽지 않고, `channel_ready` 결과(오류가 아니라 결과)로 다른 채널(pid)이 알림을 맡고 있으니 다른 터미널에서도 같은 역할을 열었는지 확인하라고 알린다. 대기 채널은 `<역할>.channel.standby.json`에 자기 항목을 두고 2초마다 잠금을 다시 시도해, 소유자가 끝나면 이어받아 남은 ID를 알린다. 소유자는 알리기 전마다(2초 주기 포함) 역할 상태의 nonce가 자기 실행의 것인지 확인한다. 다르면 두 번째 `orai <역할>`이 새 실행을 등록한 것이므로 알리지 않고 잠금을 놓은 뒤 대기 항목에 `not the current run`을 적고 다시 잡지 않는다. 그래서 등록된 실행의 채널이 이어받는다.
+
+**알린 기록.** 소유자 채널과 Codex notifier는 상태 파일에 `notified`(받지 않은 ID → 처음 알린 Unix 초)와 `last_notified_at`을 쓰고, `inbox/new`에서 사라진 ID는 지운다. 채널은 알린 직후와 목록이 줄었을 때만 쓴다. 이 기록은 Orai가 그 연결로 알림을 보냈다는 것까지만 뜻하고, provider가 대화에 보였는지나 처리했는지는 알 수 없다. `orai status`는 실행 중인 역할의 알림 항목에 "알렸지만 받지 않음 N건 (가장 오래된 것 M분 전)"과 살아 있는 대기 채널(pid의 명령줄에 `_channel`이 있는 것만)을 덧붙이고, JSON에 `notified_pending`, `oldest_notified_at`, `standby_channels`를 더한다. 대기 채널이 살아 있으면 알림이 사람이 보는 대화로 간다고 보장할 수 없으므로 `delivery_ready`는 false다. `orai doctor`는 대기 채널이 있거나, 알린 지 10분(AMQ 대화상자 hook의 주의 기준)이 지나도록 받지 않은 메시지가 있으면 `role.<역할>`을 degraded로 알린다. 받지 않은 메시지를 주기적으로 다시 알리지는 않는다.
 
 ## 탐색 도구 연동
 

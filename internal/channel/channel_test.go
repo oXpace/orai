@@ -45,7 +45,10 @@ type session struct {
 	state    string
 }
 
-func start(t *testing.T) *session {
+func start(t *testing.T) *session { t.Helper(); return startWith(t, nil) }
+
+// startWith is start with a chance to adjust the channel before it runs.
+func startWith(t *testing.T, adjust func(*Channel)) *session {
 	t.Helper()
 	fake := &fakeMail{}
 	dir := t.TempDir()
@@ -63,6 +66,13 @@ func start(t *testing.T) *session {
 			<-ctx.Done()
 			return nil
 		}}
+	if adjust != nil {
+		adjust(c)
+	}
+	// The run this channel belongs to is the one registered for the role.
+	if err := state.WriteJSON(filepath.Join(dir, "reviewer-2.json"), map[string]any{"nonce": "test-nonce"}); err != nil {
+		t.Fatal(err)
+	}
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	s := &session{t: t, in: inW, lines: make(chan map[string]any, 64), done: make(chan error, 1), mail: fake,

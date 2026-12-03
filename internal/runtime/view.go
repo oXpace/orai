@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/openspec"
@@ -190,6 +191,7 @@ func StatusRole(p *project.Project, name string, out io.Writer) error {
 		default:
 			notify = "준비 안 됨"
 		}
+		notify += notifyNotes(item, time.Now())
 	} else {
 		switch judgeNextRun(p, role) {
 		case runStarts:
@@ -243,4 +245,22 @@ func workLine(changes []openspec.Change) string {
 		parts[i] = fmt.Sprintf("%s %d/%d", c.Name, c.Completed, c.Total)
 	}
 	return strings.Join(parts, " · ")
+}
+
+// notifyNotes adds to the 알림 row what was announced but not received, and the role's
+// standby channels.
+func notifyNotes(item RoleStatus, now time.Time) string {
+	var notes string
+	if item.NotifiedPending > 0 {
+		minutes := int(now.Sub(time.Unix(int64(item.OldestNotifiedAt), 0)).Minutes())
+		notes += fmt.Sprintf(" · 알렸지만 받지 않음 %d건 (가장 오래된 것 %d분 전)", item.NotifiedPending, minutes)
+	}
+	if len(item.StandbyChannels) > 0 {
+		pids := make([]string, len(item.StandbyChannels))
+		for i, pid := range item.StandbyChannels {
+			pids[i] = fmt.Sprint(pid)
+		}
+		notes += fmt.Sprintf(" · 같은 역할의 채널 %d개 대기 (pid %s)", len(pids), strings.Join(pids, ", "))
+	}
+	return notes
 }

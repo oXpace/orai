@@ -1,0 +1,170 @@
+package runtime
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oXpace/orai/internal/doctor"
+	"github.com/oXpace/orai/internal/mail"
+	"github.com/oXpace/orai/internal/state"
+)
+
+// Contract tests for keep-one-notifier-per-role (openspec role-sessions: status, doctor).
+
+// runningDev is the claude role "dev" of the fixture, running and captured, with two
+// unread messages; it returns their IDs.
+func runningDev(t *testing.T, f fixture) []string {
+	t.Helper()
+	files := f.p.RoleFiles("dev")
+	lock, err := state.RoleLock(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lock.Close() })
+	if err := os.MkdirAll(filepath.Join(f.p.Root, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.p.Root, "docs", "dev.md"), []byte("# dev\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(f.p.Root, "dev.jsonl")
+	if err := os.WriteFile(transcript, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.WriteJSON(files.State(), map[string]any{"provider": "claude", "cwd": f.p.Root, "nonce": "n1",
+		"status": "running", "session_id": sid, "captured_at": 1.0, "transcript": transcript}); err != nil {
+		t.Fatal(err)
+	}
+	root := mail.Root(f.p.MailRoot())
+	if err := mail.Init(root, f.p.Config.Handles()); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for range 2 {
+		sent, err := root.Send("lead", []string{"dev"}, "hello", mail.SendOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, sent.ID)
+	}
+	return ids
+}
+
+func channelState(t *testing.T, f fixture, notified map[string]any) {
+	t.Helper()
+	value := map[string]any{"nonce": "n1", "pid": 1, "ready": true, "last_error": nil}
+	if notified != nil {
+		value["notified"] = notified
+	}
+	if err := state.WriteJSON(f.p.RoleFiles("dev").ClaudeChannel(), value); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func devTable(t *testing.T, f fixture) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := StatusRole(f.p, "dev", &out); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+func devJSON(t *testing.T, f fixture) map[string]any {
+	t.Helper()
+	var out bytes.Buffer
+	if err := StatusOf(f.p, "dev", &out); err != nil {
+		t.Fatal(err)
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(out.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	return list[0]
+}
+
+// Scenario: 알렸지만 받지 않았다 / status JSON의 호환
+func TestStatusShowsMessagesAnnouncedButNotReceived(t *testing.T) {
+	f := newFixture(t)
+	ids := runningDev(t, f)
+	channelState(t, f, nil)
+	before := devJSON(t, f)
+	if before["delivery_ready"] != true || before["notified_pending"] != nil || before["standby_channels"] != nil {
+		t.Fatalf("no record yet: %v", before)
+	}
+	twelve := float64(time.Now().Add(-12 * time.Minute).Unix())
+	channelState(t, f, map[string]any{ids[0]: twelve, ids[1]: float64(time.Now().Unix()), "received-already": 1.0})
+	if got := devTable(t, f); !strings.Contains(got, "  알림    준비됨 · 알렸지만 받지 않음 2건 (가장 오래된 것 12분 전)\n") {
+		t.Fatalf("table:\n%s", got)
+	}
+	after := devJSON(t, f)
+	if after["notified_pending"] != 2.0 || after["oldest_notified_at"] != twelve || after["delivery_ready"] != true {
+		t.Fatalf("json: %v", after)
+	}
+	for key := range before {
+		if _, ok := after[key]; !ok {
+			t.Fatalf("lost field %s", key)
+		}
+	}
+}
+
+// Scenario: 같은 역할의 채널이 둘이다
+func TestStatusShowsStandbyChannelsAndIsNotReady(t *testing.T) {
+	f := newFixture(t)
+	runningDev(t, f)
+	channelState(t, f, nil)
+	alive := map[int]bool{4242: true}
+	old := channelProcess
+	channelProcess = func(pid int) bool { return alive[pid] }
+	t.Cleanup(func() { channelProcess = old })
+	if err := state.WriteJSON(f.p.RoleFiles("dev").ChannelStandby(), map[string]any{
+		"4242/n1": map[string]any{"pid": 4242, "nonce": "n1", "since": 1.0},
+		"999/n0":  map[string]any{"pid": 999, "nonce": "n0", "since": 1.0}, // gone
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := devTable(t, f)
+	if !strings.Contains(got, "  알림    준비 안 됨 · 같은 역할의 채널 1개 대기 (pid 4242)\n") {
+		t.Fatalf("table:\n%s", got)
+	}
+	item := devJSON(t, f)
+	if item["delivery_ready"] != false || len(item["standby_channels"].([]any)) != 1 {
+		t.Fatalf("json: %v", item)
+	}
+	check := roleCheck(t, f, "dev")
+	if check.Status != doctor.Degraded || !strings.Contains(check.NextAction, "orai dev") {
+		t.Fatalf("doctor: %+v", check)
+	}
+}
+
+// Scenario: doctor의 오래된 알림
+func TestDoctorFlagsAnAnnouncementLeftUnreceived(t *testing.T) {
+	f := newFixture(t)
+	ids := runningDev(t, f)
+	channelState(t, f, map[string]any{ids[0]: float64(time.Now().Add(-5 * time.Minute).Unix())})
+	if check := roleCheck(t, f, "dev"); check.Status != doctor.Healthy {
+		t.Fatalf("five minutes: %+v", check)
+	}
+	channelState(t, f, map[string]any{ids[0]: float64(time.Now().Add(-11 * time.Minute).Unix())})
+	check := roleCheck(t, f, "dev")
+	if check.Status != doctor.Degraded || !strings.Contains(check.NextAction, "orai inbox") ||
+		!strings.Contains(check.NextAction, "dialog") {
+		t.Fatalf("eleven minutes: %+v", check)
+	}
+}
+
+func roleCheck(t *testing.T, f fixture, name string) doctor.Check {
+	t.Helper()
+	for _, c := range Diagnose(f.p) {
+		if c.Component == "role."+name {
+			return c
+		}
+	}
+	t.Fatalf("no role.%s check", name)
+	return doctor.Check{}
+}

@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/oXpace/orai/internal/config"
@@ -31,6 +31,8 @@ type Channel struct {
 	StateDir             string
 	Pending              func() ([]string, error)
 	Watch                func(ctx context.Context, wake func()) error
+	// Passive reports whether a pending ID carries notify: passive (nil: none does).
+	Passive func(id string) bool
 
 	out       io.Writer
 	outMu     sync.Mutex
@@ -38,9 +40,20 @@ type Channel struct {
 	handshake bool
 	inited    bool
 	client    bool
-	ready     bool
+	ready     bool // the handshake is done and channel_ready was called
 	lastError *string
 	wake      chan struct{}
+
+	// Only the channel holding the role's channel lock notifies and writes the channel
+	// state; another one stands by (issue 82). retired is a channel of a run that is not
+	// the registered one: it gave the lock up and never takes it again.
+	owner    bool
+	retired  bool
+	lockFile *os.File
+	// notified is each pending ID this channel announced and when it first did (Unix
+	// seconds); lastNotified is the latest announcement.
+	notified     map[string]float64
+	lastNotified float64
 }
 
 // FromEnv builds the channel the launcher configured through ORAI_* variables.
@@ -61,21 +74,127 @@ func FromEnv(version string) (*Channel, error) {
 			}
 			return root.Pending(role)
 		},
-		Watch: func(ctx context.Context, wake func()) error { return root.Watch(ctx, role, Fallback, wake) },
+		Watch:   func(ctx context.Context, wake func()) error { return root.Watch(ctx, role, Fallback, wake) },
+		Passive: func(id string) bool { return root != "" && root.Passive(role, id) },
 	}, nil
 }
 
-func (c *Channel) statePath() string { return filepath.Join(c.StateDir, c.Role+".channel.json") }
+func (c *Channel) files() state.RoleFiles { return state.RoleFiles{Dir: c.StateDir, Role: c.Role} }
 
+func (c *Channel) statePath() string { return c.files().ClaudeChannel() }
+
+// writeState records this channel's readiness, last error and what it notified; only
+// the owner writes, so a standby channel never overwrites the one that notifies.
 func (c *Channel) writeState() {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
+	if !c.owner {
+		return
+	}
 	var lastError any
 	if c.lastError != nil {
 		lastError = *c.lastError
 	}
-	_ = state.WriteJSON(c.statePath(), map[string]any{"nonce": c.Nonce, "pid": os.Getpid(), "ready": c.ready,
-		"last_error": lastError})
+	value := map[string]any{"nonce": c.Nonce, "pid": os.Getpid(), "ready": c.ready, "last_error": lastError}
+	if len(c.notified) > 0 {
+		notified := map[string]any{}
+		for id, at := range c.notified {
+			notified[id] = at
+		}
+		value["notified"] = notified
+	}
+	if c.lastNotified > 0 {
+		value["last_notified_at"] = c.lastNotified
+	}
+	_ = state.WriteJSON(c.statePath(), value)
+}
+
+// tryOwn takes the role's channel lock if it is free. The lock file stays open while
+// this channel owns it; closing it (or the process ending) lets a standby take over.
+func (c *Channel) tryOwn() bool {
+	file, err := os.OpenFile(c.files().ChannelLock(), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return false
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		file.Close()
+		return false
+	}
+	c.stateMu.Lock()
+	c.owner, c.lockFile = true, file
+	c.stateMu.Unlock()
+	c.setStandby("")
+	return true
+}
+
+// release gives the channel lock up.
+func (c *Channel) release() {
+	c.stateMu.Lock()
+	file := c.lockFile
+	c.owner, c.lockFile = false, nil
+	c.stateMu.Unlock()
+	if file != nil {
+		file.Close()
+	}
+}
+
+// setStandby keeps this channel's entry in the role's standby file current: present
+// (with reason, if any) while it does not own the lock or was retired, gone otherwise.
+// Each channel keys its entry by pid and nonce.
+func (c *Channel) setStandby(reason string) { c.standbyEntry(reason, reason != "" || !c.isOwner()) }
+
+func (c *Channel) isOwner() bool {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	return c.owner
+}
+
+var standbyMu sync.Mutex
+
+func (c *Channel) standbyEntry(reason string, present bool) {
+	standbyMu.Lock()
+	defer standbyMu.Unlock()
+	path := c.files().ChannelStandby()
+	entries, _ := state.ReadJSON(path)
+	if entries == nil {
+		entries = map[string]any{}
+	}
+	key := strconv.Itoa(os.Getpid()) + "/" + c.Nonce
+	if present {
+		entry := map[string]any{"nonce": c.Nonce, "pid": os.Getpid(), "since": float64(time.Now().Unix())}
+		if old, ok := entries[key].(map[string]any); ok && old["since"] != nil {
+			entry["since"] = old["since"]
+		}
+		if reason != "" {
+			entry["reason"] = reason
+		}
+		entries[key] = entry
+	} else {
+		if _, ok := entries[key]; !ok {
+			return
+		}
+		delete(entries, key)
+	}
+	if len(entries) == 0 {
+		_ = os.Remove(path)
+		return
+	}
+	_ = state.WriteJSON(path, entries)
+}
+
+// ownerPID is the pid the role's channel state names, for the standby message.
+func (c *Channel) ownerPID() string {
+	current, _ := state.ReadJSON(c.statePath())
+	if pid, ok := current["pid"].(float64); ok {
+		return strconv.Itoa(int(pid))
+	}
+	return "?"
+}
+
+// registered reports whether the role's state names this channel's run.
+func (c *Channel) registered() bool {
+	current, _ := state.ReadJSON(c.files().State())
+	return current != nil && current["nonce"] == c.Nonce
 }
 
 // setError records a changed error ("" clears it) and persists it once per change.
@@ -206,7 +325,15 @@ func (c *Channel) dispatch(line []byte) {
 			c.fail(id, -32602, "Expected channel_ready with no arguments")
 			return
 		}
-		c.result(id, map[string]any{"content": []any{map[string]any{"type": "text", "text": "Orai channel ready."}}})
+		text := "Orai channel ready."
+		if !c.isOwner() {
+			// A result, not an error: an error invites the model to call again. The person
+			// reading this conversation sees at once why no notification arrives here.
+			text = "Orai channel connected, but the notifications for role " + c.Role + " go to another channel (pid " +
+				c.ownerPID() + "). 이 역할의 알림은 다른 채널(pid " + c.ownerPID() + ")이 맡고 있다. " +
+				"같은 역할을 다른 터미널에서도 열었는지 확인하라."
+		}
+		c.result(id, map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}})
 		c.client = true
 		c.activate()
 	default:
@@ -216,6 +343,7 @@ func (c *Channel) dispatch(line []byte) {
 
 func (c *Channel) poll(ctx context.Context) {
 	announced := map[string]bool{}
+	passive := providers.CachedPassive(c.Passive)
 	for {
 		select {
 		case <-ctx.Done():
@@ -223,10 +351,21 @@ func (c *Channel) poll(ctx context.Context) {
 		case <-c.wake:
 		}
 		c.stateMu.Lock()
-		ready := c.ready
+		ready, owner := c.ready, c.owner
 		c.stateMu.Unlock()
-		if !ready {
-			continue // never read mail before the role is ready
+		if !ready || !owner {
+			continue // never read mail before the role is ready, nor while standing by
+		}
+		if !c.registered() {
+			// Another `orai <role>` registered a new run: this channel's conversation is not
+			// the role's. Give the lock to a channel of the registered run, for good.
+			c.stateMu.Lock()
+			c.ready, c.retired = false, true
+			c.stateMu.Unlock()
+			c.writeState()
+			c.release()
+			c.setStandby("not the current run")
+			continue
 		}
 		ids, fresh, err := providers.Fresh(c.Pending, announced)
 		if err != nil {
@@ -237,15 +376,28 @@ func (c *Channel) poll(ctx context.Context) {
 		for _, id := range ids {
 			current[id] = true
 		}
-		if len(fresh) > 0 {
+		// Passive messages alone start no turn; they ride along with the next one that does.
+		announce := providers.Wakes(fresh, passive)
+		if len(announce) > 0 {
 			c.emit(map[string]any{"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": map[string]any{
-				"content": providers.ChannelNotice(fresh),
+				"content": providers.ChannelNotice(announce),
 				"meta":    map[string]any{"source": "orai", "role": c.Role, "pending_count": strconv.Itoa(len(ids))},
 			}})
 		}
-		announced = current
+		announced = providers.Remember(ids, fresh, announce)
+		if c.record(current, announce) {
+			c.writeState()
+		}
 		c.setError("")
 	}
+}
+
+// record notes the fresh IDs as notified now and forgets the ones no longer pending. It
+// reports whether the record changed: the state is written then, not on every check.
+func (c *Channel) record(pending map[string]bool, fresh []string) bool {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	return providers.Record(&c.notified, &c.lastNotified, pending, fresh, float64(time.Now().Unix()))
 }
 
 // Run serves until stdin closes.
@@ -255,11 +407,16 @@ func (c *Channel) Run(in io.Reader, out io.Writer) error {
 	if err := state.PrivateDirs(c.StateDir); err != nil {
 		return err
 	}
-	c.writeState()
+	if c.tryOwn() {
+		c.writeState()
+	} else {
+		c.setStandby("")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var workers sync.WaitGroup
-	workers.Add(2)
+	workers.Add(3)
 	go func() { defer workers.Done(); c.poll(ctx) }()
+	go func() { defer workers.Done(); c.standBy(ctx) }()
 	go func() {
 		defer workers.Done()
 		push := func() {
@@ -296,5 +453,44 @@ func (c *Channel) Run(in io.Reader, out io.Writer) error {
 	c.ready = false
 	c.stateMu.Unlock()
 	c.writeState()
+	if c.isOwner() {
+		c.release()
+	} else {
+		c.standbyEntry("", false)
+	}
 	return scanner.Err()
+}
+
+// standBy retries the channel lock while another channel holds it, and on taking it
+// over writes the state and wakes the poller, which then announces what is pending.
+func (c *Channel) standBy(ctx context.Context) {
+	ticker := time.NewTicker(Fallback)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		c.stateMu.Lock()
+		owner, waiting := c.owner, !c.owner && !c.retired
+		c.stateMu.Unlock()
+		if owner {
+			// The poller checks that this run is still the registered one, so a newer run's
+			// standby channel takes over within a tick even when no mail arrives.
+			select {
+			case c.wake <- struct{}{}:
+			default:
+			}
+			continue
+		}
+		if !waiting || !c.tryOwn() {
+			continue
+		}
+		c.writeState()
+		select {
+		case c.wake <- struct{}{}:
+		default:
+		}
+	}
 }

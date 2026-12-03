@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -456,4 +457,71 @@ func TestInboxTakesSeveralIDs(t *testing.T) {
 	if err := json.Unmarshal([]byte(r.out), &records); err != nil || len(records) != 2 || records[0]["already_received"] != true || records[1]["error"] == nil {
 		t.Fatalf("json: %v %+v", err, r)
 	}
+}
+
+// 시나리오: 읽은 질문 뒤에 참고 메시지가 왔다 / 처리 표시 (list-open-requests)
+func TestInboxOpenFindsARequestReadButNotAnswered(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	asRole(t, p, "lead")
+	if r := run("", "send", "dev", "--kind", "question", "--thread", "q/1", "배포해도 되나?"); r.code != 0 {
+		t.Fatalf("question: %+v", r)
+	}
+	if r := run("", "send", "dev", "--kind", "status", "--thread", "q/1", "참고: CI 통과"); r.code != 0 {
+		t.Fatalf("note: %+v", r)
+	}
+	asRole(t, p, "dev")
+	if r := run("", "inbox"); r.code != 0 || !strings.Contains(r.out, "unanswered: 1 question (orai inbox --open)") {
+		t.Fatalf("inbox: %+v", r)
+	}
+	if r := run("", "inbox"); r.code != 0 || strings.Contains(r.out, "배포해도") {
+		t.Fatalf("second inbox: %+v", r)
+	}
+	r := run("", "inbox", "--open")
+	if r.code != 0 || !strings.Contains(r.out, "from lead  question  q/1") || !strings.Contains(r.out, "[답 없음]") ||
+		strings.Contains(r.out, "배포해도") || strings.Contains(r.out, "참고") {
+		t.Fatalf("open: %+v", r)
+	}
+	var open []map[string]any
+	if r := run("", "inbox", "--open", "--json"); json.Unmarshal([]byte(r.out), &open) != nil || len(open) != 1 {
+		t.Fatalf("open json: %+v", r)
+	}
+	id, _ := open[0]["id"].(string)
+	before := tree(t, p.MailRoot())
+	if r := run("", "inbox", "--close", mail.ShortID(id)); r.code != 0 || !strings.Contains(r.out, "no message was sent") {
+		t.Fatalf("close: %+v", r)
+	}
+	if after := tree(t, p.MailRoot()); after != before {
+		t.Fatalf("closing touched the mailboxes:\n%s\n%s", before, after)
+	}
+	if r := run("", "inbox", "--open"); r.code != 0 || !strings.Contains(r.out, "no received request is open") {
+		t.Fatalf("after close: %+v", r)
+	}
+	asRole(t, p, "lead")
+	if r := run("", "inbox", "--open", "--sent"); r.code != 0 || !strings.Contains(r.out, "to dev  question") {
+		t.Fatalf("sent: %+v", r)
+	}
+	for _, args := range [][]string{{"inbox", "--sent"}, {"inbox", "--open", "--close", "x"}, {"inbox", "--open", "--headers"}, {"inbox", "--open", id}} {
+		if r := run("", args...); r.code != 2 {
+			t.Fatalf("%v: %+v", args, r)
+		}
+	}
+	if r := run("", "inbox", "--close", id); r.code != 1 {
+		t.Fatalf("closing a request one sent: %+v", r)
+	}
+}
+
+// tree lists the files under dir with their sizes, to show nothing changed.
+func tree(t *testing.T, dir string) string {
+	t.Helper()
+	var lines []string
+	filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			info, _ := d.Info()
+			lines = append(lines, fmt.Sprintf("%s %d", path, info.Size()))
+		}
+		return nil
+	})
+	return strings.Join(lines, "\n")
 }

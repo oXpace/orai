@@ -129,6 +129,14 @@ func (f RoleFiles) Lock() string          { return filepath.Join(f.Dir, f.Role+"
 func (f RoleFiles) CodexDelivery() string { return filepath.Join(f.Dir, f.Role+".delivery.json") }
 func (f RoleFiles) ClaudeChannel() string { return filepath.Join(f.Dir, f.Role+".channel.json") }
 
+// ChannelLock is held by the one Claude channel that notifies for the role.
+func (f RoleFiles) ChannelLock() string { return filepath.Join(f.Dir, f.Role+".channel.lock") }
+
+// ChannelStandby lists the role's other channels, waiting for the lock (pid/nonce → entry).
+func (f RoleFiles) ChannelStandby() string {
+	return filepath.Join(f.Dir, f.Role+".channel.standby.json")
+}
+
 // Delivery is the provider-specific notifier state; readiness is judged per run nonce.
 func (f RoleFiles) Delivery(provider string) string {
 	if provider == "claude" {
