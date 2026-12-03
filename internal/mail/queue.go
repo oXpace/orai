@@ -1,9 +1,12 @@
 package mail
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -139,6 +142,9 @@ type SendResult struct {
 type SendOptions struct {
 	Kind, Thread, Subject string
 	Refs                  []string
+	// Notify is "passive" for a message that need not wake the recipient (AMQ's field);
+	// "" wakes.
+	Notify string
 }
 
 func (r Root) Send(from string, to []string, body string, opt SendOptions) (SendResult, error) {
@@ -147,6 +153,9 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 	}
 	if !ValidKind(opt.Kind) {
 		return SendResult{}, fmt.Errorf("invalid kind %q (valid: %s)", opt.Kind, strings.Join(Kinds, ", "))
+	}
+	if opt.Notify != "" && opt.Notify != NotifyPassive && opt.Notify != "wake" {
+		return SendResult{}, fmt.Errorf("invalid notify %q (wake or passive)", opt.Notify)
 	}
 	if err := r.requireHandles(append([]string{from}, to...)...); err != nil {
 		return SendResult{}, err
@@ -162,6 +171,7 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 	msg := Message{Header: Header{
 		Schema: schema, ID: NewID(now), From: from, To: to, Thread: thread, Subject: opt.Subject,
 		Created: now.UTC().Format(time.RFC3339Nano), Refs: opt.Refs, Priority: defaultPriority(opt.Kind), Kind: opt.Kind,
+		Notify: opt.Notify,
 	}, Body: body}
 	data, err := msg.Marshal()
 	if err != nil {
@@ -261,6 +271,11 @@ func (r Root) deadLetter(me, path string) (string, error) {
 }
 
 func (r Root) Reply(me, id, body, kind string) (SendResult, error) {
+	return r.ReplyNotify(me, id, body, kind, "")
+}
+
+// ReplyNotify is Reply with a notification intent for the answer (see SendOptions).
+func (r Root) ReplyNotify(me, id, body, kind, notify string) (SendResult, error) {
 	path, box, err := r.find(me, id)
 	if err != nil {
 		return SendResult{}, err
@@ -292,7 +307,7 @@ func (r Root) Reply(me, id, body, kind string) (SendResult, error) {
 		}
 	}
 	result, err := r.Send(me, []string{original.Header.From}, body,
-		SendOptions{Kind: kind, Thread: original.Header.Thread, Subject: subject, Refs: []string{original.Header.ID}})
+		SendOptions{Kind: kind, Thread: original.Header.Thread, Subject: subject, Refs: []string{original.Header.ID}, Notify: notify})
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -385,6 +400,36 @@ func (r Root) Pending(me string) ([]string, error) {
 	}
 	sort.Strings(ids)
 	return ids, nil
+}
+
+// NotifyPassive is the notify value of a message that does not wake its recipient.
+const NotifyPassive = "passive"
+
+// headerLimit is how much of a pending file Passive reads: the header, never the body.
+const headerLimit = 4 * 1024
+
+// Passive reports whether the unread message id carries notify: passive. It reads only
+// the head of the file, up to headerLimit, and decodes only the header; a file it cannot
+// read or whose header does not fit is not passive, so a broken message still wakes.
+func (r Root) Passive(me, id string) bool {
+	file, err := os.Open(filepath.Join(r.box(me, "inbox/new"), id+".md"))
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	head := make([]byte, headerLimit)
+	n, _ := io.ReadFull(file, head)
+	head = bytes.ReplaceAll(head[:n], []byte("\r\n"), []byte("\n"))
+	if !bytes.HasPrefix(head, []byte(frontmatterHead)) {
+		return false
+	}
+	var header struct {
+		Notify string `json:"notify"`
+	}
+	if err := json.NewDecoder(bytes.NewReader(head[len(frontmatterHead):])).Decode(&header); err != nil {
+		return false
+	}
+	return header.Notify == NotifyPassive
 }
 
 func (r Root) receiptPath(me, id string) string {

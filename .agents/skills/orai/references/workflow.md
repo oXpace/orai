@@ -174,7 +174,7 @@
 
 - **thread**: change에 관한 메시지는 `change/<이름>` thread로 주고받는다. change 없이 맡기는 일은 `todo/<짧은 이름>`이다. `reply`는 원본의 thread를 따라간다.
 - **첫 줄**: 맡길 때와 답할 때 본문 첫 줄에 `change: <이름> task: 1.2`처럼 적는다. 번호는 `tasks.md`에 적힌 것이다. `openspec instructions apply`가 주는 순서 id(1, 2, 3)를 쓰지 않는다. change가 없으면 `todo: <짧은 이름>`이고 둘째 줄부터 완료 조건을 적는다.
-- **상태**: `todo`에 대한 회신은 첫 줄 다음 줄에 `상태: 수락`, `상태: 반려`, `상태: 막힘`, `상태: 완료` 중 하나를 적는다. 회신의 kind는 `status`다. 내가 받고 보낸 todo의 마지막 상태는 `orai todo list`로 본다.
+- **상태**: `todo`에 대한 회신은 첫 줄 다음 줄에 `상태: 수락`, `상태: 반려`, `상태: 막힘`, `상태: 완료` 중 하나를 적는다. 회신의 kind는 `status`다. 수락 회신은 알림이 가지 않고, 맡긴 쪽이 다음에 알림을 받을 때 함께 실린다. 수락을 기다리며 턴을 쓰지 않는다. 내가 받고 보낸 todo의 마지막 상태는 `orai todo list`로 본다.
 - **판정**: 검토 요청의 첫 줄은 `change: <이름> commit: <SHA>`이고, 회신은 둘째 줄에 `판정: 승인` 또는 `판정: 수정 요청`을 적는다. 고친 뒤 다시 요청할 때는 `orai review <매니저> <이름> --again <판정-ID>`로 보낸다.
 - **순서**: change 안에서는 task 순서를 따른다. change 사이의 선후는 `.openspec.yaml`의 `x-after`에 목록(`[<선행 change>]`)으로 적고, 선행 change가 보관된 뒤에 맡긴다. OpenSpec은 이 값을 강제하지 않으므로 맡기기 전에 `openspec list`로 확인한다.
 

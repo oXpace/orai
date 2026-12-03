@@ -260,3 +260,22 @@ func TestListHidesClosedTodosUnlessAll(t *testing.T) {
 		t.Fatalf("all: %+v", all)
 	}
 }
+
+// Scenario: 수락과 완료 (wake-only-when-needed)
+func TestOnlyAnAcceptanceIsPassive(t *testing.T) {
+	root := newRoot(t)
+	for action, want := range map[string]string{"accept": "passive", "reject": "", "block": "", "done": ""} {
+		ref, _ := ParseRef("add-x:1.1")
+		todo, err := Assign(root, "manager", "engineer", ref, action)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, err := Answer(root, "engineer", todo.ID, action, "이유")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := received(t, root, "manager", reply.ID).Header.Notify; got != want {
+			t.Errorf("%s: notify %q, want %q", action, got, want)
+		}
+	}
+}

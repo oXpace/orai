@@ -335,7 +335,7 @@ orai reply <받은-ID> [본문] [--kind K]
 ```sh
 orai todo <role|user> <change>[:<번호>] [본문]       # kind todo, thread change/<change>, 첫 줄을 Orai가 쓴다
 orai todo <role|user> --name <짧은 이름> <완료 조건>   # change 없는 일 (thread todo/<이름>)
-orai todo accept|reject|block|done <받은-ID> [본문]   # 둘째 줄 상태: 수락|반려|막힘|완료 (reject·block·done은 본문 필수)
+orai todo accept|reject|block|done <받은-ID> [본문]   # 둘째 줄 상태: 수락|반려|막힘|완료 (reject·block·done은 본문 필수). 수락 회신은 받는 쪽을 깨우지 않는다(notify: passive)
 orai todo list [--json]                              # 내 메일함의 받은·보낸 todo와 마지막 상태
 orai review <role|user> <change> [본문] [--again <판정-ID>]   # 첫 줄 change: <change> commit: <HEAD>
 orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 승인|수정 요청 (changes는 본문 필수)

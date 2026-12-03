@@ -167,3 +167,24 @@ func TestCodexNotifierRecordsWhatItQueued(t *testing.T) {
 		t.Fatalf("after a was received: %v", second)
 	}
 }
+
+// Scenario: 수락 회신만 왔다 / 뒤이어 깨우는 메시지가 왔다 (Codex)
+func TestCodexHoldsPassiveMessagesForTheNextNotification(t *testing.T) {
+	h := newHarness(t, true, "run-one")
+	h.pending = [][]string{{"p"}, {"p"}, {"p", "w"}}
+	n := h.notifier()
+	reads := map[string]int{}
+	n.Passive = func(id string) bool { reads[id]++; return id == "p" }
+	n.Step()
+	n.Step()
+	if len(h.calls) != 0 {
+		t.Fatalf("a passive message alone notified: %q", h.calls)
+	}
+	n.Step()
+	if len(h.calls) != 1 || !strings.Contains(h.calls[0], "IDs: p, w") {
+		t.Fatalf("calls %q", h.calls)
+	}
+	if reads["p"] != 1 {
+		t.Fatalf("header of p read %d times", reads["p"])
+	}
+}

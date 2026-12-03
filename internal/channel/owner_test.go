@@ -255,3 +255,26 @@ func TestTheChannelRecordsWhatItNotified(t *testing.T) {
 		return len(notified) == 1 && !hasM1
 	})
 }
+
+// Scenario: 수락 회신만 왔다 / 뒤이어 깨우는 메시지가 왔다 (Claude)
+func TestTheChannelHoldsPassiveMessagesForTheNextNotification(t *testing.T) {
+	fastRetry(t)
+	s := startWith(t, func(c *Channel) { c.Passive = func(id string) bool { return id == "p" } })
+	s.initialize()
+	s.rpc("tools/call", map[string]any{"name": "channel_ready", "arguments": map[string]any{}}, 3)
+	s.waitState("ready", true)
+	s.mail.set([]string{"p"}, nil)
+	if extra := s.next(400 * time.Millisecond); extra != nil {
+		t.Fatalf("a passive message alone notified: %v", extra)
+	}
+	s.mail.set([]string{"p", "w"}, nil)
+	note := s.next(3 * time.Second)
+	if note == nil || note["params"].(map[string]any)["content"] != "새 메시지\nIDs: p, w" {
+		t.Fatalf("notification %v", note)
+	}
+	eventually(t, "both IDs recorded as notified", func() bool {
+		st, _ := state.ReadJSON(s.state)
+		notified, _ := st["notified"].(map[string]any)
+		return len(notified) == 2
+	})
+}

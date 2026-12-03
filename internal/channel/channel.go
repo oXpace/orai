@@ -31,6 +31,8 @@ type Channel struct {
 	StateDir             string
 	Pending              func() ([]string, error)
 	Watch                func(ctx context.Context, wake func()) error
+	// Passive reports whether a pending ID carries notify: passive (nil: none does).
+	Passive func(id string) bool
 
 	out       io.Writer
 	outMu     sync.Mutex
@@ -72,7 +74,8 @@ func FromEnv(version string) (*Channel, error) {
 			}
 			return root.Pending(role)
 		},
-		Watch: func(ctx context.Context, wake func()) error { return root.Watch(ctx, role, Fallback, wake) },
+		Watch:   func(ctx context.Context, wake func()) error { return root.Watch(ctx, role, Fallback, wake) },
+		Passive: func(id string) bool { return root != "" && root.Passive(role, id) },
 	}, nil
 }
 
@@ -340,6 +343,7 @@ func (c *Channel) dispatch(line []byte) {
 
 func (c *Channel) poll(ctx context.Context) {
 	announced := map[string]bool{}
+	passive := providers.CachedPassive(c.Passive)
 	for {
 		select {
 		case <-ctx.Done():
@@ -372,14 +376,16 @@ func (c *Channel) poll(ctx context.Context) {
 		for _, id := range ids {
 			current[id] = true
 		}
-		if len(fresh) > 0 {
+		// Passive messages alone start no turn; they ride along with the next one that does.
+		announce := providers.Wakes(fresh, passive)
+		if len(announce) > 0 {
 			c.emit(map[string]any{"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": map[string]any{
-				"content": providers.ChannelNotice(fresh),
+				"content": providers.ChannelNotice(announce),
 				"meta":    map[string]any{"source": "orai", "role": c.Role, "pending_count": strconv.Itoa(len(ids))},
 			}})
 		}
-		announced = current
-		if c.record(current, fresh) {
+		announced = providers.Remember(ids, fresh, announce)
+		if c.record(current, announce) {
 			c.writeState()
 		}
 		c.setError("")

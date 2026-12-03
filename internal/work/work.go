@@ -182,7 +182,14 @@ func Answer(root mail.Root, me, id, action, body string, cites ...string) (mail.
 	if err != nil {
 		return mail.SendResult{}, err
 	}
-	return root.Reply(me, id, compose(firstLine(msg.Body), stateLine+state, body, cites...), "status")
+	// An acceptance asks nothing of the sender, so it waits for the sender's next turn
+	// instead of starting one (notify: passive). Refusal, blockage and completion all
+	// need the sender to act and wake as before.
+	notify := ""
+	if action == "accept" {
+		notify = mail.NotifyPassive
+	}
+	return root.ReplyNotify(me, id, compose(firstLine(msg.Body), stateLine+state, body, cites...), "status", notify)
 }
 
 // Git reads the worktree without taking optional locks.

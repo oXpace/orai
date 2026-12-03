@@ -612,7 +612,8 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 			return
 		}
 		notifier := &providers.CodexNotifier{Files: files, Nonce: nonce,
-			Pending: func() ([]string, error) { return root.Pending(role.Name) }, Queue: providers.CodexQueue(env)}
+			Pending: func() ([]string, error) { return root.Pending(role.Name) }, Queue: providers.CodexQueue(env),
+			Passive: func(id string) bool { return root.Passive(role.Name, id) }}
 		if err := root.Watch(ctx, role.Name, 2*time.Second, notifier.Step); err != nil {
 			ticker := time.NewTicker(2 * time.Second)
 			defer ticker.Stop()
