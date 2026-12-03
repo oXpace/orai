@@ -166,10 +166,22 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	}
 
 	var checks []doctor.Check
+	var problems, steps []string
 	if missing := unbuiltWorktrees(p); len(missing) > 0 {
+		problems = append(problems, fmt.Sprintf("role worktree(s) without a code graph: %s (sessions there get no codegraph server, and searches from there read the project folder's graph)", strings.Join(missing, ", ")))
+		steps = append(steps, "`orai code init`")
+	}
+	if stale := staleWorktrees(p, binary); len(stale) > 0 {
+		var names []string
+		for _, dir := range stale {
+			names = append(names, relative(p, dir))
+			steps = append(steps, "`"+binary+" index "+dir+"`")
+		}
+		problems = append(problems, fmt.Sprintf("role worktree(s) whose code graph %s recommends rebuilding: %s", binary, strings.Join(names, ", ")))
+	}
+	if len(problems) > 0 {
 		checks = append(checks, doctor.New(Component+".worktrees", doctor.Degraded,
-			fmt.Sprintf("role worktree(s) without a code graph: %s (sessions there get no codegraph server, and searches from there read the project folder's graph)", strings.Join(missing, ", ")),
-			"`orai code init`"))
+			strings.Join(problems, "; "), strings.Join(steps, ", then ")))
 	}
 	if anyTruthy(pending) {
 		c := doctor.New(Component+".index", doctor.Degraded,
@@ -281,17 +293,43 @@ func orZero(value any) any {
 	return value
 }
 
+// staleWorktrees lists the built role worktrees whose `codegraph status --json` says
+// reindexRecommended (CodeGraph asks for a rebuild after some upgrades). A folder whose
+// status fails or carries no such value is not judged.
+func staleWorktrees(p *project.Project, binary string) []string {
+	var stale []string
+	for _, dir := range Folders(p)[1:] {
+		if !Indexed(dir) {
+			continue
+		}
+		raw, err := runJSON([]string{binary, "status", "--json", dir}, dir)
+		if err != nil {
+			continue
+		}
+		status, _ := raw.(map[string]any)
+		index, _ := status["index"].(map[string]any)
+		if truthy(index["reindexRecommended"]) {
+			stale = append(stale, dir)
+		}
+	}
+	return stale
+}
+
+func relative(p *project.Project, dir string) string {
+	rel, err := filepath.Rel(p.Root, dir)
+	if err != nil {
+		return dir
+	}
+	return filepath.ToSlash(rel)
+}
+
 // unbuiltWorktrees lists the role worktrees (beyond the project folder) that exist but
 // have no code graph.
 func unbuiltWorktrees(p *project.Project) []string {
 	var missing []string
 	for _, dir := range Folders(p)[1:] {
 		if !Indexed(dir) {
-			rel, err := filepath.Rel(p.Root, dir)
-			if err != nil {
-				rel = dir
-			}
-			missing = append(missing, filepath.ToSlash(rel))
+			missing = append(missing, relative(p, dir))
 		}
 	}
 	return missing

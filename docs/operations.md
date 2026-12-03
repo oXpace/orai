@@ -420,6 +420,10 @@ expect = "docs/architecture.md"                 # 두 검색이 모두 돌려줘
 smoke_symbol = "ValidateSaved"                  # 색인에 반드시 있어야 하는 심볼 이름
 ```
 
+`[integrations.codegraph]`에는 `telemetry`도 있다. 없거나 `false`면 역할 세션과 그 세션의 `codegraph` 서버에 `CODEGRAPH_TELEMETRY=0`을 넣어 CodeGraph의 사용 보고를 끈다. `true`면 넣지 않는다. 전역 CodeGraph 설정은 바꾸지 않는다. 이미 떠 있는 CodeGraph daemon은 시작할 때의 환경을 유지하므로, 처음 끈 뒤에는 그 daemon을 다시 시작해야 적용된다. 이 키가 든 `orai.toml`은 0.9.x가 읽지 못한다.
+
+**CodeGraph 재색인 권고.** CodeGraph를 올리면 `codegraph status --json`이 `reindexRecommended: true`를 낼 수 있다(1.6.6·1.6.7). `orai doctor`와 `orai code check`는 프로젝트 폴더면 `codegraph`, 역할 worktree면 `codegraph.worktrees`를 degraded로 알리고, 검사에 쓴 실행 파일의 절대 경로로 `codegraph index <폴더>`를 안내한다. 값이 없는 옛 버전은 판단하지 않는다.
+
 | 종료 코드 | 의미 |
 |---|---|
 | 0 | 모든 확인 항목 healthy (선택 연동의 not-configured 포함) |

@@ -60,11 +60,16 @@ func completeStatus() map[string]any {
 }
 
 // codegraphScript is a fake `codegraph` CLI reading its canned answers from
-// CODEGRAPH_STATUS_JSON / CODEGRAPH_QUERY_JSON: two plain env vars avoid needing a JSON
+// CODEGRAPH_STATUS_JSON / CODEGRAPH_QUERY_JSON (CODEGRAPH_STALE_JSON for the status of
+// the folder CODEGRAPH_STALE_DIR names): two plain env vars avoid needing a JSON
 // tool inside the shell script.
 const codegraphScript = `
 case "$1" in
-  status) printf '%s' "$CODEGRAPH_STATUS_JSON" ;;
+  status) if [ -n "$CODEGRAPH_STALE_DIR" ] && [ "$3" = "$CODEGRAPH_STALE_DIR" ]; then
+      printf '%s' "$CODEGRAPH_STALE_JSON"
+    else
+      printf '%s' "$CODEGRAPH_STATUS_JSON"
+    fi ;;
   query) printf '%s' "${CODEGRAPH_QUERY_JSON:-[]}" ;;
   *) printf '{}' ;;
 esac
