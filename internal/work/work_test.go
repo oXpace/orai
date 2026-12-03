@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oXpace/orai/internal/mail"
 )
@@ -229,21 +230,88 @@ func TestAnswersCarryAReadableSubject(t *testing.T) {
 	}
 }
 
-// 시나리오: 답하지 않은 요청
-func TestUnansweredCountsRequestsWithoutAnAnswer(t *testing.T) {
+// Contract tests for list-open-requests (openspec message-commands).
+
+func openIDs(t *testing.T, root mail.Root, me string, sent bool, closed map[string]bool) map[string]string {
+	t.Helper()
+	open, err := Open(root, me, sent, closed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, r := range open {
+		out[r.ID] = r.Status
+	}
+	return out
+}
+
+// 시나리오: 답하지 않은 요청 / 자유 형식 질문 — counted by kind, whatever the format.
+func TestUnansweredCountsOpenRequestsByKind(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x")
 	todo, _ := Assign(root, "manager", "engineer", ref, "")
 	Assign(root, "manager", "engineer", ref, "")
 	root.Send("manager", []string{"engineer"}, "change: add-x commit: abc1234", mail.SendOptions{Kind: "review_request"})
-	root.Send("manager", []string{"engineer"}, "예전 형식의 todo", mail.SendOptions{Kind: "todo"}) // not tracked
-	if todos, reviews, _ := Unanswered(root, "engineer"); todos != 2 || reviews != 1 {
-		t.Fatalf("got %d todo, %d review", todos, reviews)
+	root.Send("manager", []string{"engineer"}, "자유 형식 todo", mail.SendOptions{Kind: "todo"})
+	root.Send("manager", []string{"engineer"}, "왜?", mail.SendOptions{Kind: "question"})
+	root.Send("manager", []string{"engineer"}, "참고", mail.SendOptions{Kind: "status"})
+	counts, err := Unanswered(root, "engineer", nil)
+	if err != nil || counts["todo"] != 3 || counts["review_request"] != 1 || counts["question"] != 1 || len(counts) != 3 {
+		t.Fatalf("counts %v %v", counts, err)
 	}
-	Answer(root, "engineer", todo.ID, "accept", "")
-	root.Reply("engineer", todo.ID, "그냥 회신", "") // a reply without a state line is not an answer
-	if todos, _, _ := Unanswered(root, "engineer"); todos != 1 {
-		t.Fatalf("after one answer: %d", todos)
+	Answer(root, "engineer", todo.ID, "done", "보고")
+	if counts, _ := Unanswered(root, "engineer", nil); counts["todo"] != 2 {
+		t.Fatalf("after one done: %v", counts)
+	}
+}
+
+// 시나리오: 질문에 답했다 / 처리 표시
+func TestAQuestionClosesWithAnAnswerOrAMark(t *testing.T) {
+	root := newRoot(t)
+	answered, _ := root.Send("manager", []string{"engineer"}, "왜?", mail.SendOptions{Kind: "question"})
+	handled, _ := root.Send("manager", []string{"engineer"}, "언제?", mail.SendOptions{Kind: "question"})
+	root.Reply("engineer", answered.ID, "이래서", "")
+	got := openIDs(t, root, "engineer", false, map[string]bool{handled.ID: true})
+	if len(got) != 0 {
+		t.Fatalf("open %v", got)
+	}
+	if got := openIDs(t, root, "engineer", false, nil); got[handled.ID] != NoAnswer || len(got) != 1 {
+		t.Fatalf("without the mark %v", got)
+	}
+	// The asker sees its question open until the answer arrives.
+	if got := openIDs(t, root, "manager", true, nil); len(got) != 1 || got[handled.ID] != NoAnswer {
+		t.Fatalf("sent %v", got)
+	}
+}
+
+// 시나리오: 자유 형식 todo를 보냈다 / 수락만 받은 todo
+func TestTodosCloseOnlyWithAFinalState(t *testing.T) {
+	root := newRoot(t)
+	free, _ := root.Send("manager", []string{"engineer"}, "로그 정리", mail.SendOptions{Kind: "todo", Thread: "task/a"})
+	root.Reply("engineer", free.ID, "했습니다", "")
+	ref, _ := ParseRef("add-x")
+	accepted, _ := Assign(root, "manager", "engineer", ref, "")
+	Answer(root, "engineer", accepted.ID, "accept", "")
+	blocked, _ := Assign(root, "manager", "engineer", ref, "")
+	Answer(root, "engineer", blocked.ID, "block", "권한 필요")
+	refused, _ := Assign(root, "manager", "engineer", ref, "")
+	Answer(root, "engineer", refused.ID, "reject", "범위 밖")
+	got := openIDs(t, root, "manager", true, nil)
+	if got[free.ID] != Unverified || got[accepted.ID] != NoAnswer || got[blocked.ID] != NoAnswer || len(got) != 3 {
+		t.Fatalf("sent %v", got)
+	}
+}
+
+func TestMarkClosedKeepsOneRecord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "open-requests", "engineer.json")
+	for range 2 {
+		if err := MarkClosed(path, "id-1", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closed, err := LoadClosed(path)
+	if err != nil || len(closed) != 1 || !closed["id-1"] {
+		t.Fatalf("closed %v %v", closed, err)
 	}
 }
 

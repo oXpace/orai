@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/oXpace/orai/internal/job"
 	"github.com/oXpace/orai/internal/mail"
@@ -341,15 +343,102 @@ func jobCites(p *project.Project, o options) ([]string, error) {
 	return lines, nil
 }
 
-// printUnanswered ends an inbox listing with the requests received and not yet answered,
-// so a request is not left behind once it has been read.
-func printUnanswered(out io.Writer, root mail.Root, me string) error {
-	todos, reviews, err := work.Unanswered(root, me)
-	if err != nil || todos+reviews == 0 {
+// printUnanswered ends an inbox listing with the requests received and still open, by
+// kind, so a request is not left behind once it has been read.
+func printUnanswered(out io.Writer, p *project.Project, root mail.Root, me string) error {
+	closed, err := work.LoadClosed(closedPath(p, me))
+	if err != nil {
 		return nil // a hint; reading the mailbox already succeeded
 	}
-	_, err = fmt.Fprintf(out, "unanswered: %d todo, %d review request (orai todo list; answer with orai todo|review)\n", todos, reviews)
+	counts, err := work.Unanswered(root, me, closed)
+	if err != nil || len(counts) == 0 {
+		return nil
+	}
+	var parts []string
+	for _, kind := range work.RequestKinds {
+		if n := counts[kind]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, strings.ReplaceAll(kind, "_", " ")))
+		}
+	}
+	_, err = fmt.Fprintf(out, "unanswered: %s (orai inbox --open)\n", strings.Join(parts, ", "))
 	return err
+}
+
+// closedPath is where this computer keeps the requests me marked handled.
+func closedPath(p *project.Project, me string) string {
+	return filepath.Join(p.StateDir(), "open-requests", me+".json")
+}
+
+// runOpen prints the open requests (--open, with --sent the ones me sent), or marks one
+// received request handled (--close).
+func runOpen(p *project.Project, root mail.Root, me string, o options, stdout io.Writer) (int, error) {
+	if id := o.get("close"); id != "" {
+		full, err := receivedRequest(root, me, id)
+		if err != nil {
+			return 1, err
+		}
+		if err := work.MarkClosed(closedPath(p, me), full, time.Now()); err != nil {
+			return 1, err
+		}
+		_, err = fmt.Fprintf(stdout, "closed %s on this computer (no message was sent)\n", mail.ShortID(full))
+		return 0, err
+	}
+	closed, err := work.LoadClosed(closedPath(p, me))
+	if err != nil {
+		return 1, err
+	}
+	open, err := work.Open(root, me, o.flag("sent"), closed)
+	if err != nil {
+		return 1, err
+	}
+	if o.flag("json") {
+		return 0, printJSON(stdout, open)
+	}
+	if len(open) == 0 {
+		what := "received request is open"
+		if o.flag("sent") {
+			what = "request you sent is open"
+		}
+		_, err := fmt.Fprintf(stdout, "no %s\n", what)
+		return 0, err
+	}
+	for _, r := range open {
+		who := "from " + r.With
+		if r.Direction == "sent" {
+			who = "to " + r.With
+		}
+		line := fmt.Sprintf("%s  %s  %s  %s  %s", mail.ShortID(r.ID), who, r.Kind, r.Thread, r.Created)
+		if r.Subject != "" {
+			line += "  " + r.Subject
+		}
+		if _, err := fmt.Fprintf(stdout, "%s  [%s]\n", line, r.Status); err != nil {
+			return 1, err
+		}
+	}
+	_, err = fmt.Fprintln(stdout, "read one again: orai inbox <ID> --again")
+	return 0, err
+}
+
+// receivedRequest resolves id (short or full) to a request me received.
+func receivedRequest(root mail.Root, me, id string) (string, error) {
+	msg, err := root.Original(me, id)
+	if err != nil {
+		return "", fmt.Errorf("no message %s in your inbox: %w", id, err)
+	}
+	h := msg.Header
+	if h.From == me || !contains(work.RequestKinds, h.Kind) {
+		return "", usagef("message %s is not a request you received (question, todo, review_request)", id)
+	}
+	return h.ID, nil
+}
+
+func contains(list []string, value string) bool {
+	for _, v := range list {
+		if v == value {
+			return true
+		}
+	}
+	return false
 }
 
 const roleHelp = `usage: orai role rename <old> <new> [--dry-run]

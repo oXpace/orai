@@ -5,6 +5,7 @@
 package work
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/oXpace/orai/internal/mail"
+	"github.com/oXpace/orai/internal/state"
 )
 
 // UsageError is a mistake in what was asked; nothing was sent.
@@ -312,33 +314,168 @@ func contains(list []string, value string) bool {
 	return false
 }
 
-// Unanswered counts the todos and review requests the handle received and has not
-// answered: no todo answer (a state line) or verdict of its own refers to them. Only
-// its own mailbox is read.
-func Unanswered(root mail.Root, me string) (todos, reviews int, err error) {
-	received, sent, err := root.Mailbox(me)
+// Request is a request (question, todo, review request) still open in the caller's own
+// mailbox: received and not closed by an answer of the caller's, or sent and not closed
+// by an answer the caller received.
+type Request struct {
+	ID        string `json:"id"`
+	Direction string `json:"direction"` // received or sent
+	With      string `json:"with"`      // who sent it, or to whom
+	Kind      string `json:"kind"`
+	Thread    string `json:"thread"`
+	Subject   string `json:"subject,omitempty"`
+	Created   string `json:"created"`
+	Status    string `json:"status"`
+}
+
+// Statuses of an open request.
+const (
+	NoAnswer   = "답 없음"
+	Unverified = "답 있음, 상태 미확인"
+)
+
+// RequestKinds are the kinds a reply is owed to.
+var RequestKinds = []string{"question", "todo", "review_request"}
+
+// Open lists the open requests in me's own mailbox: received ones (sent=false) or the
+// ones me sent. A request closes only with the answer it asks for: an answer to a
+// question; a verdict line to a review request in the format `orai review` writes (a
+// review_response to a free-form one); a latest state of 완료 or 반려 to a todo in the
+// format `orai todo` writes. Progress (수락, 막힘) closes nothing, and a free-form todo
+// never closes by mail: with a status reply it is shown as Unverified. closed are the
+// received requests marked handled on this computer (`orai inbox --close`). No message
+// is moved and no other mailbox is read.
+func Open(root mail.Root, me string, sent bool, closed map[string]bool) ([]Request, error) {
+	received, outgoing, err := root.Mailbox(me)
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
-	answered := map[string]bool{}
-	for _, m := range sent {
-		if lineAfterFirst(m.Body, stateLine) != "" || lineAfterFirst(m.Body, verdictLine) != "" {
-			for _, ref := range m.Header.Refs {
-				answered[ref] = true
+	requests, answers, direction := received, outgoing, "received"
+	if sent {
+		requests, answers, direction = outgoing, received, "sent"
+	}
+	byRef := map[string][]mail.Message{}
+	for _, a := range answers {
+		for _, ref := range a.Header.Refs {
+			byRef[ref] = append(byRef[ref], a)
+		}
+	}
+	open := []Request{}
+	for _, m := range requests {
+		h := m.Header
+		if !contains(RequestKinds, h.Kind) {
+			continue
+		}
+		toSelf := len(h.To) == 1 && h.To[0] == me && h.From == me
+		if toSelf || (!sent && (h.From == me || closed[h.ID])) {
+			continue // a note to oneself owes nobody an answer
+		}
+		status, done := requestStatus(m, byRef[h.ID])
+		if done {
+			continue
+		}
+		r := Request{ID: h.ID, Direction: direction, Kind: h.Kind, Thread: h.Thread, Subject: h.Subject,
+			Created: h.Created, Status: status, With: h.From}
+		if sent {
+			r.With = strings.Join(h.To, ", ")
+		}
+		open = append(open, r)
+	}
+	sort.SliceStable(open, func(i, j int) bool { return open[i].ID < open[j].ID }) // IDs start with the UTC time
+	return open, nil
+}
+
+// requestStatus judges one request against the answers that refer to it.
+func requestStatus(m mail.Message, answers []mail.Message) (string, bool) {
+	line := firstLine(m.Body)
+	switch m.Header.Kind {
+	case "question":
+		for _, a := range answers {
+			if a.Header.Kind == "answer" {
+				return "", true
+			}
+		}
+	case "review_request":
+		formatted := reviewLine.MatchString(line)
+		for _, a := range answers {
+			if (formatted && lineAfterFirst(a.Body, verdictLine) != "") || (!formatted && a.Header.Kind == "review_response") {
+				return "", true
+			}
+		}
+	case "todo":
+		if todoLine.MatchString(line) {
+			var latest time.Time
+			state := ""
+			for _, a := range answers {
+				s := lineAfterFirst(a.Body, stateLine)
+				if s == "" {
+					continue
+				}
+				at, _ := time.Parse(time.RFC3339Nano, a.Header.Created)
+				if state == "" || at.After(latest) {
+					latest, state = at, s
+				}
+			}
+			if Closed(state) {
+				return "", true
+			}
+			break
+		}
+		for _, a := range answers {
+			if a.Header.Kind == "status" {
+				return Unverified, false
 			}
 		}
 	}
-	for _, m := range received {
-		if answered[m.Header.ID] || m.Header.From == me {
-			continue
-		}
-		line := firstLine(m.Body)
-		switch {
-		case m.Header.Kind == "todo" && todoLine.MatchString(line):
-			todos++
-		case m.Header.Kind == "review_request" && reviewLine.MatchString(line):
-			reviews++
-		}
+	return NoAnswer, false
+}
+
+// Unanswered counts the open requests me received, by kind (Open's judgment).
+func Unanswered(root mail.Root, me string, closed map[string]bool) (map[string]int, error) {
+	open, err := Open(root, me, false, closed)
+	if err != nil {
+		return nil, err
 	}
-	return todos, reviews, nil
+	counts := map[string]int{}
+	for _, r := range open {
+		counts[r.Kind]++
+	}
+	return counts, nil
+}
+
+// LoadClosed reads the requests marked handled on this computer (`orai inbox --close`).
+func LoadClosed(path string) (map[string]bool, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]bool{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var marks map[string]string
+	if err := json.Unmarshal(data, &marks); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	closed := map[string]bool{}
+	for id := range marks {
+		closed[id] = true
+	}
+	return closed, nil
+}
+
+// MarkClosed records id as handled at now in path (ID → time); marking twice keeps one.
+func MarkClosed(path, id string, now time.Time) error {
+	marks := map[string]string{}
+	if data, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(data, &marks); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, done := marks[id]; done {
+		return nil
+	}
+	marks[id] = now.UTC().Format(time.RFC3339)
+	return state.WriteJSON(path, marks)
 }
