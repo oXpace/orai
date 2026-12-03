@@ -30,7 +30,7 @@ mise run build                    # dist/orai
 
 ## 버전 올리기와 마이그레이션
 
-모든 버전에 공통인 절차는 다음과 같다. 무엇이 바뀌었는지는 [릴리스 노트](https://github.com/oXpace/orai/releases)에 있고, 이 절은 올릴 때 **해야 할 일**만 적는다.
+모든 버전에 공통인 절차는 다음과 같다. 무엇이 바뀌었는지는 [릴리스 노트](https://github.com/oXpace/orai/releases)에 있고, 이 절은 올릴 때 **해야 할 일**만 적는다. 0.10.0부터 예전 버전이 남긴 것(schema 1 설정, 내장 검색인데 남은 shelf 등록·서버·색인, 0.8.0이 복사한 코드 그래프 PID 파일 등)은 `orai doctor`가 알리고 터미널의 `orai setup`이 항목마다 물어 정리한다. 아래 버전별 절에서 그런 항목은 그렇게 처리하면 되고, 여기에는 감지할 수 없는 일만 남긴다.
 
 ```sh
 mise use --pin github:oXpace/orai   # 고정 버전을 최신 릴리스로 바꾼다 (또는 @<버전>)
@@ -161,8 +161,16 @@ orai setup --preset manager-engineer:manager=pm,engineer=staff   # 같은 구성
 orai setup --dry-run              # 바꿀 내용만 출력
 orai setup --no-tools             # 파일만 준비 (OpenSpec·shelf 서버·코드 그래프 생략, CI 등)
 orai setup --branch <이름>        # 새 저장소의 기본 브랜치 (기본 trunk)
+orai setup --backups              # setup이 바꾼 실행 목록
+orai setup --restore <시각>       # 그 실행 되돌리기 (--dry-run이면 계획만)
 orai setup --help                 # 옵션과 예시
 ```
+
+**터미널에서 실행하면 묻는다.** 사람이 터미널에서 `orai setup`을 실행하면(CI, 역할 세션, `--dry-run`, `--no-interactive`가 아닐 때) 먼저 번호를 고르는 질문을 차례로 한다: Orai 고정(`mise use --pin`), 역할 추가(선언된 역할이 없을 때), 문서 검색 엔진 바꾸기, 없는 `[integrations.openspec]`·`[integrations.codegraph]` 더하기, 겹치는 외부 지침(OpenSpec·AMQ 스킬, CodeGraph 블록·hook) 걷어내기, 예전 버전이 남긴 흔적 정리. 기본값은 모두 "지금 그대로"라 Enter만 누르면 묻지 않는 setup과 같다. 사용자 폴더(`~/.claude`, `~/.agents` 등)의 항목은 다른 프로젝트에도 영향이 있다고 질문에 적힌다. 다 답하면 할 일 전체를 한 번 보여 주고 진행·다시 고르기·취소를 묻는다. 진행 전에는 아무것도 바꾸지 않는다. 에이전트나 스크립트가 부른 setup은 묻지 않고 지금처럼 동작하며, 겹치는 지침과 흔적은 진단과 참고 줄로만 알린다. 터미널이 아닌데 `--interactive`를 붙이면 종료 코드 2로 거부한다.
+
+**엔진 바꾸기.** 대화형 setup의 엔진 질문에서 바꾸고 "이 컴퓨터만"(`orai.local.toml`, 기본) 또는 "프로젝트 전체"(`orai.toml`)를 고른다. 고른 파일의 `[integrations.shelf]`에 `engine` 한 줄만 쓴다. QMD로 바꾸면 같은 실행의 shelf 단계가 색인과 서버를 준비하고, 내장 검색으로 바꾸면 이 프로젝트의 QMD 서버를 멈춘다. 색인(`.orai/shelf`)은 남겨 두며, 쓰지 않는 색인은 다음 setup이 흔적으로 묻는다.
+
+**되돌리기.** setup이 무언가를 바꾼 실행은 모두 `.orai/backups/<시각>/`에 원본과 `manifest.json`을 남긴다. `orai setup --backups`가 실행 목록(시각, 바뀐 경로, 되돌릴 수 있는지)을, `orai setup --restore <시각>`이 그 실행을 거꾸로 되돌린다(`--dry-run`이면 계획만). 되돌리기 직전 상태도 새 실행으로 남아 되돌리기를 다시 되돌릴 수 있다. setup 뒤에 고친 파일과 자리가 바뀐 항목은 건너뛰고 알리며 종료 코드 1이다. 서버 정지 같은 명령은 되돌리지 않는다. Orai 고정을 되돌린 뒤에는 `mise install`이 필요할 수 있다. 0.9 이전 백업 폴더는 기록이 없어 목록에 "not restorable"과 폴더 경로로 나오고, 손으로 복사해 되돌린다. 사용자 폴더 항목의 백업도 이 프로젝트의 `.orai/backups/`에 있으므로 그 프로젝트를 지우면 되돌릴 수 없다. 오래된 백업은 자동으로 지우지 않는다.
 
 **역할 정하기.** `--role 이름=provider[:작업폴더]`를 역할마다 붙인다. provider는 `codex` 또는 `claude`다.
 

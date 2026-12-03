@@ -23,6 +23,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/oXpace/orai/internal/backup"
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
@@ -75,6 +76,41 @@ const OpenSpecConfig = config.OpenSpecDir + "/config.yaml"
 
 // miseFiles are the mise config files checked for an Orai pin, in lookup order.
 var miseFiles = []string{"mise.toml", ".mise.toml", "mise.local.toml"}
+
+// MiseFiles are the mise config files a project may have, in lookup order.
+func MiseFiles() []string { return append([]string(nil), miseFiles...) }
+
+// OraiPin reports the Orai version the project's mise files pin ("" with pinned false
+// when none does), and whether root is Orai's own source checkout (never pinned).
+func OraiPin(root string) (version string, pinned, source bool) {
+	if isOraiSource(root) {
+		return "", false, true
+	}
+	for _, name := range miseFiles {
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			continue
+		}
+		var doc map[string]any
+		if toml.Unmarshal(data, &doc) != nil {
+			continue
+		}
+		tools, _ := doc["tools"].(map[string]any)
+		for key, value := range tools {
+			if strings.HasPrefix(key, "github:") && strings.HasSuffix(strings.TrimRight(key, "/"), "/orai") {
+				switch v := value.(type) {
+				case string:
+					return v, true, false
+				case map[string]any:
+					text, _ := v["version"].(string)
+					return text, true, false
+				}
+				return "", true, false
+			}
+		}
+	}
+	return "", false, false
+}
 
 // RoleSpec is one role `orai setup` should declare: `--role NAME=PROVIDER[:WORKTREE]`.
 // An empty Worktree means the default: the project root for the project's first role,
@@ -1089,14 +1125,25 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 	return actions, notes, nil
 }
 
-// Apply carries out actions in order. Each write is atomic; the plan as a whole is not
-// (a later action can still fail after earlier ones succeeded). Shared project folders
-// get normal permissions; anything under the project's state directory (.orai) stays
-// private (0700 dirs, 0600 files by default, or an action's own Mode). done is called
-// once per action, only after that action has fully succeeded.
+// Apply carries out actions in order and records them as one backup run (see
+// ApplyRecorded); the run's manifest is written when anything changed.
 func Apply(root string, actions []Action, done func(Action)) error {
-	stamp := time.Now().Format("20060102T150405")
-	backupsDir := filepath.Join(root, project.StateName, "backups", stamp)
+	run := backup.New(root, version.String())
+	err := ApplyRecorded(root, actions, run, done)
+	if closeErr := run.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+// ApplyRecorded carries out actions in order. Each write is atomic; the plan as a whole
+// is not (a later action can still fail after earlier ones succeeded). Shared project
+// folders get normal permissions; anything under the project's state directory (.orai)
+// stays private (0700 dirs, 0600 files by default, or an action's own Mode). Every
+// change is recorded in run: a file replaced is kept there first, so `orai setup
+// --restore` can put it back. done is called once per action, only after that action
+// has fully succeeded.
+func ApplyRecorded(root string, actions []Action, run *backup.Run, done func(Action)) error {
 	for _, action := range actions {
 		rel, err := filepath.Rel(root, action.Path)
 		if err != nil {
@@ -1110,16 +1157,12 @@ func Apply(root string, actions []Action, done func(Action)) error {
 				break
 			}
 		}
-		if action.Backup {
-			if _, err := os.Stat(action.Path); err == nil {
-				data, err := os.ReadFile(action.Path)
-				if err != nil {
-					return err
-				}
-				target := filepath.Join(backupsDir, rel)
-				if err := state.AtomicWrite(target, data, 0o600); err != nil {
-					return err
-				}
+		kept := ""
+		_, statErr := os.Lstat(action.Path)
+		existed := statErr == nil
+		if existed && action.Run == nil {
+			if kept, err = run.Save(action.Path); err != nil {
+				return err
 			}
 		}
 		if !underState {
@@ -1132,8 +1175,14 @@ func Apply(root string, actions []Action, done func(Action)) error {
 			if err := action.Run(); err != nil {
 				return err
 			}
+			if err := run.Ran(action.Description, "not undone by --restore"); err != nil {
+				return err
+			}
 		case action.Symlink != "":
 			if err := os.Symlink(action.Symlink, action.Path); err != nil {
+				return err
+			}
+			if err := run.Created(action.Path, []byte(action.Symlink)); err != nil {
 				return err
 			}
 		default:
@@ -1152,6 +1201,14 @@ func Apply(root string, actions []Action, done func(Action)) error {
 				if err := state.WriteReplace(action.Path, action.Data, mode); err != nil {
 					return err
 				}
+			}
+			if existed {
+				err = run.Changed(action.Path, backup.OpUpdate, kept, action.Data)
+			} else {
+				err = run.Created(action.Path, action.Data)
+			}
+			if err != nil {
+				return err
 			}
 		}
 		if done != nil {

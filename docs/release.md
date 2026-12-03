@@ -20,7 +20,7 @@ Orai는 Go 단일 실행 파일(`orai`)이다. 외부 도구(Codex, Claude Code,
 3. GitHub Release를 태그 `X.Y.Z`로 만든다(`gh release create X.Y.Z --target trunk`). 태그에 `v`를 붙이지 않는다. mise는 Release 태그 이름을 그대로 버전으로 쓰므로(`v1.0.0` → `@v1.0.0`), 설치 명령을 `@X.Y.Z`로 맞추기 위해서다.
 4. Release 게시가 `release` 워크플로를 실행한다. 워크플로는 `orai_X.Y.Z_darwin_arm64.tar.gz`와 `orai_X.Y.Z_linux_{amd64,arm64}.tar.gz`를 빌드해 첨부한다. 버전은 `-ldflags`로 바이너리에 들어간다.
 5. 빈 폴더에서 `mise use github:oXpace/orai@X.Y.Z` → `orai --version` → `orai setup`을 실제로 수행한다.
-6. 릴리스 노트: 변경, 호환성 영향, 검증 범위(실제 provider 파일럿 여부 포함). 올릴 때 해야 할 일이 있으면 [운영 안내의 마이그레이션](operations.md#버전-올리기와-마이그레이션)에 그 버전의 절을 추가한다. README에는 버전 번호를 적지 않는다(배지가 최신 Release를 보여준다).
+6. 릴리스 노트: 변경, 호환성 영향, 검증 범위(실제 provider 파일럿 여부 포함). 올릴 때 사용자가 할 일이 생기면, 파일이나 프로세스 상태로 감지할 수 있는 것은 `internal/migrate`의 목록에 항목(감지, 적용 또는 안내, Owner 검사)을 더해 doctor와 대화형 `orai setup`이 알리고 처리하게 한다. 감지할 수 없는 것만 [운영 안내의 마이그레이션](operations.md#버전-올리기와-마이그레이션)에 그 버전의 절을 추가한다. README에는 버전 번호를 적지 않는다(배지가 최신 Release를 보여준다).
 
 ## 단계
 

@@ -6,24 +6,24 @@
 
 ## 2. 진입과 입력
 
-- [ ] 2.1 대화형 판정(D1)과 `--interactive`·`--no-interactive` 옵션을 `runSetup`에 더한다
-- [ ] 2.2 번호 질문, 기본값, 다시 묻기, EOF 취소를 하는 질문 함수를 `internal/setup`에 둔다(D8)
-- [ ] 2.3 답을 모은 뒤 계획 요약과 진행·다시 고르기·취소를 붙인다(D2)
+- [x] 2.1 대화형 판정(D1)과 `--interactive`·`--no-interactive` 옵션을 `runSetup`에 더한다
+- [x] 2.2 번호 질문, 기본값, 다시 묻기, EOF 취소를 하는 질문 함수를 `internal/setup`에 둔다(D8)
+- [x] 2.3 답을 모은 뒤 계획 요약과 진행·다시 고르기·취소를 붙인다(D2)
 
 ## 3. 단계
 
-- [ ] 3.1 Orai 고정 질문과 `mise use --pin` 실행(D5 1)
-- [ ] 3.2 역할이 없을 때의 역할 구성 질문을 기존 `--role`·`--preset` 처리에 잇는다(D5 2)
-- [ ] 3.3 엔진 질문, 쓸 파일 고르기, 키 한 줄 쓰기, 내장으로 바꿀 때 서버 정지(D6, D7)
-- [ ] 3.4 OpenSpec·코드 그래프 표 추가 질문(D5 4·5)
-- [ ] 3.5 겹치는 외부 지침을 프로젝트·사용자 폴더로 나눠 묻고, 백업 뒤 블록·hook·스킬을 걷어내는 계획을 `scaffold`에 더한다(D7)
+- [x] 3.1 Orai 고정 질문과 `mise use --pin` 실행(D5 1)
+- [x] 3.2 역할이 없을 때의 역할 구성 질문을 기존 `--role`·`--preset` 처리에 잇는다(D5 2)
+- [x] 3.3 엔진 질문, 쓸 파일 고르기, 키 한 줄 쓰기, 내장으로 바꿀 때 서버 정지(D6, D7)
+- [x] 3.4 OpenSpec·코드 그래프 표 추가 질문(D5 4·5)
+- [x] 3.5 겹치는 외부 지침을 프로젝트·사용자 폴더로 나눠 묻고, 백업 뒤 블록·hook·스킬을 걷어내는 계획을 `scaffold`에 더한다(D7)
 
 ## 4. 기록과 되돌리기
 
-- [ ] 4.1 `Apply`와 외부 지침·명령 단계가 실행마다 `manifest.json`을 쓰게 한다(D9)
-- [ ] 4.2 `--backups` 목록과 `--restore <시각>` 계획·적용을 만든다(D9)
+- [x] 4.1 `Apply`와 외부 지침·명령 단계가 실행마다 `manifest.json`을 쓰게 한다(D9)
+- [x] 4.2 `--backups` 목록과 `--restore <시각>` 계획·적용을 만든다(D9)
 
 ## 5. 안내
 
-- [ ] 5.1 `guidance.overlap` 안내에 대화형 setup을 더한다
-- [ ] 5.2 setup 도움말, `docs/operations.md`(설치, 엔진 바꾸기), `docs/architecture.md`(setup 흐름)를 고친다
+- [x] 5.1 `guidance.overlap` 안내에 대화형 setup을 더한다
+- [x] 5.2 setup 도움말, `docs/operations.md`(설치, 엔진 바꾸기), `docs/architecture.md`(setup 흐름)를 고친다
