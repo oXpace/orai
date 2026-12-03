@@ -164,12 +164,16 @@ warning only if something went wrong. Color follows the terminal and NO_COLOR.
 
 const statusHelp = `usage: orai status [role] [--json] [--project PATH]
 
-Prints each role's state as a table to read (one role when named).
+Prints each role's state as a table to read (one role when named). With
+[integrations.openspec], the 작업 row lists the changes in progress in the role's
+worktree and their checked/total tasks, from ` + "`openspec list --json`" + ` run there.
 
 --json prints JSON instead (for scripts; a list, with one entry when a role is named): the settings in effect (provider, worktree, model, effort)
 and which of them orai.local.toml set ("local"; "." means the whole role), whether it
 is running, its saved session, whether notifications can be delivered, the last
-delivery error, pending mail, and with QMD its part in keeping the index in step
+delivery error, pending mail, the OpenSpec changes in progress in its worktree
+("changes": name, completed, total; "changes_error" when they could not be read),
+and with QMD its part in keeping the index in step
 ("autosync": looking, standing by, off).
 `
 

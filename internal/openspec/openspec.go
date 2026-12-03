@@ -220,3 +220,55 @@ func undeclared(root string) bool {
 	info, err := os.Stat(filepath.Join(root, config.OpenSpecDir))
 	return err == nil && info.IsDir()
 }
+
+// Change is a change still in progress in one checkout and how many of its tasks are
+// checked there.
+type Change struct {
+	Name      string `json:"name"`
+	Completed int    `json:"completed"`
+	Total     int    `json:"total"`
+}
+
+// progressTimeout bounds one `openspec list --json`, so a slow checkout cannot hold up
+// `orai status`.
+var progressTimeout = 5 * time.Second
+
+// Progress lists the changes in progress in dir, as `openspec list --json` run there
+// judges them (OpenSpec owns the task format; Orai parses no YAML or tasks.md). ok is
+// false when there is nothing to report: OpenSpec is not declared or dir has no
+// openspec folder. A failure is an error, never an empty list.
+func Progress(cfg *config.OpenSpec, dir string) (changes []Change, ok bool, err error) {
+	if cfg == nil {
+		return nil, false, nil
+	}
+	if info, statErr := os.Stat(filepath.Join(dir, config.OpenSpecDir)); statErr != nil || !info.IsDir() {
+		return nil, false, nil
+	}
+	binary, err := lookPath("openspec")
+	if err != nil {
+		return nil, true, fmt.Errorf("openspec is not on PATH")
+	}
+	out, err := run([]string{binary, "list", "--json"}, dir, Env(cfg), progressTimeout)
+	if err != nil {
+		return nil, true, err
+	}
+	var listed struct {
+		Changes []struct {
+			Name      string `json:"name"`
+			Completed int    `json:"completedTasks"`
+			Total     int    `json:"totalTasks"`
+			Status    string `json:"status"`
+		} `json:"changes"`
+	}
+	if err := json.Unmarshal(out, &listed); err != nil {
+		return nil, true, fmt.Errorf("unreadable openspec list output: %v", err)
+	}
+	changes = []Change{}
+	for _, c := range listed.Changes {
+		if c.Status == "complete" {
+			continue
+		}
+		changes = append(changes, Change{Name: c.Name, Completed: c.Completed, Total: c.Total})
+	}
+	return changes, true, nil
+}

@@ -648,6 +648,11 @@ type RoleStatus struct {
 	// AutoSync is how this role's host takes part in keeping the QMD index in step:
 	// "looking", "standing by", "off"; absent where QMD is not used.
 	AutoSync string `json:"autosync,omitempty"`
+	// Changes are the OpenSpec changes in progress in the role's worktree, as OpenSpec
+	// counts their tasks there; absent where OpenSpec is not used. ChangesError says why
+	// they could not be read (never shown as an empty list).
+	Changes      *[]openspec.Change `json:"changes,omitempty"`
+	ChangesError string             `json:"changes_error,omitempty"`
 
 	// Whether the delivery record, and so LastError, is of the current run. Not in the JSON.
 	deliveryOfThisRun bool
@@ -655,8 +660,9 @@ type RoleStatus struct {
 
 func Status(p *project.Project, out io.Writer) error {
 	result := []RoleStatus{}
+	work := progressCache{}
 	for _, name := range p.Config.RoleNames() {
-		result = append(result, roleStatus(p, p.Config.Roles[name]))
+		result = append(result, roleStatus(p, p.Config.Roles[name], work))
 	}
 	data, _ := json.MarshalIndent(result, "", "  ")
 	_, err := fmt.Fprintln(out, string(data))
@@ -669,12 +675,36 @@ func StatusOf(p *project.Project, name string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	data, _ := json.MarshalIndent([]RoleStatus{roleStatus(p, role)}, "", "  ")
+	data, _ := json.MarshalIndent([]RoleStatus{roleStatus(p, role, progressCache{})}, "", "  ")
 	_, err = fmt.Fprintln(out, string(data))
 	return err
 }
 
-func roleStatus(p *project.Project, role config.Role) RoleStatus {
+// progressCache keeps one `openspec list` result per worktree for a status run, so
+// roles sharing a folder run it once.
+type progressCache map[string]progress
+
+type progress struct {
+	changes []openspec.Change
+	ok      bool
+	err     error
+}
+
+func (c progressCache) of(p *project.Project, role config.Role) progress {
+	dir := filepath.Join(p.Root, role.Worktree)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	if got, seen := c[dir]; seen {
+		return got
+	}
+	var got progress
+	got.changes, got.ok, got.err = openspec.Progress(p.Config.OpenSpec, dir)
+	c[dir] = got
+	return got
+}
+
+func roleStatus(p *project.Project, role config.Role, work progressCache) RoleStatus {
 	name := role.Name
 	files := p.RoleFiles(name)
 	current, _ := state.ReadJSON(files.State())
@@ -693,6 +723,14 @@ func roleStatus(p *project.Project, role config.Role) RoleStatus {
 		item.MailError = err.Error()
 	}
 	item.Pending = pending
+	if got := work.of(p, role); got.ok {
+		if got.err != nil {
+			item.ChangesError = got.err.Error()
+		} else {
+			changes := got.changes
+			item.Changes = &changes
+		}
+	}
 	return item
 }
 

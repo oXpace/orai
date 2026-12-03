@@ -245,9 +245,11 @@ orai run <role>            # 또는 orai <role>. 기본은 캡처된 대화의 �
 orai run <role> --fresh    # 새 대화 (이전 대화는 provider에 남고 상태는 .orai/history로)
 orai run <role> --dry-run  # 실행할 명령·경로·큐만 출력, 아무것도 만들지 않음
 orai run <role> --quiet    # -q. 실행·종료 안내 없이 경고와 오류만
-orai status                # 역할마다 실행 여부, 대화, 알림 준비, 새 메시지 수 (--json은 JSON)
+orai status                # 역할마다 실행 여부, 대화, 알림 준비, 새 메시지 수, 진행 중인 change (--json은 JSON)
 orai status <role>         # 그 역할의 상태 항목표
 ```
+
+**작업 항목.** `[integrations.openspec]`이 있고 역할 작업 폴더에 `openspec/`가 있으면 `orai status`의 `작업` 항목이 그 폴더에서 진행 중인 change와 체크한 task 수를 보인다(`add-x 2/5 · fix-y 0/3`). 병합 전 역할 worktree의 진행도 보인다. 값은 그 폴더에서 `openspec list --json`(5초 제한, `OPENSPEC_TELEMETRY`는 프로젝트 설정을 따름)을 실행해 얻고, 같은 폴더를 쓰는 역할끼리는 한 번만 실행한다. 진행 중인 change가 없으면 `-`, OpenSpec이 없거나 실패하면 `확인 못 함 (<이유>)`이다. `--json`에는 `changes`(`name`, `completed`, `total`)와 실패 시 `changes_error`가 들어간다. 다른 역할의 메일은 읽지 않는다.
 
 실행하면 stderr에 세 줄, 끝나면 이어가는 명령이 나온다. 실행 중에는 provider 화면이 시작 안내를 가릴 수 있어 경고는 끝난 뒤에 낸다.
 

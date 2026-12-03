@@ -11,7 +11,7 @@
 | 전체 진단 | `orai doctor`. 출력의 "Next steps"가 남은 조치다 |
 | 실제 검색까지 확인 | `orai doctor --deep` |
 | 기계가 읽을 출력 | `orai doctor --json` |
-| 역할별 실행 여부, 적용 중인 설정, 받지 않은 메시지 수 | `orai status` |
+| 역할별 실행 여부, 적용 중인 설정, 받지 않은 메시지 수, 역할 작업 폴더에서 진행 중인 change | `orai status` |
 | shelf 서버만 확인 (QMD를 켠 경우) | `orai shelf check` |
 | 코드 그래프만 확인 | `orai code check` |
 
