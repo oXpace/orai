@@ -162,7 +162,7 @@ orai setup --help                 # 옵션과 예시
 - 새 역할마다 `orai.toml`에 `[roles.<이름>]`, 지침 파일 `.agents/roles/<이름>.md`, 메일함이 생긴다. 지침 파일은 책임·경계를 적는 틀이다. 이후 `setup`은 끝의 Orai 블록(협업 수칙)만 최신으로 바꾸고 블록 밖은 고치지 않는다.
 - 이미 `orai.toml`이 있으면 새 역할의 표만 파일 끝에 덧붙인다. 원본은 `.orai/backups/`에 남는다. 이미 선언된 역할은 그대로 두고, provider가 다르면 충돌로 보고한 뒤 아무것도 바꾸지 않는다.
 - 세션을 열 때의 공통 단계(문서 읽기, 메시지 확인, 할 일이 없으면 턴 종료)는 프롬프트에 있다. 일부 역할에만 필요한 단계는 역할 지침의 "세션 시작" 절에 둔다. `setup`은 Claude 역할의 지침에 이 절(`channel_ready` 호출)을 써 넣고, Codex 역할에는 넣지 않는다. 역할마다 세션을 열 때 할 일을 더 정하려면 이 절에 적는다. Codex 역할을 Claude로 바꿀 때는 따로 할 일이 없다(절에 `channel_ready`가 없으면 프롬프트가 직접 알려 준다). Claude 역할을 Codex로 바꿀 때는 이 절을 지운다.
-- 역할 지침(`.agents/roles/`)은 커밋되지 않는다. 컴퓨터마다 `setup`이 틀을 만들고 각자 고쳐 쓴다. 팀이 같은 지침을 공유하려면 `orai.toml`의 `guide`를 `docs/roles/dev.md`처럼 저장소에 넣는 경로로 바꾼다. 예전 버전에서 이미 커밋한 지침은 `git rm -r --cached .agents/roles`로 추적만 해제한다(파일은 남는다).
+- 역할 지침(`.agents/roles/`)은 0.10.0부터 저장소로 공유한다. `setup`은 지침을 git에서 빼지 않고, 아직 커밋하지 않은 공유 역할 지침이 있으면 `git add <경로>` 명령을 알린다(커밋은 사람이 한다). `orai.local.toml`에만 선언한 역할의 지침은 `.git/info/exclude`의 Orai 블록으로 뺀다. 0.9 이전에 만든 프로젝트는 `setup` 뒤 `.agents/.gitignore`의 `/roles/` 블록이 비고 지침이 untracked로 보인다. 컴퓨터마다 내용이 달랐다면 먼저 커밋하는 쪽의 내용이 공유본이 되므로, 커밋 전에 팀이 내용을 맞춘다. 지침을 계속 컴퓨터마다 두려면 그 역할을 `orai.local.toml`로 옮긴다.
 - 역할 이름을 바꾸거나 역할을 없앨 때는 `orai.toml`의 `[roles.<이름>]` 표를 직접 고치거나 지운 뒤 `orai setup`을 실행한다. 새 이름의 메일함과, 없는 지침 파일(`guide`에 적은 경로)이 만들어진다. 예전 이름의 메일함과 지침 파일, 저장된 대화는 지우지 않는다. `orai doctor`가 `roles.leftover`로 남은 것과 받지 않은 메시지 수, 그 메시지가 있는 `inbox/new` 폴더, 지울 `rm -r` 명령을 알려 준다. 받지 않은 메시지나 저장된 대화가 있으면 degraded이고, 비어 있으면 정보(Optional)로만 나온다. 필요한 메시지를 읽은 뒤 직접 정리한다. 이름을 바꾼 역할은 새 대화로 시작한다. 프리셋으로 만든 프로젝트도 이 방법으로 원하는 구성으로 바꾼다.
 - 별도 작업 폴더를 쓰는 역할은 첫 커밋 뒤에 `git worktree add .worktrees/<이름>`으로 폴더를 만든다. `setup`과 `doctor`가 이 명령을 보여준다. 이 컴퓨터에서 한 번도 시작하지 않은 역할은 선택 항목으로, 시작한 적이 있는데 폴더가 없어진 역할은 문제로 나온다.
 - 이 컴퓨터에서만 쓸 역할은 `--local`을 붙인다. `orai.toml` 대신 `orai.local.toml`에 선언된다([공유 설정과 로컬 설정](#공유-설정과-로컬-설정)).
@@ -221,7 +221,7 @@ port = 18401                   # 이 컴퓨터에서 포트가 겹칠 때
 1. **Git 저장소**: 저장소 밖이면 `git init -b trunk`로 만든다. 이미 저장소 안이면(모노레포 포함) 건드리지 않는다.
 2. **파일**:
    - `orai.toml`: 없으면 만든다. 있으면 검증하고, `--role`로 요청한 새 역할만 덧붙인다. `orai.local.toml`은 읽기만 하고, `--local`로 요청한 역할만 덧붙인다.
-   - `AGENTS.md`, `.gitignore`, `.agents/.gitignore`: `orai:begin`/`orai:end` 관리 블록만 추가하거나 교체한다. 블록 밖 내용은 바꾸지 않는다. `AGENTS.md` 블록은 Orai의 목적, 할 일별로 쓰는 도구와 실행법이 있는 스킬 파일, 설정 위치만 담는다. 역할 권한, 완료 기준, 보고·승인 절차는 정하지 않는다. `.agents/.gitignore` 블록은 `/roles/`를 제외해 역할 지침을 저장소에 넣지 않는다.
+   - `AGENTS.md`, `.gitignore`, `.agents/.gitignore`: `orai:begin`/`orai:end` 관리 블록만 추가하거나 교체한다. 블록 밖 내용은 바꾸지 않는다. `AGENTS.md` 블록은 Orai의 목적, 할 일별로 쓰는 도구와 실행법이 있는 스킬 파일, 설정 위치만 담는다. 역할 권한, 완료 기준, 보고·승인 절차는 정하지 않는다. `.agents/.gitignore`는 0.9 이전 버전이 역할 지침을 빼려고 쓴 블록이 있을 때만 빈 블록으로 줄인다(역할 지침은 저장소로 공유한다).
    - `.agents/skills/orai/`: `SKILL.md`(메시지, 참조 문서 목차), `references/search.md`(문서와 코드 찾기), `references/diagnosis.md`(상태 확인과 복구), `references/workflow.md`(OpenSpec의 탐색부터 보관, 실패 테스트 먼저, 검증 범위를 나눈 보고, 역할 사이 인계), `references/openspec-license.txt`(옮겨 온 문구의 MIT 고지). 생성 표식이 있는 파일만 갱신한다. 표식 없이 사용자가 만든 파일이 있으면 충돌로 보고한다.
    - `.claude/skills/orai` 심볼릭 링크를 만든다.
    - `CLAUDE.md`: 없을 때만 `@AGENTS.md`로 만든다.

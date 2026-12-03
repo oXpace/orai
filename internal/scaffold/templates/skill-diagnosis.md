@@ -36,4 +36,4 @@
 
 ## 커밋하지 않는 파일
 
-`.orai/`(로컬 상태), `.agent-mail/`(메일함), `.agents/roles/`(역할 지침), `orai.local.toml`(이 컴퓨터의 설정). `.gitignore`가 제외한다.
+`.orai/`(로컬 상태), `.agent-mail/`(메일함), `orai.local.toml`(이 컴퓨터의 설정). `.gitignore`가 제외한다. 역할 지침(`.agents/roles/`)은 커밋해 팀이 공유한다. `orai.local.toml`에만 있는 역할의 지침은 `.git/info/exclude`가 제외한다.

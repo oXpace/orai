@@ -826,9 +826,10 @@ func TestRoleConflictsChangeNothing(t *testing.T) {
 	}
 }
 
-// Role guides stay out of the repository: setup writes .agents/.gitignore with a managed
-// block, keeps what the user already had in that file, and leaves the skill tracked.
-func TestRoleGuidesAreIgnoredByGitAndTheSkillIsNot(t *testing.T) {
+// Scenario: 새 프로젝트 (역할 지침은 저장소로 공유한다)
+// Role guides of shared roles are not ignored, setup leaves a .agents/.gitignore it did
+// not write alone, and it tells the user which guides still need committing.
+func TestRoleGuidesAreSharedThroughGit(t *testing.T) {
 	root := resolvePath(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Join(root, ".agents"), 0o755); err != nil {
 		t.Fatal(err)
@@ -842,9 +843,8 @@ func TestRoleGuidesAreIgnoredByGitAndTheSkillIsNot(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustApply(t, root, actions)
-	data, _ := os.ReadFile(ignorePath)
-	if text := string(data); !strings.HasPrefix(text, "scratch/\n") || !strings.Contains(text, "# orai:begin") || !strings.Contains(text, "\n/roles/\n") {
-		t.Fatalf("%s:\n%s", scaffold.AgentsIgnore, text)
+	if data, _ := os.ReadFile(ignorePath); string(data) != "scratch/\n" {
+		t.Fatalf("%s:\n%s", scaffold.AgentsIgnore, data)
 	}
 	ignored := func(rel string) bool {
 		cmd := exec.Command("git", "check-ignore", "-q", rel)
@@ -852,12 +852,54 @@ func TestRoleGuidesAreIgnoredByGitAndTheSkillIsNot(t *testing.T) {
 		return cmd.Run() == nil
 	}
 	for rel, want := range map[string]bool{
-		".agents/roles/lead.md": true, ".agents/roles/dev.md": true, ".orai/project.json": true,
+		".agents/roles/lead.md": false, ".agents/roles/dev.md": false, ".orai/project.json": true,
 		scaffold.Skill: false, scaffold.AgentsIgnore: false, "orai.toml": false, "AGENTS.md": false,
 	} {
 		if ignored(rel) != want {
 			t.Errorf("git ignores %s = %v, want %v", rel, !want, want)
 		}
+	}
+	_, notes := mustPlan(t, root, "", scaffold.DefaultBranch)
+	if !containsNote(notes, "git add .agents/roles/dev.md .agents/roles/lead.md") {
+		t.Fatalf("notes = %q", notes)
+	}
+	add := exec.Command("git", "add", ".agents/roles")
+	add.Dir = root
+	if out, err := add.CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v %s", err, out)
+	}
+	if _, notes := mustPlan(t, root, "", scaffold.DefaultBranch); containsNote(notes, "git add") {
+		t.Fatalf("tracked guides still reported: %q", notes)
+	}
+}
+
+func containsNote(notes []string, part string) bool {
+	for _, note := range notes {
+		if strings.Contains(note, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// Scenario: 0.9로 만든 프로젝트
+func TestTheOldRoleGuideIgnoreBlockIsEmptied(t *testing.T) {
+	root := resolvePath(t, t.TempDir())
+	actions, _ := mustPlan(t, root, "minimal", scaffold.DefaultBranch)
+	mustApply(t, root, actions)
+	ignorePath := filepath.Join(root, scaffold.AgentsIgnore)
+	old := "keep/\n# orai:begin (managed by `orai setup`)\n/roles/\n# orai:end\nafter/\n"
+	if err := os.MkdirAll(filepath.Dir(ignorePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ignorePath, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	actions, _ = mustPlan(t, root, "minimal", scaffold.DefaultBranch)
+	mustApply(t, root, actions)
+	got := readFile(t, root, scaffold.AgentsIgnore)
+	if strings.Contains(got, "/roles/") || !strings.HasPrefix(got, "keep/\n# orai:begin") || !strings.HasSuffix(got, "# orai:end\nafter/\n") {
+		t.Fatalf("%s:\n%s", scaffold.AgentsIgnore, got)
 	}
 }
 
@@ -1376,7 +1418,7 @@ func TestLocalRolesStayOutOfEverythingThatIsCommitted(t *testing.T) {
 		t.Fatalf("orai.local.toml:\n%s", local)
 	}
 	exclude := readFile(t, root, scaffold.LocalExclude)
-	for _, want := range []string{"/" + project.MailName + "/", "/.worktrees/scratch/"} {
+	for _, want := range []string{"/" + project.MailName + "/", "/.worktrees/scratch/", "/.agents/roles/scratch.md"} {
 		if !strings.Contains(exclude, want+"\n") {
 			t.Fatalf("%s lacks %s:\n%s", scaffold.LocalExclude, want, exclude)
 		}

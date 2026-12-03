@@ -49,7 +49,8 @@ const (
 	SkillDir = ".agents/skills/orai"
 	// Skill is the skill's entry: messaging, and where the references are.
 	Skill = SkillDir + "/SKILL.md"
-	// AgentsIgnore keeps the role guides (.agents/roles/) untracked.
+	// AgentsIgnore is where versions before 0.10 kept the role guides untracked; setup
+	// empties that block.
 	AgentsIgnore = ".agents/.gitignore"
 	// ClaudeSkillLink is the Claude Code skill symlink Orai maintains for Skill.
 	ClaudeSkillLink = ".claude/skills/orai"
@@ -435,7 +436,65 @@ func localIgnoreLines(shared, applied *config.Config) []string {
 			extra = append(extra, line)
 		}
 	}
+	// A role only this computer declares keeps its guide out of the repository; shared
+	// roles' guides are committed like any project file.
+	for _, name := range applied.RoleNames() {
+		if _, isShared := shared.Roles[name]; isShared {
+			continue
+		}
+		if rel := insideRel(applied.Roles[name].Guide); rel != "" {
+			extra = append(extra, "/"+rel)
+		}
+	}
 	return extra
+}
+
+// insideRel is a project-relative path cleaned to slashes, or "" when it is empty or
+// leaves the project folder.
+func insideRel(path string) string {
+	if path == "" || filepath.IsAbs(path) {
+		return ""
+	}
+	clean := filepath.ToSlash(filepath.Clean(path))
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return ""
+	}
+	return clean
+}
+
+// untrackedGuides lists the guides of shared roles that Git does not track yet, for a
+// project inside a Git repository; nil when there are none or Git cannot tell.
+func untrackedGuides(root string, shared *config.Config) []string {
+	if shared == nil || project.WorktreeRoot(root) == "" {
+		return nil
+	}
+	var guides []string
+	for _, name := range shared.RoleNames() {
+		if rel := insideRel(shared.Roles[name].Guide); rel != "" {
+			guides = append(guides, rel)
+		}
+	}
+	if len(guides) == 0 {
+		return nil
+	}
+	cmd := exec.Command("git", append([]string{"ls-files", "--"}, guides...)...)
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	tracked := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		tracked[line] = true
+	}
+	var missing []string
+	for _, rel := range guides {
+		if !tracked[rel] {
+			missing = append(missing, rel)
+		}
+	}
+	sort.Strings(missing)
+	return missing
 }
 
 func parsedConfig(text string) *config.Config {
@@ -928,9 +987,14 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 	blocks := []struct{ Rel, Body, Style string }{
 		{"AGENTS.md", Template("agents-block.md"), "md"},
 		{".gitignore", strings.Join(ignoreLines(cfg), "\n"), "hash"},
-		// Role guides are written per machine and stay out of the repository; the skill
-		// next to them is shared.
-		{AgentsIgnore, "/roles/", "hash"},
+	}
+	// Role guides are shared through the repository now. A block an earlier version wrote
+	// to ignore them is kept, empty, so the next setup still finds its markers.
+	if data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(AgentsIgnore))); err == nil && hasBlock(string(data), "hash") {
+		blocks = append(blocks, struct{ Rel, Body, Style string }{AgentsIgnore, "", "hash"})
+	}
+	if missing := untrackedGuides(root, cfg); len(missing) > 0 {
+		notes = append(notes, "Commit the role guides so every computer shares them: git add "+strings.Join(missing, " "))
 	}
 	// What only this computer's settings add (a local role's worktree, say) cannot go in
 	// the committed .gitignore, so it is ignored through the repository's own exclude file.
