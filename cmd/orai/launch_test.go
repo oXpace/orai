@@ -7,14 +7,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/oXpace/orai/internal/runtime"
 )
 
 // A fake provider stands in for Codex and Claude. With FAKE_CAPTURE it does what the
-// real SessionStart hook does: run `orai _capture` in the role's environment.
+// real SessionStart hook does: run Orai's hook command in the role's environment, from
+// a folder outside the project (the project comes from ORAI_PROJECT).
 const fakeProvider = `#!/bin/sh
 if [ -n "$FAKE_CAPTURE" ]; then
   printf '{"hook_event_name":"SessionStart","source":"startup","cwd":"%s","session_id":"%s","transcript_path":"%s"}' \
-    "$(pwd -P)" "$FAKE_CAPTURE" "$FAKE_TRANSCRIPT" | "$FAKE_ORAI" --project "$ORAI_PROJECT" _capture >/dev/null || exit 9
+    "$(pwd -P)" "$FAKE_CAPTURE" "$FAKE_TRANSCRIPT" | (cd / && sh -c "$FAKE_HOOK") >/dev/null || exit 9
 fi
 exit ${FAKE_EXIT:-0}
 `
@@ -35,6 +38,10 @@ func TestRunShowsWhatStartedAndHowItEnded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The hook command runs the orai on PATH, as an installed one would be.
+	if err := os.Symlink(binary, filepath.Join(bin, "orai")); err != nil {
+		t.Fatal(err)
+	}
 	transcript := filepath.Join(bin, "transcript.jsonl")
 	if err := os.WriteFile(transcript, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
@@ -46,7 +53,7 @@ func TestRunShowsWhatStartedAndHowItEnded(t *testing.T) {
 		cmd.Dir = project
 		// No stdin: the child reads the null device, a character device like a terminal.
 		cmd.Env = append([]string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + home, "TERM=xterm",
-			"FAKE_ORAI=" + binary, "FAKE_TRANSCRIPT=" + transcript}, env...)
+			"FAKE_HOOK=" + runtime.HookCommand(nil), "FAKE_TRANSCRIPT=" + transcript}, env...)
 		var out, errOut bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errOut
 		err := cmd.Run()
@@ -96,6 +103,18 @@ func TestRunShowsWhatStartedAndHowItEnded(t *testing.T) {
 		if code != step.code || out != "" || errOut != step.stderr {
 			t.Fatalf("%s: code %d\nstdout %q\nstderr %q\n  want %q", step.label, code, out, errOut, step.stderr)
 		}
+	}
+
+	// 시나리오: PATH에 orai가 없는 실행 — nothing starts.
+	if err := os.Rename(filepath.Join(bin, "orai"), filepath.Join(bin, "orai-away")); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, code := run([]string{"FAKE_CAPTURE=" + id}, "lead", "-q"); code != 1 || out != "" ||
+		!strings.Contains(errOut, "orai is not on PATH") {
+		t.Fatalf("without orai on PATH: %d %q %q", code, out, errOut)
+	}
+	if err := os.Rename(filepath.Join(bin, "orai-away"), filepath.Join(bin, "orai")); err != nil {
+		t.Fatal(err)
 	}
 
 	out, errOut, code := run(nil, "lead", "--dry-run")

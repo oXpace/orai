@@ -497,6 +497,15 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 			return 0, shelf.Lifecycle(p, o.args[0], stdout)
 		})
 	case "_capture":
+		// The hook command names no project: a role session carries it in ORAI_PROJECT,
+		// whatever folder the session moved to. Outside one there is nothing to capture.
+		if !hasFlag(rest, "project") {
+			root := os.Getenv("ORAI_PROJECT")
+			if root == "" {
+				return 0, nil
+			}
+			rest = append([]string{"--project", root}, rest...)
+		}
 		return withProject(rest, nil, func(p *project.Project, _ options) (int, error) {
 			return 0, runtime.Capture(p, stdin, stdout)
 		})
@@ -869,4 +878,17 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		}
 		return 0, printJSON(stdout, result)
 	}
+}
+
+// hasFlag reports whether argv carries --name or --name=value.
+func hasFlag(argv []string, name string) bool {
+	for _, arg := range argv {
+		if arg == "--" {
+			return false
+		}
+		if arg == "--"+name || strings.HasPrefix(arg, "--"+name+"=") {
+			return true
+		}
+	}
+	return false
 }

@@ -45,6 +45,15 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise.toml`의 버전을 이전 번호로 바꾸고 `orai setup`을 다시 실행한다.
 
+### 0.9.x → 0.10.0
+
+| 대상 | 해야 할 일 |
+|---|---|
+| Codex 역할 | hook 명령이 `command -v orai >/dev/null 2>&1 \|\| exit 0; exec orai _capture`로 바뀌어 올린 뒤 처음 열 때 한 번 다시 신뢰한다(`/hooks`). 이 명령에는 버전도 프로젝트 경로도 없으므로 이후 업그레이드나 다른 프로젝트에서는 다시 묻지 않는다 |
+| 역할을 실행하는 터미널 | hook이 PATH의 `orai`를 실행하므로, 역할을 여는 셸의 PATH에 `orai`가 있어야 한다(`mise activate` 또는 설치 폴더). 없으면 `orai <역할>`이 시작하지 않고 알린다 |
+| 역할 지침 | `setup` 뒤 `.agents/.gitignore`의 `/roles/` 블록이 비고 지침이 untracked로 보인다. 컴퓨터마다 내용이 달랐다면 팀이 맞춘 뒤 커밋한다(`setup`이 `git add` 명령을 알린다). 계속 컴퓨터마다 두려면 그 역할을 `orai.local.toml`로 옮긴다 |
+| `[integrations.codegraph] telemetry` | 새 선택 키다. 넣으면 0.9.x가 그 `orai.toml`을 읽지 못한다 |
+
 ### 0.8.x → 0.9.0
 
 - 공통 절차(`orai setup`)만 하면 된다. 역할 지침의 Orai 블록이 갱신된다.
@@ -620,7 +629,7 @@ orai code check    # 진단과 smoke 심볼 조회
 |---|---|
 | `already running` | 기존 터미널을 사용한다. lock을 강제로 지우지 않는다 |
 | 저장된 대화 없음·경로 변경 | transcript나 worktree를 되살리거나 `--fresh`. 최근 대화를 추측하지 않는다 |
-| 업그레이드하거나 다른 프로젝트의 Codex 역할을 연 뒤 hook 신뢰를 다시 묻는다 | `/hooks`에서 명령을 확인하고 신뢰한다. Codex는 Orai가 넘긴 hook의 신뢰를 컴퓨터에 하나만 저장하고, 그 hash에 실행 파일과 프로젝트 경로가 들어간다(Codex 0.171.0에서 확인) |
+| Codex가 hook 신뢰를 다시 묻는다 | `/hooks`에서 명령을 확인하고 신뢰한다. Codex는 Orai가 넘긴 hook의 신뢰를 컴퓨터에 하나만 저장하고 그 hash에 명령이 들어간다(Codex 0.171.0에서 확인). 0.10.0부터 명령이 버전·프로젝트와 무관한 고정 문자열이라 0.10.0으로 올린 뒤 한 번만 묻는다 |
 | `/clear` 했는데 다음 실행이 이전 대화로 재개된다 | Codex는 clear 뒤 첫 입력이 있었는지와 `/hooks` 신뢰를, Claude는 SessionStart hook 오류를 확인한다 |
 | 세션 ID 미수집 | Codex `/hooks` 신뢰, Claude SessionStart hook 오류를 확인한 뒤 `--fresh` |
 | Claude 알림 준비 안 됨 | channel 동의·MCP 연결·`channel_ready` 호출 여부를 `orai status`로 확인. 초기 연결 중 잠깐 `no MCP server configured`가 보일 수 있다 |
