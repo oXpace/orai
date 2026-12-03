@@ -10,13 +10,15 @@
 - 모든 질문의 기본값(Enter)은 "지금 상태 유지"다. Enter만 누르면 지금의 `orai setup`과 같은 결과다.
 - 터미널이 아니거나(`CI` 포함), 역할 세션 안이거나, `--no-interactive`이면 지금처럼 묻지 않고, 파일 밖의 것을 지우거나 고치지 않는다.
 - 새 옵션: `--interactive`·`--no-interactive`(강제). 엔진 같은 선택을 옵션으로 받는 것은 넣지 않는다.
+- setup이 바꾼 것을 실행마다 목록(`manifest.json`)으로 남기고, `orai setup --backups`로 보고 `orai setup --restore <시각>`으로 되돌린다. 되돌리기 전 상태도 백업한다.
+- 버전: 0.10.0에 넣는다(사용자 결정, 2026-12-03: setup을 건드리는 0.10.0에 함께). setup이 파일을 직접 고치는 안으로 정했다.
 - 하지 않는 것: 외부 도구(QMD, OpenSpec, CodeGraph, Codex, Claude Code) 설치·업그레이드, 표식 없는 손글씨 지침 수정, 커밋, 전체 화면 TUI.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `guided-setup`: 대화형 setup의 진입 조건, 질문 순서와 기본값, 확인 뒤 적용, 각 단계가 하는 일
+- `guided-setup`: 대화형 setup의 진입 조건, 질문 순서와 기본값, 확인 뒤 적용, 각 단계가 하는 일, 바꾼 것의 기록과 되돌리기
 
 ### Modified Capabilities
 
@@ -26,6 +28,6 @@
 
 ## Impact
 
-- `internal/setup`(질문·요약·확인), `internal/cli`(옵션, 진입 조건), `internal/scaffold`(키 추가 계획, 외부 지침 걷어내기 계획, 백업), `internal/shelf`(엔진 전환 단계).
+- `internal/setup`(질문·요약·확인), `internal/cli`(옵션, 진입 조건), `internal/scaffold`(키 추가 계획, 외부 지침 걷어내기 계획, 백업 목록, 되돌리기), `internal/shelf`(엔진 전환 단계).
 - 도움말, `docs/operations.md`(설치·엔진 전환 절), `docs/architecture.md`(setup 흐름).
 - 비대화형 setup과 `--dry-run`의 동작·출력은 바뀌지 않는다. 대화형은 새 동작이라 깨지는 변경이 없다.

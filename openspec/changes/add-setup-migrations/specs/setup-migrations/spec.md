@@ -27,7 +27,7 @@ Orai는 버전 흔적마다 파일과 프로세스 상태만 읽는 감지를 �
 - **THEN** `setup.migrations`가 degraded이고 detail에 `applies: true`인 그 흔적이 있다
 
 ### Requirement: 대화형 setup이 하나씩 묻고 적용한다
-대화형 setup은 감지된 흔적마다 설명과 적용할 내용을 보이고 적용할지 물어야 하며(SHALL), 기본값은 적용하지 않음이어야 한다(MUST). 고른 흔적은 요약의 진행 확인 뒤 원본을 `.orai/backups/<시각>/`에 두고 적용해야 한다(MUST). 안내만 가능한 흔적은 묻지 않고 할 일을 요약에 보여야 한다(SHALL). 적용이 실패하면 그 흔적의 파일을 백업으로 되돌리고 실패를 ✗ 줄로 알려야 하며, setup의 종료 코드는 1이어야 한다(MUST).
+대화형 setup은 감지된 흔적마다 설명과 적용할 내용을 보이고 적용할지 물어야 하며(SHALL), 기본값은 적용하지 않음이어야 한다(MUST). 고른 흔적은 요약의 진행 확인 뒤 원본을 `.orai/backups/<시각>/`에 두고, 그 실행의 `manifest.json`에 적어 `orai setup --restore`로 되돌릴 수 있게 적용해야 한다(MUST). 안내만 가능한 흔적은 묻지 않고 할 일을 요약에 보여야 한다(SHALL). 적용이 실패하면 그 흔적의 파일을 백업으로 되돌리고 실패를 ✗ 줄로 알려야 하며, setup의 종료 코드는 1이어야 한다(MUST).
 
 #### Scenario: shelf 등록을 정리한다
 - **GIVEN** 엔진이 내장 검색이고 `.codex/config.toml`에 `[mcp_servers.shelf]`와 다른 서버 표가 있다

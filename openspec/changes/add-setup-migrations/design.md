@@ -5,7 +5,8 @@
 - 올릴 때 할 일은 `docs/operations.md`의 버전별 절(0.6.0→0.7.0 표, 0.7.x→0.8.0, 0.8.0→0.8.1, 0.8.x→0.9.0)에만 있다. doctor는 일부 증상(`project`의 schema 1, `shelf.registration`, `shelf.server`, `shelf.engine`)을 알리지만 고치는 것은 사용자 몫이다.
 - `.orai/project.json`은 처음 setup한 버전(`initialized_by`)만 기록하고 마지막 setup 버전은 기록하지 않는다. `.orai/`는 컴퓨터마다 따로이고 저장소는 여러 컴퓨터가 공유한다.
 - 실제 사례(Pockets, 0.9.1, 2026-12-03): 내장 검색인데 `.codex/config.toml`에 shelf MCP 등록이 남아 `shelf.registration`이 degraded다.
-- 질문·요약·확인·백업은 `add-guided-setup`이 만든다(D2, D7). 이 change는 그 위에 흔적 단계를 더한다.
+- 질문·요약·확인·백업·되돌리기는 `add-guided-setup`이 만든다(D2, D7, D9). 이 change는 그 위에 흔적 단계를 더하고, 적용한 흔적도 같은 `manifest.json`에 적어 `orai setup --restore`로 되돌릴 수 있게 한다.
+- 버전: `add-guided-setup`과 함께 0.10.0(사용자 결정, 2026-12-03).
 
 ## 벤치마킹
 
@@ -64,4 +65,4 @@ type Migration struct {
 
 ## Open Questions
 
-없음. 버전 범위는 `add-guided-setup`과 함께 사용자에게 확인한다.
+없음.
