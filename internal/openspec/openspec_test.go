@@ -189,3 +189,56 @@ func TestSetupLeavesInstalledOpenSpecSkillsAlone(t *testing.T) {
 		t.Fatalf("the skill changed: %q", data)
 	}
 }
+
+// fakeList puts an `openspec` first on PATH whose `list --json` prints listing, or
+// fails with listing on stderr when fail is set.
+func fakeList(t *testing.T, listing string, fail bool) {
+	t.Helper()
+	bin := t.TempDir()
+	body := "cat <<'JSON'\n" + listing + "\nJSON\n"
+	if fail {
+		body = "echo '" + listing + "' >&2\nexit 1\n"
+	}
+	script := "#!/bin/sh\nif [ \"$1\" = list ]; then\n" + body + "fi\n"
+	if err := os.WriteFile(filepath.Join(bin, "openspec"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// Scenario: 병합 전 진행 — finished changes are left out; the rest keep OpenSpec's counts.
+func TestProgressListsChangesInProgress(t *testing.T) {
+	p := writeProject(t, declared)
+	if _, ok, err := openspec.Progress(p.Config.OpenSpec, p.Root); ok || err != nil {
+		t.Fatalf("no openspec folder: ok %v err %v", ok, err)
+	}
+	if err := os.MkdirAll(filepath.Join(p.Root, "openspec", "changes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeList(t, `{"changes":[{"name":"add-x","completedTasks":2,"totalTasks":5,"status":"in-progress"},
+{"name":"done-y","completedTasks":3,"totalTasks":3,"status":"complete"}]}`, false)
+	changes, ok, err := openspec.Progress(p.Config.OpenSpec, p.Root)
+	if !ok || err != nil || len(changes) != 1 || changes[0] != (openspec.Change{Name: "add-x", Completed: 2, Total: 5}) {
+		t.Fatalf("changes %+v ok %v err %v", changes, ok, err)
+	}
+	if _, ok, _ := openspec.Progress(nil, p.Root); ok {
+		t.Fatal("not declared must report nothing")
+	}
+}
+
+// Scenario: OpenSpec 실패 — a failure is an error, not an empty list.
+func TestProgressReportsAFailure(t *testing.T) {
+	p := writeProject(t, declared)
+	if err := os.MkdirAll(filepath.Join(p.Root, "openspec"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeList(t, "broken config", true)
+	changes, ok, err := openspec.Progress(p.Config.OpenSpec, p.Root)
+	if !ok || err == nil || !strings.Contains(err.Error(), "broken config") || changes != nil {
+		t.Fatalf("changes %v ok %v err %v", changes, ok, err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if _, ok, err := openspec.Progress(p.Config.OpenSpec, p.Root); !ok || err == nil {
+		t.Fatalf("missing binary: ok %v err %v", ok, err)
+	}
+}

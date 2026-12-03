@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/openspec"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/state"
 )
@@ -176,7 +177,7 @@ func StatusRole(p *project.Project, name string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	item := roleStatus(p, role)
+	item := roleStatus(p, role, progressCache{})
 
 	run, notify := "실행 중", "-"
 	if item.Running {
@@ -213,6 +214,13 @@ func StatusRole(p *project.Project, name string, out io.Writer) error {
 	// The labels are all two Hangul syllables, so plain spaces line the values up.
 	rows := [][2]string{{"상태", run}, {"실행", engine(role)}, {"대화", talk},
 		{"폴더", folder(role)}, {"알림", notify}, {"메일", unread(item.Pending)}}
+	switch {
+	case item.ChangesError != "":
+		reason, _, _ := strings.Cut(item.ChangesError, "\n")
+		rows = append(rows, [2]string{"작업", "확인 못 함 (" + reason + ")"})
+	case item.Changes != nil:
+		rows = append(rows, [2]string{"작업", workLine(*item.Changes)})
+	}
 	if sync, ok := map[string]string{"looking": "자동 sync: 이 역할이 확인", "standing by": "자동 sync: 다른 역할이 확인",
 		"off": "자동 sync 꺼짐 (orai shelf sync)"}[item.AutoSync]; ok {
 		rows = append(rows, [2]string{"문서", sync})
@@ -223,4 +231,16 @@ func StatusRole(p *project.Project, name string, out io.Writer) error {
 		}
 	}
 	return nil
+}
+
+// workLine is the 작업 row: each change in progress with its checked/total tasks.
+func workLine(changes []openspec.Change) string {
+	if len(changes) == 0 {
+		return "-"
+	}
+	parts := make([]string, len(changes))
+	for i, c := range changes {
+		parts[i] = fmt.Sprintf("%s %d/%d", c.Name, c.Completed, c.Total)
+	}
+	return strings.Join(parts, " · ")
 }

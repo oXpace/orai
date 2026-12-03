@@ -219,12 +219,29 @@ func ShellQuote(word string) string {
 	return "'" + strings.ReplaceAll(word, "'", `'"'"'`) + "'"
 }
 
-func HookCommand(p *project.Project) string {
-	words := []string{Executable(), "--project", p.Root, "_capture"}
-	for i, w := range words {
-		words[i] = ShellQuote(w)
+// hookCommand is the SessionStart hook every role of every project gets. It names no
+// binary path, version or project, so Codex's trust in it (keyed by the command) lasts
+// across upgrades and projects; the project comes from ORAI_PROJECT and the identity
+// from the run nonce. Without an orai on PATH (mid-upgrade, say) it succeeds silently.
+const hookCommand = "command -v orai >/dev/null 2>&1 || exit 0; exec orai _capture"
+
+// HookCommand is the hook command for a project's roles: the same for all of them.
+func HookCommand(*project.Project) string { return hookCommand }
+
+// hookBinary finds the orai the hook command will run, on PATH as the provider inherits
+// it; "" when there is none.
+var hookBinary = func() string {
+	path, err := exec.LookPath("orai")
+	if err != nil {
+		return ""
 	}
-	return strings.Join(words, " ")
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
 }
 
 // ProviderArgs returns the provider argv and the session id bound before launch (Claude fresh).
@@ -512,6 +529,13 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	if err != nil {
 		return 1, fmt.Errorf("%s is not installed: %w", args[0], err)
 	}
+	// The hook runs the orai on PATH. Without one no identity is captured, so the run
+	// could not be resumed or notified.
+	hookOrai := hookBinary()
+	if hookOrai == "" {
+		return 1, errors.New("orai is not on PATH, so the session start hook cannot record the conversation; " +
+			"put it on PATH (mise activate, or the folder orai is installed in) and start again")
+	}
 	lock, err := state.RoleLock(files)
 	if err != nil {
 		return 1, err
@@ -553,6 +577,9 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	screen.started(p, role, savedID, pending, added)
 	if GuidanceStale(p) {
 		screen.warn(staleGuidance)
+	}
+	if hookOrai != Executable() {
+		screen.warn("hook은 PATH의 다른 orai가 처리: " + hookOrai)
 	}
 	cmd := exec.Command(binary, args[1:]...)
 	cmd.Dir, cmd.Env = cwd, env
@@ -648,6 +675,11 @@ type RoleStatus struct {
 	// AutoSync is how this role's host takes part in keeping the QMD index in step:
 	// "looking", "standing by", "off"; absent where QMD is not used.
 	AutoSync string `json:"autosync,omitempty"`
+	// Changes are the OpenSpec changes in progress in the role's worktree, as OpenSpec
+	// counts their tasks there; absent where OpenSpec is not used. ChangesError says why
+	// they could not be read (never shown as an empty list).
+	Changes      *[]openspec.Change `json:"changes,omitempty"`
+	ChangesError string             `json:"changes_error,omitempty"`
 
 	// Whether the delivery record, and so LastError, is of the current run. Not in the JSON.
 	deliveryOfThisRun bool
@@ -655,8 +687,9 @@ type RoleStatus struct {
 
 func Status(p *project.Project, out io.Writer) error {
 	result := []RoleStatus{}
+	work := progressCache{}
 	for _, name := range p.Config.RoleNames() {
-		result = append(result, roleStatus(p, p.Config.Roles[name]))
+		result = append(result, roleStatus(p, p.Config.Roles[name], work))
 	}
 	data, _ := json.MarshalIndent(result, "", "  ")
 	_, err := fmt.Fprintln(out, string(data))
@@ -669,12 +702,36 @@ func StatusOf(p *project.Project, name string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	data, _ := json.MarshalIndent([]RoleStatus{roleStatus(p, role)}, "", "  ")
+	data, _ := json.MarshalIndent([]RoleStatus{roleStatus(p, role, progressCache{})}, "", "  ")
 	_, err = fmt.Fprintln(out, string(data))
 	return err
 }
 
-func roleStatus(p *project.Project, role config.Role) RoleStatus {
+// progressCache keeps one `openspec list` result per worktree for a status run, so
+// roles sharing a folder run it once.
+type progressCache map[string]progress
+
+type progress struct {
+	changes []openspec.Change
+	ok      bool
+	err     error
+}
+
+func (c progressCache) of(p *project.Project, role config.Role) progress {
+	dir := filepath.Join(p.Root, role.Worktree)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	if got, seen := c[dir]; seen {
+		return got
+	}
+	var got progress
+	got.changes, got.ok, got.err = openspec.Progress(p.Config.OpenSpec, dir)
+	c[dir] = got
+	return got
+}
+
+func roleStatus(p *project.Project, role config.Role, work progressCache) RoleStatus {
 	name := role.Name
 	files := p.RoleFiles(name)
 	current, _ := state.ReadJSON(files.State())
@@ -693,6 +750,14 @@ func roleStatus(p *project.Project, role config.Role) RoleStatus {
 		item.MailError = err.Error()
 	}
 	item.Pending = pending
+	if got := work.of(p, role); got.ok {
+		if got.err != nil {
+			item.ChangesError = got.err.Error()
+		} else {
+			changes := got.changes
+			item.Changes = &changes
+		}
+	}
 	return item
 }
 

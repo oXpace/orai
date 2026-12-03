@@ -137,7 +137,7 @@ func TestRolesChosenAtSetupAndAddedLater(t *testing.T) {
 	}
 }
 
-func TestDryRunHookPointsAtThisBinaryAndNotTheCheckout(t *testing.T) {
+func TestDryRunHookIsPinnedAndNotTheCheckout(t *testing.T) {
 	project := filepath.Join(t.TempDir(), "app")
 	_ = os.Mkdir(project, 0o755)
 	orai(t, project, "", "", "setup", "--preset", "manager-engineer", "--no-tools")
@@ -154,9 +154,10 @@ func TestDryRunHookPointsAtThisBinaryAndNotTheCheckout(t *testing.T) {
 	if strings.Contains(joined, repoRoot()) {
 		t.Fatal("launch plan refers to the source checkout")
 	}
+	// The hook runs the orai on PATH and names neither this binary nor the project.
 	resolved, _ := filepath.EvalSymlinks(binary)
-	if !strings.Contains(joined, resolved+" --project ") {
-		t.Fatalf("hook does not run this binary: %s", joined)
+	if !strings.Contains(joined, `exec orai _capture`) || strings.Contains(joined, resolved+" --project ") {
+		t.Fatalf("hook command: %s", joined)
 	}
 }
 

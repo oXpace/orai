@@ -45,6 +45,15 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise.toml`의 버전을 이전 번호로 바꾸고 `orai setup`을 다시 실행한다.
 
+### 0.9.x → 0.10.0
+
+| 대상 | 해야 할 일 |
+|---|---|
+| Codex 역할 | hook 명령이 `command -v orai >/dev/null 2>&1 \|\| exit 0; exec orai _capture`로 바뀌어 올린 뒤 처음 열 때 한 번 다시 신뢰한다(`/hooks`). 이 명령에는 버전도 프로젝트 경로도 없으므로 이후 업그레이드나 다른 프로젝트에서는 다시 묻지 않는다 |
+| 역할을 실행하는 터미널 | hook이 PATH의 `orai`를 실행하므로, 역할을 여는 셸의 PATH에 `orai`가 있어야 한다(`mise activate` 또는 설치 폴더). 없으면 `orai <역할>`이 시작하지 않고 알린다 |
+| 역할 지침 | `setup` 뒤 `.agents/.gitignore`의 `/roles/` 블록이 비고 지침이 untracked로 보인다. 컴퓨터마다 내용이 달랐다면 팀이 맞춘 뒤 커밋한다(`setup`이 `git add` 명령을 알린다). 계속 컴퓨터마다 두려면 그 역할을 `orai.local.toml`로 옮긴다 |
+| `[integrations.codegraph] telemetry` | 새 선택 키다. 넣으면 0.9.x가 그 `orai.toml`을 읽지 못한다 |
+
 ### 0.8.x → 0.9.0
 
 - 공통 절차(`orai setup`)만 하면 된다. 역할 지침의 Orai 블록이 갱신된다.
@@ -162,7 +171,7 @@ orai setup --help                 # 옵션과 예시
 - 새 역할마다 `orai.toml`에 `[roles.<이름>]`, 지침 파일 `.agents/roles/<이름>.md`, 메일함이 생긴다. 지침 파일은 책임·경계를 적는 틀이다. 이후 `setup`은 끝의 Orai 블록(협업 수칙)만 최신으로 바꾸고 블록 밖은 고치지 않는다.
 - 이미 `orai.toml`이 있으면 새 역할의 표만 파일 끝에 덧붙인다. 원본은 `.orai/backups/`에 남는다. 이미 선언된 역할은 그대로 두고, provider가 다르면 충돌로 보고한 뒤 아무것도 바꾸지 않는다.
 - 세션을 열 때의 공통 단계(문서 읽기, 메시지 확인, 할 일이 없으면 턴 종료)는 프롬프트에 있다. 일부 역할에만 필요한 단계는 역할 지침의 "세션 시작" 절에 둔다. `setup`은 Claude 역할의 지침에 이 절(`channel_ready` 호출)을 써 넣고, Codex 역할에는 넣지 않는다. 역할마다 세션을 열 때 할 일을 더 정하려면 이 절에 적는다. Codex 역할을 Claude로 바꿀 때는 따로 할 일이 없다(절에 `channel_ready`가 없으면 프롬프트가 직접 알려 준다). Claude 역할을 Codex로 바꿀 때는 이 절을 지운다.
-- 역할 지침(`.agents/roles/`)은 커밋되지 않는다. 컴퓨터마다 `setup`이 틀을 만들고 각자 고쳐 쓴다. 팀이 같은 지침을 공유하려면 `orai.toml`의 `guide`를 `docs/roles/dev.md`처럼 저장소에 넣는 경로로 바꾼다. 예전 버전에서 이미 커밋한 지침은 `git rm -r --cached .agents/roles`로 추적만 해제한다(파일은 남는다).
+- 역할 지침(`.agents/roles/`)은 0.10.0부터 저장소로 공유한다. `setup`은 지침을 git에서 빼지 않고, 아직 커밋하지 않은 공유 역할 지침이 있으면 `git add <경로>` 명령을 알린다(커밋은 사람이 한다). `orai.local.toml`에만 선언한 역할의 지침은 `.git/info/exclude`의 Orai 블록으로 뺀다. 0.9 이전에 만든 프로젝트는 `setup` 뒤 `.agents/.gitignore`의 `/roles/` 블록이 비고 지침이 untracked로 보인다. 컴퓨터마다 내용이 달랐다면 먼저 커밋하는 쪽의 내용이 공유본이 되므로, 커밋 전에 팀이 내용을 맞춘다. 지침을 계속 컴퓨터마다 두려면 그 역할을 `orai.local.toml`로 옮긴다.
 - 역할 이름을 바꾸거나 역할을 없앨 때는 `orai.toml`의 `[roles.<이름>]` 표를 직접 고치거나 지운 뒤 `orai setup`을 실행한다. 새 이름의 메일함과, 없는 지침 파일(`guide`에 적은 경로)이 만들어진다. 예전 이름의 메일함과 지침 파일, 저장된 대화는 지우지 않는다. `orai doctor`가 `roles.leftover`로 남은 것과 받지 않은 메시지 수, 그 메시지가 있는 `inbox/new` 폴더, 지울 `rm -r` 명령을 알려 준다. 받지 않은 메시지나 저장된 대화가 있으면 degraded이고, 비어 있으면 정보(Optional)로만 나온다. 필요한 메시지를 읽은 뒤 직접 정리한다. 이름을 바꾼 역할은 새 대화로 시작한다. 프리셋으로 만든 프로젝트도 이 방법으로 원하는 구성으로 바꾼다.
 - 별도 작업 폴더를 쓰는 역할은 첫 커밋 뒤에 `git worktree add .worktrees/<이름>`으로 폴더를 만든다. `setup`과 `doctor`가 이 명령을 보여준다. 이 컴퓨터에서 한 번도 시작하지 않은 역할은 선택 항목으로, 시작한 적이 있는데 폴더가 없어진 역할은 문제로 나온다.
 - 이 컴퓨터에서만 쓸 역할은 `--local`을 붙인다. `orai.toml` 대신 `orai.local.toml`에 선언된다([공유 설정과 로컬 설정](#공유-설정과-로컬-설정)).
@@ -221,7 +230,7 @@ port = 18401                   # 이 컴퓨터에서 포트가 겹칠 때
 1. **Git 저장소**: 저장소 밖이면 `git init -b trunk`로 만든다. 이미 저장소 안이면(모노레포 포함) 건드리지 않는다.
 2. **파일**:
    - `orai.toml`: 없으면 만든다. 있으면 검증하고, `--role`로 요청한 새 역할만 덧붙인다. `orai.local.toml`은 읽기만 하고, `--local`로 요청한 역할만 덧붙인다.
-   - `AGENTS.md`, `.gitignore`, `.agents/.gitignore`: `orai:begin`/`orai:end` 관리 블록만 추가하거나 교체한다. 블록 밖 내용은 바꾸지 않는다. `AGENTS.md` 블록은 Orai의 목적, 할 일별로 쓰는 도구와 실행법이 있는 스킬 파일, 설정 위치만 담는다. 역할 권한, 완료 기준, 보고·승인 절차는 정하지 않는다. `.agents/.gitignore` 블록은 `/roles/`를 제외해 역할 지침을 저장소에 넣지 않는다.
+   - `AGENTS.md`, `.gitignore`, `.agents/.gitignore`: `orai:begin`/`orai:end` 관리 블록만 추가하거나 교체한다. 블록 밖 내용은 바꾸지 않는다. `AGENTS.md` 블록은 Orai의 목적, 할 일별로 쓰는 도구와 실행법이 있는 스킬 파일, 설정 위치만 담는다. 역할 권한, 완료 기준, 보고·승인 절차는 정하지 않는다. `.agents/.gitignore`는 0.9 이전 버전이 역할 지침을 빼려고 쓴 블록이 있을 때만 빈 블록으로 줄인다(역할 지침은 저장소로 공유한다).
    - `.agents/skills/orai/`: `SKILL.md`(메시지, 참조 문서 목차), `references/search.md`(문서와 코드 찾기), `references/diagnosis.md`(상태 확인과 복구), `references/workflow.md`(OpenSpec의 탐색부터 보관, 실패 테스트 먼저, 검증 범위를 나눈 보고, 역할 사이 인계), `references/openspec-license.txt`(옮겨 온 문구의 MIT 고지). 생성 표식이 있는 파일만 갱신한다. 표식 없이 사용자가 만든 파일이 있으면 충돌로 보고한다.
    - `.claude/skills/orai` 심볼릭 링크를 만든다.
    - `CLAUDE.md`: 없을 때만 `@AGENTS.md`로 만든다.
@@ -245,9 +254,11 @@ orai run <role>            # 또는 orai <role>. 기본은 캡처된 대화의 �
 orai run <role> --fresh    # 새 대화 (이전 대화는 provider에 남고 상태는 .orai/history로)
 orai run <role> --dry-run  # 실행할 명령·경로·큐만 출력, 아무것도 만들지 않음
 orai run <role> --quiet    # -q. 실행·종료 안내 없이 경고와 오류만
-orai status                # 역할마다 실행 여부, 대화, 알림 준비, 새 메시지 수 (--json은 JSON)
+orai status                # 역할마다 실행 여부, 대화, 알림 준비, 새 메시지 수, 진행 중인 change (--json은 JSON)
 orai status <role>         # 그 역할의 상태 항목표
 ```
+
+**작업 항목.** `[integrations.openspec]`이 있고 역할 작업 폴더에 `openspec/`가 있으면 `orai status`의 `작업` 항목이 그 폴더에서 진행 중인 change와 체크한 task 수를 보인다(`add-x 2/5 · fix-y 0/3`). 병합 전 역할 worktree의 진행도 보인다. 값은 그 폴더에서 `openspec list --json`(5초 제한, `OPENSPEC_TELEMETRY`는 프로젝트 설정을 따름)을 실행해 얻고, 같은 폴더를 쓰는 역할끼리는 한 번만 실행한다. 진행 중인 change가 없으면 `-`, OpenSpec이 없거나 실패하면 `확인 못 함 (<이유>)`이다. `--json`에는 `changes`(`name`, `completed`, `total`)와 실패 시 `changes_error`가 들어간다. 다른 역할의 메일은 읽지 않는다.
 
 실행하면 stderr에 세 줄, 끝나면 이어가는 명령이 나온다. 실행 중에는 provider 화면이 시작 안내를 가릴 수 있어 경고는 끝난 뒤에 낸다.
 
@@ -618,7 +629,7 @@ orai code check    # 진단과 smoke 심볼 조회
 |---|---|
 | `already running` | 기존 터미널을 사용한다. lock을 강제로 지우지 않는다 |
 | 저장된 대화 없음·경로 변경 | transcript나 worktree를 되살리거나 `--fresh`. 최근 대화를 추측하지 않는다 |
-| 업그레이드하거나 다른 프로젝트의 Codex 역할을 연 뒤 hook 신뢰를 다시 묻는다 | `/hooks`에서 명령을 확인하고 신뢰한다. Codex는 Orai가 넘긴 hook의 신뢰를 컴퓨터에 하나만 저장하고, 그 hash에 실행 파일과 프로젝트 경로가 들어간다(Codex 0.171.0에서 확인) |
+| Codex가 hook 신뢰를 다시 묻는다 | `/hooks`에서 명령을 확인하고 신뢰한다. Codex는 Orai가 넘긴 hook의 신뢰를 컴퓨터에 하나만 저장하고 그 hash에 명령이 들어간다(Codex 0.171.0에서 확인). 0.10.0부터 명령이 버전·프로젝트와 무관한 고정 문자열이라 0.10.0으로 올린 뒤 한 번만 묻는다 |
 | `/clear` 했는데 다음 실행이 이전 대화로 재개된다 | Codex는 clear 뒤 첫 입력이 있었는지와 `/hooks` 신뢰를, Claude는 SessionStart hook 오류를 확인한다 |
 | 세션 ID 미수집 | Codex `/hooks` 신뢰, Claude SessionStart hook 오류를 확인한 뒤 `--fresh` |
 | Claude 알림 준비 안 됨 | channel 동의·MCP 연결·`channel_ready` 호출 여부를 `orai status`로 확인. 초기 연결 중 잠깐 `no MCP server configured`가 보일 수 있다 |

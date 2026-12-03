@@ -181,18 +181,30 @@ func TestFreshClaudeBindsUUIDAndLoadsTheChannelFromThisBinary(t *testing.T) {
 	}
 }
 
-func TestHookRunsThisBinaryWithTheProject(t *testing.T) {
+// Scenario: 두 프로젝트의 hook — the command names no binary path, version or project.
+func TestHookCommandIsTheSameForEveryProject(t *testing.T) {
 	f := newFixture(t)
+	other := writeProject(t, t.TempDir(), twoRoles)
 	hook := HookCommand(f.p)
-	if !strings.HasPrefix(hook, ShellQuote(Executable())+" --project ") || !strings.HasSuffix(hook, " _capture") {
-		t.Fatalf("hook %q", hook)
+	if hook != HookCommand(other) || hook != "command -v orai >/dev/null 2>&1 || exit 0; exec orai _capture" {
+		t.Fatalf("hook %q / %q", hook, HookCommand(other))
 	}
-	out, err := exec.Command("sh", "-c", "printf '%s|' "+strings.TrimSuffix(strings.SplitN(hook, " ", 2)[1], " _capture")).Output()
-	if err != nil || string(out) != "--project|"+f.p.Root+"|" {
-		t.Fatalf("shell quoting: %q %v", out, err)
+	if strings.Contains(hook, f.p.Root) || strings.Contains(hook, Executable()) {
+		t.Fatalf("hook names a path: %q", hook)
 	}
 	if ShellQuote("it's") != `'it'"'"'s'` {
 		t.Fatal("quote escaping")
+	}
+}
+
+// Scenario: 업그레이드 중 실행 파일이 없다
+func TestHookCommandSucceedsQuietlyWithoutOrai(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", HookCommand(nil))
+	cmd.Env = []string{"PATH=" + t.TempDir()}
+	cmd.Stdin = strings.NewReader(`{"hook_event_name":"SessionStart"}`)
+	out, err := cmd.CombinedOutput()
+	if err != nil || len(out) != 0 {
+		t.Fatalf("out %q err %v", out, err)
 	}
 }
 

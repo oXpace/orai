@@ -60,8 +60,8 @@ orai setup --role lead=codex --role dev=claude
 | `openspec/config.yaml` | `[integrations.openspec]`이 있고 파일이 없을 때만 만드는 OpenSpec 설정. 테스트 우선 시작 규칙이 들어 있고 이후 프로젝트가 고쳐 쓴다 | 한다 |
 | `openspec/` | OpenSpec이 설치돼 있을 때 `setup`이 실행하는 `openspec init --tools none`의 결과(스펙과 변경 폴더). OpenSpec 스킬은 만들지 않는다 | 한다 |
 | `.gitignore` | Orai 블록: `/.orai/`, `/orai.local.toml`, `/.agent-mail/`, `/.codegraph/`, 역할 작업 폴더 | 한다 |
-| `.agents/.gitignore` | Orai 블록: `/roles/` (역할 지침을 저장소에 넣지 않는다) | 한다 |
-| `.agents/roles/<역할>.md` | 역할 지침. 이 컴퓨터에서 고쳐 쓴다. 끝의 Orai 블록(협업 수칙)만 `setup`이 갱신한다 | 안 한다 |
+| `.agents/.gitignore` | 0.9 이전 버전이 역할 지침을 빼려고 쓴 블록. 있으면 빈 블록으로 줄인다 | 한다 |
+| `.agents/roles/<역할>.md` | 역할 지침. 팀이 함께 고쳐 쓰고 커밋한다(`orai.local.toml`에만 있는 역할의 지침은 `.git/info/exclude`로 뺀다). 끝의 Orai 블록(협업 수칙)만 `setup`이 갱신하고, 커밋하지 않은 지침이 있으면 `git add` 명령을 알린다 | 한다 |
 | `.orai/`, `.agent-mail/` | 로컬 상태(세션, QMD를 켰을 때의 색인, 백업)와 메일함 | 안 한다 |
 | `docs/README.md` | shelf에 등록한 폴더가 없을 때만 만드는 시작 페이지 | 한다 |
 
