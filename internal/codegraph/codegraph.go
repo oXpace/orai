@@ -146,10 +146,22 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	index, _ := status["index"].(map[string]any)
 	pending, _ := status["pendingChanges"].(map[string]any)
 	state, _ := index["state"].(string)
-	if state != "complete" || truthy(index["reindexRecommended"]) {
+	// The rebuild hint names the binary this check ran: with several CodeGraph installs
+	// on a machine, a bare `codegraph` can resolve to an older one whose rebuild stamps
+	// its own version, and this check keeps recommending a reindex.
+	rebuild := "`" + binary + " index " + root + "`"
+	if state != "complete" {
 		c := doctor.New(Component, doctor.Degraded,
 			fmt.Sprintf("index state %s, reindex recommended=%s", quoted(index["state"]), plain(index["reindexRecommended"])),
-			"codegraph index "+root)
+			rebuild)
+		return []doctor.Check{c.WithDetail(detail)}
+	}
+	if truthy(index["reindexRecommended"]) {
+		detail["builtWithVersion"] = index["builtWithVersion"]
+		c := doctor.New(Component, doctor.Degraded,
+			fmt.Sprintf("index was built by codegraph %s; %s is %s and recommends a reindex",
+				plain(index["builtWithVersion"]), binary, plain(status["version"])),
+			rebuild)
 		return []doctor.Check{c.WithDetail(detail)}
 	}
 
@@ -173,7 +185,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 		rawRows, err := runJSON([]string{binary, "query", cfg.SmokeSymbol, "--json", "--limit", "5", "--path", root}, root)
 		if err != nil {
 			checks = append(checks, doctor.New(Component+".query", doctor.Blocked, fmt.Sprintf("symbol query failed: %v", err),
-				"Run `codegraph query "+cfg.SmokeSymbol+" --path "+root+"` to see the error; if the index is damaged, `codegraph index "+root+"`"))
+				"Run `"+binary+" query "+cfg.SmokeSymbol+" --path "+root+"` to see the error; if the index is damaged, `"+binary+" index "+root+"`"))
 			return checks
 		}
 		rows, _ := rawRows.([]any)
