@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/doctor"
@@ -138,10 +139,46 @@ func Diagnose(p *project.Project) []doctor.Check {
 		if saved != nil {
 			reason, detail["session_id"] = "exact resume ready", saved["session_id"]
 		}
+		if check, ok := deliveryCheck(p, role, detail, time.Now()); ok {
+			checks = append(checks, check)
+			continue
+		}
 		checks = append(checks, doctor.New("role."+name, doctor.Healthy, reason, "").WithDetail(detail))
 	}
 	if check, ok := leftover(p); ok {
 		checks = append(checks, check)
 	}
 	return checks
+}
+
+// staleNotice is how long an announced message may stay unreceived before doctor calls
+// the role degraded: the same mark AMQ's dialog hook warns at. A long turn can be
+// normal, so it is not a failure.
+const staleNotice = 10 * time.Minute
+
+// deliveryCheck reports a running role whose notifications are not landing: a standby
+// channel alive beside the one that notifies, or a message announced over staleNotice
+// ago and still unreceived.
+func deliveryCheck(p *project.Project, role config.Role, detail map[string]any, now time.Time) (doctor.Check, bool) {
+	item := roleStatus(p, role, nil)
+	if !item.Running {
+		return doctor.Check{}, false
+	}
+	name := role.Name
+	if len(item.StandbyChannels) > 0 {
+		detail["standby_channels"] = item.StandbyChannels
+		return doctor.New("role."+name, doctor.Degraded,
+			fmt.Sprintf("%d more Claude channel(s) of %s are standing by (pid %v); the role is open in more than one conversation, and notifications go to one of them only",
+				len(item.StandbyChannels), name, item.StandbyChannels),
+			fmt.Sprintf("Quit every Claude conversation of %s, then open it once with `orai %s`", name, name)).WithDetail(detail), true
+	}
+	if item.NotifiedPending > 0 && now.Sub(time.Unix(int64(item.OldestNotifiedAt), 0)) >= staleNotice {
+		detail["notified_pending"], detail["oldest_notified_at"] = item.NotifiedPending, item.OldestNotifiedAt
+		minutes := int(now.Sub(time.Unix(int64(item.OldestNotifiedAt), 0)).Minutes())
+		return doctor.New("role."+name, doctor.Degraded,
+			fmt.Sprintf("%d message(s) announced to %s are still unreceived (the oldest %d minutes ago); Orai sent the notification, but cannot tell whether the conversation showed it",
+				item.NotifiedPending, name, minutes),
+			fmt.Sprintf("In the %s terminal, check for a turn in progress or an open dialog, then `orai inbox` there", name)).WithDetail(detail), true
+	}
+	return doctor.Check{}, false
 }

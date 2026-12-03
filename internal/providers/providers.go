@@ -164,6 +164,10 @@ type CodexNotifier struct {
 	Queue   func(thread, message string) error
 
 	delivered map[string]bool
+	// notified is each pending ID queued into the thread and when it first was (Unix
+	// seconds); lastNotified is the latest. Written with every delivery record.
+	notified     map[string]float64
+	lastNotified float64
 }
 
 // Step runs one delivery attempt; call it on every inbox change and periodically.
@@ -180,6 +184,16 @@ func (n *CodexNotifier) Step() {
 		status["ready"], status["last_error"] = false, err.Error()
 	} else if enqueued {
 		status["last_enqueued_at"] = float64(time.Now().UnixNano()) / 1e9
+	}
+	if len(n.notified) > 0 {
+		notified := map[string]any{}
+		for id, at := range n.notified {
+			notified[id] = at
+		}
+		status["notified"] = notified
+	}
+	if n.lastNotified > 0 {
+		status["last_notified_at"] = n.lastNotified
 	}
 	_ = state.WriteJSON(n.Files.CodexDelivery(), status)
 }
@@ -199,14 +213,43 @@ func (n *CodexNotifier) deliver(current map[string]any) (bool, error) {
 		}
 	}
 	if len(fresh) == 0 {
+		Record(&n.notified, &n.lastNotified, pending, nil, 0)
 		return false, nil
 	}
 	thread, _ := current["session_id"].(string)
 	if err := n.Queue(thread, Notice(fresh)); err != nil {
+		Record(&n.notified, &n.lastNotified, pending, nil, 0)
 		return false, err // delivered stays unchanged, so the next step retries
 	}
 	n.delivered = pending
+	Record(&n.notified, &n.lastNotified, pending, fresh, float64(time.Now().Unix()))
 	return true, nil
+}
+
+// Record updates a notified record (ID → first notified, Unix seconds) and the latest
+// notification time: fresh IDs are added at now, IDs no longer pending are dropped, so
+// the record never outgrows the unread mail. It reports whether anything changed.
+func Record(notified *map[string]float64, last *float64, pending map[string]bool, fresh []string, now float64) bool {
+	changed := false
+	for id := range *notified {
+		if !pending[id] {
+			delete(*notified, id)
+			changed = true
+		}
+	}
+	if len(fresh) > 0 {
+		if *notified == nil {
+			*notified = map[string]float64{}
+		}
+		for _, id := range fresh {
+			if _, seen := (*notified)[id]; !seen {
+				(*notified)[id] = now
+			}
+		}
+		*last = now
+		changed = true
+	}
+	return changed
 }
 
 // CodexQueue delivers through the installed Codex CLI.

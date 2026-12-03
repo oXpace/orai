@@ -148,3 +148,22 @@ func TestSessionStartHookRunsOnClear(t *testing.T) {
 		t.Fatalf("claude %v", claude)
 	}
 }
+
+// Scenario: 알린 뒤 받지 않았다 / 받은 뒤 (Codex)
+func TestCodexNotifierRecordsWhatItQueued(t *testing.T) {
+	h := newHarness(t, true, "run-one")
+	h.pending = [][]string{{"a", "b"}, {"b"}}
+	n := h.notifier()
+	n.Step()
+	first := delivery(t, h)
+	notified, _ := first["notified"].(map[string]any)
+	if len(notified) != 2 || notified["a"] == nil || first["last_notified_at"] == nil {
+		t.Fatalf("after queueing: %v", first)
+	}
+	n.Step()
+	second := delivery(t, h)
+	notified, _ = second["notified"].(map[string]any)
+	if len(notified) != 1 || notified["b"] != first["notified"].(map[string]any)["b"] {
+		t.Fatalf("after a was received: %v", second)
+	}
+}
