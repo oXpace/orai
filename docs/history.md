@@ -307,6 +307,8 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 | 대화형 setup | 맥의 `script` pty, 임시 프로젝트·임시 HOME | 질문·요약·진행, 프로젝트 OpenSpec 스킬을 백업으로 옮김, 실행 기록 |
 | PATH의 `orai`가 mise shim인 경우 | 이 맥의 `~/.local/share/mise/shims/orai` → `mise` 확인 | 경로 대신 `orai version`으로 비교하도록 고침 |
 
+2026-12-07 trunk `99a55b8`(CI 통과)에서 Release `0.10.0`을 게시했고 바이너리 세 개가 첨부됐다. 빈 폴더에서 격리한 mise로 `mise use github:oXpace/orai@0.10.0` → `orai 0.10.0` → `orai setup --no-tools` → `orai setup --backups`(실행 기록 1건)를 확인했다. 실검증 항목은 이슈 #95.
+
 미검증: 실제 Claude 대화 둘의 채널 대기·이어받기와 `channel_ready` 결과 문구, Codex가 고정 hook 명령을 한 번만 신뢰하는지, 실제 `mise use --pin`, 실제 사용자 폴더의 지침 정리, 실제 QMD 서버가 떠 있는 상태의 흔적 정리, Linux. #82의 원인(두 번째 Claude가 생긴 경로)은 판정하지 않았다.
 
 ### 2026-12-02, 0.9.1 배포
