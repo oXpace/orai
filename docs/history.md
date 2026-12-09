@@ -296,6 +296,10 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 미검증: Linux의 실제 QMD, 다른 QMD 버전의 제외 목록.
 
+### 2026-12-09, 0.10.1 배포
+
+trunk `485b835`(PR 110, CI macOS·Ubuntu 통과)에서 Release `0.10.1`을 게시했고, `release` 워크플로가 바이너리 세 개(darwin_arm64, linux_amd64, linux_arm64)를 첨부했다. Linux 컨테이너에서 linux_amd64 압축을 받아 `orai --version` → `orai 0.10.1`, 빈 git 폴더에서 `orai setup --no-tools`를 확인했다. `mise use github:oXpace/orai@0.10.1`은 이 컨테이너에서 mise 설치처가 막혀 확인하지 못했다.
+
 ### 2026-12-09, 0.10.1 (Linux 컨테이너)
 
 0.10.0을 올린 날 실사용에서 올라온 열린 요청 판정·정리 문제(#97, #98, #104, #106, #109), 일시정지 역할(#99), status 작업 줄(#108)과 보낼 때 크기 검사를 change `fix-open-requests-0-10-1`로 고쳤다. 사용자 맥을 쓸 수 없어 이번만 클라우드 컨테이너(Linux, Go 1.27)에서 구현했다. 판정은 AMQ `thread open`의 수신자별 의무, 정리 조건은 `thread settle --older-than`, 크기 검사는 AMQ 0.222.0을 근거로 삼았다(upstream 소스, 실행 안 함).
