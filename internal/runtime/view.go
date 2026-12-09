@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -174,25 +176,30 @@ func (v view) warn(text string) {
 
 // StatusRole prints one role as a table, from the same values as the status JSON.
 func StatusRole(p *project.Project, name string, out io.Writer) error {
-	return statusRole(p, name, out, progressCache{})
+	return statusRole(p, name, out, progressCache{}, nil, false)
 }
 
 // StatusRoles prints every role's table, as `orai status` shows them, reading each
 // worktree's OpenSpec progress once.
-func StatusRoles(p *project.Project, out io.Writer) error {
+// allChanges lists every change in the 작업 row instead of a summary.
+func StatusRoles(p *project.Project, out io.Writer, allChanges ...bool) error {
 	work := progressCache{}
+	shared := map[string]string{} // worktree → the first role shown with it
+	all := len(allChanges) > 0 && allChanges[0]
 	for i, name := range p.Config.RoleNames() {
 		if i > 0 {
 			fmt.Fprintln(out)
 		}
-		if err := statusRole(p, name, out, work); err != nil {
+		if err := statusRole(p, name, out, work, shared, all); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func statusRole(p *project.Project, name string, out io.Writer, work progressCache) error {
+// shared, when given, names the first role shown for each worktree, so roles sharing
+// one list it once; all lists every change instead of a summary.
+func statusRole(p *project.Project, name string, out io.Writer, work progressCache, shared map[string]string, all bool) error {
 	role, err := findRole(p, name)
 	if err != nil {
 		return err
@@ -200,7 +207,10 @@ func statusRole(p *project.Project, name string, out io.Writer, work progressCac
 	item := roleStatus(p, role, work)
 
 	run, notify := "실행 중", "-"
-	if item.Running {
+	if item.Running && item.Suspended {
+		run = "일시정지 · 그 터미널에서 fg 후 종료하거나 이어서 쓰기"
+		notify = "받지 못함 (일시정지)"
+	} else if item.Running {
 		switch {
 		case item.LastError != nil && item.deliveryOfThisRun:
 			reason, _, _ := strings.Cut(fmt.Sprint(item.LastError), "\n")
@@ -240,7 +250,15 @@ func statusRole(p *project.Project, name string, out io.Writer, work progressCac
 		reason, _, _ := strings.Cut(item.ChangesError, "\n")
 		rows = append(rows, [2]string{"작업", "확인 못 함 (" + reason + ")"})
 	case item.Changes != nil:
-		rows = append(rows, [2]string{"작업", workLine(*item.Changes)})
+		dir := worktreeKey(p, role)
+		if first, seen := shared[dir]; seen && len(*item.Changes) > 0 {
+			rows = append(rows, [2]string{"작업", first + " 역할과 같음"})
+		} else {
+			if shared != nil && len(*item.Changes) > 0 {
+				shared[dir] = name
+			}
+			rows = append(rows, [2]string{"작업", workLine(*item.Changes, all)})
+		}
 	}
 	if sync, ok := map[string]string{"looking": "자동 sync: 이 역할이 확인", "standing by": "자동 sync: 다른 역할이 확인",
 		"off": "자동 sync 꺼짐 (orai shelf sync)"}[item.AutoSync]; ok {
@@ -254,16 +272,62 @@ func statusRole(p *project.Project, name string, out io.Writer, work progressCac
 	return nil
 }
 
-// workLine is the 작업 row: each change in progress with its checked/total tasks.
-func workLine(changes []openspec.Change) string {
+// workTop is how many changes with tasks left the summary names.
+const workTop = 3
+
+// workLine is the 작업 row. The summary counts the changes in progress and the tasks
+// left, then names the workTop changes with the most tasks left; all lists every change
+// with its checked/total tasks (`orai status --changes`).
+func workLine(changes []openspec.Change, all bool) string {
 	if len(changes) == 0 {
 		return "-"
 	}
-	parts := make([]string, len(changes))
-	for i, c := range changes {
-		parts[i] = fmt.Sprintf("%s %d/%d", c.Name, c.Completed, c.Total)
+	if all {
+		parts := make([]string, len(changes))
+		for i, c := range changes {
+			parts[i] = fmt.Sprintf("%s %d/%d", c.Name, c.Completed, c.Total)
+		}
+		return strings.Join(parts, " · ")
 	}
-	return strings.Join(parts, " · ")
+	left := 0
+	var open []openspec.Change
+	for _, c := range changes {
+		if n := c.Total - c.Completed; n > 0 {
+			left += n
+			open = append(open, c)
+		}
+	}
+	sort.SliceStable(open, func(i, j int) bool {
+		return open[i].Total-open[i].Completed > open[j].Total-open[j].Completed
+	})
+	line := fmt.Sprintf("변경 %d개 · 남은 과제 %d개", len(changes), left)
+	if len(open) > 0 {
+		names := make([]string, 0, workTop)
+		for i, c := range open {
+			if i == workTop {
+				break
+			}
+			names = append(names, fmt.Sprintf("%s %d/%d", c.Name, c.Completed, c.Total))
+		}
+		line += " (" + strings.Join(names, " · ")
+		if len(open) > workTop {
+			line += fmt.Sprintf(" 외 %d개", len(open)-workTop)
+		}
+		line += ")"
+	}
+	if len(changes) > workTop || len(open) < len(changes) {
+		line += " · 전체: orai status --changes"
+	}
+	return line
+}
+
+// worktreeKey is the role's worktree as a resolved path.
+func worktreeKey(p *project.Project, role config.Role) string {
+	dir := filepath.Join(p.Root, role.Worktree)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	return dir
 }
 
 // notifyNotes adds to the 알림 row what was announced but not received, and the role's

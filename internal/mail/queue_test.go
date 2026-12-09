@@ -433,3 +433,22 @@ func TestShortIDsResolveWithinTheOwnMailbox(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 시나리오: 한도를 넘는 메시지는 보내지 않는다
+func TestSendRefusesAMessageOverTheLimitBeforeDelivery(t *testing.T) {
+	root := newRoot(t, "lead", "dev")
+	big := strings.Repeat("가", maxMessageSize/3+1)
+	if _, err := root.Send("lead", []string{"dev"}, big, SendOptions{}); err == nil || !strings.Contains(err.Error(), "nothing was sent") {
+		t.Fatalf("send: %v", err)
+	}
+	if pending, _ := root.Pending("dev"); len(pending) != 0 {
+		t.Fatalf("delivered: %v", pending)
+	}
+	small, err := root.Send("lead", []string{"dev"}, "hi", SendOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := root.Reply("dev", small.ID, big, ""); err == nil || !strings.Contains(err.Error(), "nothing was sent") {
+		t.Fatalf("reply: %v", err)
+	}
+}

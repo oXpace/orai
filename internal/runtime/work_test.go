@@ -43,7 +43,7 @@ func TestStatusShowsTheChangesInProgressInTheRolesWorktree(t *testing.T) {
 	if err := StatusRole(p, "lead", &table); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(table.String(), "  작업    add-x 2/5 · fix-y 0/3\n") {
+	if !strings.Contains(table.String(), "  작업    변경 2개 · 남은 과제 6개 (add-x 2/5 · fix-y 0/3)\n") {
 		t.Fatalf("table:\n%s", table.String())
 	}
 
@@ -109,5 +109,35 @@ func TestStatusTellsAFailedReadFromNoWork(t *testing.T) {
 	var none bytes.Buffer
 	if err := StatusRole(plain, "lead", &none); err != nil || strings.Contains(none.String(), "작업") {
 		t.Fatalf("without OpenSpec: %v\n%s", err, none.String())
+	}
+}
+
+// Scenario: 활성 변경이 많다 / 여러 역할이 같은 목록을 쓴다 (#108)
+func TestTextStatusSummarizesManyChangesOnceForSharedWorktrees(t *testing.T) {
+	clearOraiEnv(t)
+	p := writeProject(t, t.TempDir(), twoRoles+"\n[integrations.openspec]\n")
+	if err := os.MkdirAll(filepath.Join(p.Root, "openspec", "changes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeOpenSpecList(t, `{"changes":[{"name":"a","completedTasks":1,"totalTasks":2,"status":"in-progress"},
+{"name":"b","completedTasks":0,"totalTasks":9,"status":"in-progress"},
+{"name":"c","completedTasks":0,"totalTasks":0,"status":"in-progress"},
+{"name":"d","completedTasks":2,"totalTasks":6,"status":"in-progress"},
+{"name":"e","completedTasks":0,"totalTasks":3,"status":"in-progress"}]}`, false)
+	var out bytes.Buffer
+	if err := StatusRoles(p, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	summary := "변경 5개 · 남은 과제 17개 (b 0/9 · d 2/6 · e 0/3 외 1개) · 전체: orai status --changes"
+	if strings.Count(text, summary) != 1 || !strings.Contains(text, "역할과 같음") || strings.Contains(text, "c 0/0") {
+		t.Fatalf("summary:\n%s", text)
+	}
+	out.Reset()
+	if err := StatusRoles(p, &out, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "a 1/2 · b 0/9 · c 0/0 · d 2/6 · e 0/3") {
+		t.Fatalf("all:\n%s", out.String())
 	}
 }

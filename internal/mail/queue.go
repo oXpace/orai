@@ -177,6 +177,11 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 	if err != nil {
 		return SendResult{}, err
 	}
+	if len(data) > maxMessageSize {
+		// Refuse here: delivered, it would fail to parse on the receiving side and be
+		// moved aside unread (AMQ 0.222.0 checks the same before sending).
+		return SendResult{}, fmt.Errorf("message is %d bytes, over the %d-byte limit; nothing was sent (put the large part in a file in the repository and send its path)", len(data), maxMessageSize)
+	}
 	name := msg.Header.ID + ".md"
 	var delivered []string
 	for _, recipient := range to {

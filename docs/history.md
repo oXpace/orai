@@ -296,6 +296,18 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 미검증: Linux의 실제 QMD, 다른 QMD 버전의 제외 목록.
 
+### 2026-12-09, 0.10.1 (Linux 컨테이너)
+
+0.10.0을 올린 날 실사용에서 올라온 열린 요청 판정·정리 문제(#97, #98, #104, #106, #109), 일시정지 역할(#99), status 작업 줄(#108)과 보낼 때 크기 검사를 change `fix-open-requests-0-10-1`로 고쳤다. 사용자 맥을 쓸 수 없어 이번만 클라우드 컨테이너(Linux, Go 1.27)에서 구현했다. 판정은 AMQ `thread open`의 수신자별 의무, 정리 조건은 `thread settle --older-than`, 크기 검사는 AMQ 0.222.0을 근거로 삼았다(upstream 소스, 실행 안 함).
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `go vet`, `gofmt`, `go test -race ./...` (판정, 수신자별 닫힘, `--close` 여러 ID·조건·`--dry-run`·`--sent`, `--open` 필터, 많을 때 안내, 일시정지 status·JSON·doctor, 작업 요약·`--changes`, 크기 검사) | fake provider·openspec, 임시 메일함 | 통과. A·B의 새 계약 테스트는 0.10.0 코드에서 실패함을 먼저 확인 |
+| 멈춘 프로세스 판정 | 실제 `sleep`에 SIGSTOP, Linux `ps -o stat=` | `T`로 판정 |
+| 스펙 | `openspec validate --strict`(2.2.0) | 통과 후 보관 |
+
+미검증: macOS(CI가 돈다), 실제 역할 메일함의 지난 요청 일괄 정리 건수, 실제 Ctrl+Z로 멈춘 역할 세션의 표시, AMQ가 쓴 닫는 label.
+
 ### 2026-12-03, 0.10.0 (macOS)
 
 0.10.0 범위 11개(PR 87~93)를 worktree `claude/project-thread-f1fmn1`에서 구현했다. 스펙 delta마다 계약 테스트를 먼저 두었다.

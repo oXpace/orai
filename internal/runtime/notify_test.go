@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -185,5 +187,62 @@ func TestTextStatusReadsOpenSpecOncePerWorktree(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(runs); strings.Count(string(data), "run") != 1 || strings.Count(out.String(), "작업    -") != 2 {
 		t.Fatalf("runs %q\n%s", data, out.String())
+	}
+}
+
+// Scenario: Ctrl+Z로 일시정지한 역할 (#99)
+func TestStatusAndDoctorTellASuspendedRole(t *testing.T) {
+	f := newFixture(t)
+	runningDev(t, f)
+	channelState(t, f, nil)
+	files := f.p.RoleFiles("dev")
+	current, _ := state.ReadJSON(files.State())
+	current["owner_pid"] = 4343
+	if err := state.WriteJSON(files.State(), current); err != nil {
+		t.Fatal(err)
+	}
+	old := ProcessStopped
+	stopped := map[int]bool{4343: true}
+	ProcessStopped = func(pid int) bool { return stopped[pid] }
+	t.Cleanup(func() { ProcessStopped = old })
+	got := devTable(t, f)
+	if !strings.Contains(got, "  상태    일시정지") || !strings.Contains(got, "fg") || strings.Contains(got, "준비됨") {
+		t.Fatalf("table:\n%s", got)
+	}
+	if item := devJSON(t, f); item["suspended"] != true || item["delivery_ready"] != false || item["running"] != true {
+		t.Fatalf("json: %v", item)
+	}
+	check := roleCheck(t, f, "dev")
+	if check.Status != doctor.Degraded || !strings.Contains(check.NextAction, "fg") {
+		t.Fatalf("doctor: %+v", check)
+	}
+	stopped[4343] = false
+	if item := devJSON(t, f); item["suspended"] != nil || item["delivery_ready"] != true {
+		t.Fatalf("resumed: %v", item)
+	}
+}
+
+// ProcessStopped reads the real process state: a process stopped with SIGSTOP is T.
+func TestProcessStoppedReadsAStoppedProcess(t *testing.T) {
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	if ProcessStopped(cmd.Process.Pid) {
+		t.Fatal("running process reported stopped")
+	}
+	if err := cmd.Process.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !ProcessStopped(cmd.Process.Pid) {
+		if time.Now().After(deadline) {
+			t.Fatal("stopped process not reported")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if ProcessStopped(999999) {
+		t.Fatal("missing process reported stopped")
 	}
 }

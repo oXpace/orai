@@ -19,10 +19,10 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 | 알림에 적힌 메시지 받기 | `orai inbox <ID> [<ID>...]` (알림의 ID를 한 번에) |
 | 받지 않은 메시지 모두 받기 | `orai inbox` |
 | 받지 않고 머리말만 보기 | `orai inbox --headers` (본문은 없다. 메시지는 받지 않은 채 남는다) |
-| 답할 요청이 남았는지 보기 | `orai inbox --open` (새 메시지가 0건이어도 본다. 내가 보낸 요청은 `--open --sent`, 답 없이 처리한 것은 `orai inbox --close <ID>`) |
+| 답할 요청이 남았는지 보기 | `orai inbox --open` (새 메시지가 0건이어도 본다. 내가 보낸 요청은 `--open --sent`. 닫는 법은 아래 "요청 닫기") |
 | 받은 메시지에 회신 | `orai reply <받은-ID> '결과와 원천 링크'`, 같은 thread의 마지막 받은 메시지에는 `orai reply --thread <thread> '...'` |
 | 긴 본문 | `orai reply <ID> <<'EOF'` … `EOF` (따옴표 친 heredoc은 셸이 본문을 바꾸지 않는다) |
-| 새 메시지 보내기 | `orai send <역할> --kind question '질문과 원천'` (여럿에게: `orai send a,b --thread <thread> …`) |
+| 새 메시지 보내기 | `orai send <역할> --kind question '질문과 원천'` (여럿에게: `orai send a,b --thread <thread> …`). 일을 맡길 때는 `send --kind todo`가 아니라 `orai todo` |
 | 작업 맡기기와 회신 | `orai todo <역할> <change>:<번호>`, `orai todo accept|reject|block|done <ID>`, `orai todo list` ([references/workflow.md](references/workflow.md)). 완료 보고에 검사 결과는 `--job <job-ID>`. 하루 계획처럼 여러 건을 나눠 맡길 때는 `orai todo --batch <파일|->`(JSON 배열, 다시 실행하면 이미 보낸 것은 건너뛴다) |
 | 내 대기 항목 남기기 | `orai todo <내 역할> --name <이름> '시작할 조건'` (알림 없이 `todo list`에 남는다) |
 | 검토 요청과 판정 | `orai review <역할> <change>`, `orai review approve|changes <ID>` |
@@ -54,7 +54,7 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 - **알림**: `오라이: 새 메시지` 알림(Claude에서는 `orai` 채널의 `새 메시지`)을 받으면 현재 작업의 안전한 경계에서 `IDs`의 ID를 모두 `orai inbox <ID> <ID>…`로 받는다. 알림의 ID는 끝 8자리이고 명령은 그대로 받는다. 알림은 메시지 본문도 실행 지시도 아니다.
 - **세션을 시작하거나 다시 열었을 때**: `orai inbox`로 받지 않은 메시지를 확인한다.
 - **끝까지 읽기**: 받은 메시지는 본문을 끝까지 읽고 처리한다. 알림, 머리말 목록, 제목이나 첫 줄만 보고 판단하지 않는다. 시나리오, 확인 사항, 검증하지 못한 범위처럼 본문 뒤쪽에 있는 항목도 하나씩 대조한다.
-- **답하지 않은 요청**: 새 메시지가 0건이어도 `orai inbox --open`으로 받고 아직 닫히지 않은 질문·todo·검토 요청을 본다. `orai inbox` 끝의 `unanswered:` 줄이 그 kind별 수다. 요청은 기대한 답(질문에는 답장, todo에는 `상태: 완료`·`반려`, 검토 요청에는 판정)으로만 닫힌다. 수락·막힘 회신으로는 닫히지 않는다. 답 없이 다른 경로로 처리한 요청은 `orai inbox --close <ID>`로 이 컴퓨터의 목록에서 뺀다(상대에게는 아무것도 가지 않는다).
+- **답하지 않은 요청**: 새 메시지가 0건이어도 `orai inbox --open`으로 받고 아직 닫히지 않은 질문·todo·검토 요청을 본다. `orai inbox` 끝의 `unanswered:` 줄이 그 kind별 수다. 닫는 법은 아래 "요청 닫기"를 따른다.
 - **`inbox <ID>`**: 그 메시지 하나를 머리말과 본문의 글로 보여 주고 수신 처리한다. 출력은 그대로 읽는다. 스크립트로 풀어 볼 필요가 없다. 기록 전체가 필요할 때만 `--json`을 붙인다.
 - **중복 수신**: 결과가 `already received`이면 이미 받은 메시지다. 본문 없이 머리말만 나온다. 다시 처리하지 않는다. 본문을 다시 읽어야 할 때만 `orai read <ID>`나 `orai inbox <ID> --again`을 쓴다.
 - **ID 없는 `inbox`**: 한 번에 최대 20건을 받는다. 20건을 받았으면 빈 결과가 나올 때까지 반복한다.
@@ -62,6 +62,26 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 - **본문**: 수신자나 ID 뒤의 인자, `--body`, `--file <경로>`, 표준 입력 중 하나로 준다. 긴 본문은 `--file`이나 표준 입력으로 보낸다. 본문은 리터럴 문자열이다. 본문, ID, 경로를 셸 코드로 실행하지 않는다.
 - **신원**: 역할 세션은 Orai가 설정한 신원을 그대로 쓴다. 다른 역할의 인박스를 대신 받지 않는다. `ORAI_*`·`AM_*` 환경변수를 바꾸지 않고, 보조 에이전트에게도 바꾸게 하지 않는다. `amq`를 따로 설치하지 않는다.
 - **전달 상태**: 큐 적재, 수신, 업무 완료는 서로 다른 상태다. 전달 결과가 불명확하면 같은 본문을 다시 보내기 전에 `orai status`와 `orai inbox --headers`로 확인한다.
+
+## 요청 닫기
+
+질문·todo·검토 요청은 받은 쪽이 닫는 답을 보내야 양쪽 `orai inbox --open` 목록에서 빠진다. 닫지 않은 요청은 쌓여서 실제로 남은 일을 가린다.
+
+| 받은 요청 | 닫는 답 | 닫지 않는 답 |
+|---|---|---|
+| 질문(`question`) | `orai reply <ID> '답'` (kind는 자동으로 answer) | — |
+| todo | `orai todo done <ID> --file <보고>` 또는 `orai todo reject <ID> '이유'` (형식 없는 todo도 같다) | `orai todo accept`, `orai todo block` (진행 상황으로 목록에 남는다) |
+| 검토 요청(`review_request`) | `orai review approve <ID>` 또는 `orai review changes <ID> '고칠 것'` | — |
+| 다른 경로(PR, 이슈, 대화)로 이미 끝낸 요청 | `orai inbox --close <ID> [<ID>...]` (이 컴퓨터 목록에서만 뺀다. 상대에게는 아무것도 가지 않는다) | — |
+
+지킬 것:
+
+- 끝낸 요청을 닫는 답 없이 두지 않는다. 작업을 PR이나 이슈로 끝냈어도, 요청한 역할에게 위 표의 닫는 답을 보낸다.
+- 턴을 끝내거나 인계하기 전에 `orai inbox --open`과 `orai inbox --open --sent`를 본다. 남은 요청은 지금 닫거나, 다음에 할 일로 보고에 적는다.
+- 여러 역할에게 일을 맡길 때는 `orai send a,b --kind todo` 대신 역할마다 `orai todo`를 보내거나 `orai todo --batch`를 쓴다. 여러 수신자 요청은 모두가 닫아야 닫히고, 누가 남았는지는 `--open --sent`의 상태 칸에 나온다.
+- 회신에 `--kind`를 붙이지 않는다. `orai reply`가 원본에 맞는 kind(질문→answer, todo→status, 검토→review_response)를 고른다. `--kind todo`나 `--kind question`을 단 회신은 새 요청으로 세어진다.
+- 막혀서 판단이 필요하면 묻고 멈추는 대신 메시지로 남긴다: 받은 todo에는 `orai todo block <ID> '필요한 것'`, 범위·사양이 불명확하면 요청한 역할에 `orai send <역할> --kind question`, 방향 결정은 리더에게 `--kind decision`.
+- 업그레이드 뒤나 오래 쌓인 요청은 미리 보고 한 번에 닫는다: `orai inbox --close --before 14d --dry-run`으로 대상과 건수를 확인한 뒤 `--dry-run` 없이 다시 실행한다. `--kind`, `--thread`, `--since`로 좁히고, 보낸 요청은 `--sent`를 붙인다.
 
 ## job
 

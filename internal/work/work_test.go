@@ -297,8 +297,92 @@ func TestTodosCloseOnlyWithAFinalState(t *testing.T) {
 	refused, _ := Assign(root, "manager", "engineer", ref, "")
 	Answer(root, "engineer", refused.ID, "reject", "범위 밖")
 	got := openIDs(t, root, "manager", true, nil)
-	if got[free.ID] != Unverified || got[accepted.ID] != NoAnswer || got[blocked.ID] != NoAnswer || len(got) != 3 {
+	if got[free.ID] != Unverified || got[accepted.ID] != "수락" || got[blocked.ID] != "막힘" || len(got) != 3 {
 		t.Fatalf("sent %v", got)
+	}
+	// The receiving side shows the same latest state (#109).
+	if got := openIDs(t, root, "engineer", false, nil); got[accepted.ID] != "수락" || got[blocked.ID] != "막힘" {
+		t.Fatalf("received %v", got)
+	}
+}
+
+// 시나리오: 형식 없는 todo에 상태 줄로 답했다 (#104)
+func TestAFreeFormTodoClosesWithAStateLine(t *testing.T) {
+	root := newRoot(t)
+	done, _ := root.Send("manager", []string{"engineer"}, "로그 정리", mail.SendOptions{Kind: "todo", Thread: "task/a"})
+	refused, _ := root.Send("manager", []string{"engineer"}, "배포", mail.SendOptions{Kind: "todo", Thread: "task/b"})
+	if _, err := Answer(root, "engineer", done.ID, "done", "정리함"); err != nil {
+		t.Fatal(err)
+	}
+	Answer(root, "engineer", refused.ID, "reject", "범위 밖")
+	if got := openIDs(t, root, "engineer", false, nil); len(got) != 0 {
+		t.Fatalf("received %v", got)
+	}
+	if got := openIDs(t, root, "manager", true, nil); len(got) != 0 {
+		t.Fatalf("sent %v", got)
+	}
+}
+
+// 시나리오: 여러 수신자에게 보낸 todo (#97)
+func TestATodoToSeveralClosesWhenEveryRecipientClosesIt(t *testing.T) {
+	root := newRoot(t)
+	free, _ := root.Send("manager", []string{"engineer", "user"}, "운영 변경", mail.SendOptions{Kind: "todo", Thread: "todo/ops"})
+	formatted, _ := root.Send("manager", []string{"engineer", "user"}, "todo: ops2\n\n조건", mail.SendOptions{Kind: "todo", Thread: "todo/ops2"})
+	Answer(root, "engineer", free.ID, "done", "끝")
+	Answer(root, "engineer", formatted.ID, "done", "끝")
+	got := openIDs(t, root, "manager", true, nil)
+	want := "2명 중 1명 닫힘 · user 답 없음"
+	if got[free.ID] != want || got[formatted.ID] != want {
+		t.Fatalf("after one: %v", got)
+	}
+	if open, _ := List(root, "manager", false); len(open) != 1 || open[0].ID != formatted.ID || open[0].State != want {
+		t.Fatalf("todo list after one: %+v", open)
+	}
+	Answer(root, "user", free.ID, "block", "권한")
+	if got := openIDs(t, root, "manager", true, nil); got[free.ID] != "2명 중 1명 닫힘 · user 막힘" {
+		t.Fatalf("blocked: %v", got)
+	}
+	Answer(root, "user", free.ID, "reject", "안 함")
+	Answer(root, "user", formatted.ID, "done", "끝")
+	if got := openIDs(t, root, "manager", true, nil); len(got) != 0 {
+		t.Fatalf("after all: %v", got)
+	}
+	if open, _ := List(root, "manager", false); len(open) != 0 {
+		t.Fatalf("todo list after all: %+v", open)
+	}
+}
+
+// 시나리오: 여러 수신자에게 보낸 검토 요청과 질문
+func TestSeveralRecipientsForReviewsAndQuestions(t *testing.T) {
+	root := newRoot(t)
+	review, _ := root.Send("manager", []string{"engineer", "user"}, "change: add-x commit: abc1234", mail.SendOptions{Kind: "review_request", Thread: "change/add-x"})
+	question, _ := root.Send("manager", []string{"engineer", "user"}, "언제?", mail.SendOptions{Kind: "question", Thread: "q/1"})
+	Judge(root, "engineer", review.ID, "approve", "")
+	root.Reply("engineer", question.ID, "내일", "")
+	got := openIDs(t, root, "manager", true, nil)
+	if got[review.ID] != "2명 중 1명 닫힘 · user 답 없음" || len(got) != 1 {
+		t.Fatalf("sent %v", got)
+	}
+}
+
+// 시나리오: 보낸 요청 처리 표시
+func TestSentRequestsHonorTheirMarks(t *testing.T) {
+	root := newRoot(t)
+	q, _ := root.Send("manager", []string{"engineer"}, "왜?", mail.SendOptions{Kind: "question"})
+	if got := openIDs(t, root, "manager", true, map[string]bool{q.ID: true}); len(got) != 0 {
+		t.Fatalf("sent %v", got)
+	}
+}
+
+func TestMarkClosedAllWritesOnceAndCountsNewMarks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "open-requests", "engineer.json")
+	MarkClosed(path, "id-1", time.Now())
+	n, err := MarkClosedAll(path, []string{"id-1", "id-2", "id-3"}, time.Now())
+	if err != nil || n != 2 {
+		t.Fatalf("added %d %v", n, err)
+	}
+	if closed, _ := LoadClosed(path); len(closed) != 3 {
+		t.Fatalf("closed %v", closed)
 	}
 }
 

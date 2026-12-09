@@ -194,10 +194,15 @@ warning only if something went wrong. Color follows the terminal and NO_COLOR.
 `
 
 const statusHelp = `usage: orai status [role] [--json] [--project PATH]
+       orai status --changes [--project PATH]
 
-Prints each role's state as a table to read (one role when named). With
-[integrations.openspec], the 작업 row lists the changes in progress in the role's
-worktree and their checked/total tasks, from ` + "`openspec list --json`" + ` run there.
+Prints each role's state as a table to read (one role when named). A role stopped
+with Ctrl+Z in its terminal shows 일시정지: it holds the role but answers nothing and
+receives no notification (run fg there). With [integrations.openspec], the 작업 row
+counts the changes in progress in the role's worktree and their tasks left, from
+` + "`openspec list --json`" + ` run there, and names the three with the most left; a
+role sharing a worktree already shown says so instead. --changes lists every change
+with its checked/total tasks.
 
 --json prints JSON instead (for scripts; a list, with one entry when a role is named): the settings in effect (provider, worktree, model, effort)
 and which of them orai.local.toml set ("local"; "." means the whole role), whether it
@@ -205,7 +210,8 @@ is running, its saved session, whether notifications can be delivered, the last
 delivery error, pending mail, the OpenSpec changes in progress in its worktree
 ("changes": name, completed, total; "changes_error" when they could not be read),
 and with QMD its part in keeping the index in step
-("autosync": looking, standing by, off).
+("autosync": looking, standing by, off). "suspended": true marks a running role whose
+session is stopped (Ctrl+Z).
 `
 
 const doctorHelp = `usage: orai doctor [--deep] [--json] [--project PATH]
@@ -239,7 +245,8 @@ Without them, --deep only checks that searches return something.
 const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: orai msg inbox <ID> --again"
 
 var msgHelp = `usage: orai inbox [ID...] [--again] [--headers] [--limit N] [--json] [--as user]
-       orai inbox --open [--sent] [--json] | orai inbox --close <ID>
+       orai inbox --open [--sent] [--kind K] [--thread T] [--before W] [--since W] [--limit N] [--json]
+       orai inbox --close [--sent] (<ID>... | --before W [--since W] [--kind K] [--thread T] [--dry-run])
        orai send <role|user>[,<role>...] [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json] [--as user]
        orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json] [--as user]
        orai reply --thread <thread> [BODY | ...]   (the latest message received on that thread)
@@ -263,11 +270,19 @@ piped stdin; it is sent as written, never run.
   inbox --open          the requests you received (question, todo, review_request) that
                         are still open, even when no new message is left: one line each,
                         no body, nothing received. A request closes only with the answer
-                        it asks for (an answer; a todo's 완료 or 반려; a review verdict),
-                        not with 수락 or 막힘
-  inbox --open --sent   the requests you sent that wait for an answer
-  inbox --close ID      mark a received request handled without answering, on this
-                        computer only (.orai/open-requests/); nobody is told
+                        it asks for: an answer to a question; a todo's latest 상태 line
+                        완료 or 반려 (orai todo done|reject, whatever the todo's format);
+                        a review verdict. 수락 and 막힘 are shown, and close nothing
+  inbox --open --sent   the requests you sent that wait for an answer. A todo or review
+                        request sent to several closes when each recipient has closed it;
+                        until then the status names who is left
+  --kind, --thread, --before, --since, --limit
+                        narrow --open (W is a date such as 2026-12-01 or an age such as
+                        14d; --limit keeps the oldest N)
+  inbox --close ID...   mark requests handled without answering, on this computer only
+                        (.orai/open-requests/); nobody is told. With --sent, requests you
+                        sent. Instead of IDs, conditions close every open request they
+                        select: orai inbox --close --before 14d --dry-run shows them first
   send a,b --thread T   one message to several recipients; --thread is required
   --kind K              one of: ` + strings.Join(mail.Kinds, ", ") + `
   --json                print the full record as JSON (for scripts); text otherwise
@@ -481,7 +496,10 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 	case "run":
 		return runRole(rest, stdout, stderr)
 	case "status":
-		return withProject(rest, map[string]bool{"json": false}, func(p *project.Project, o options) (int, error) {
+		return withProject(rest, map[string]bool{"json": false, "changes": false}, func(p *project.Project, o options) (int, error) {
+			if o.flag("changes") && (o.flag("json") || len(o.args) > 0) {
+				return exitUsage, usagef("--changes goes with plain `orai status` (the JSON always lists every change)")
+			}
 			switch len(o.args) {
 			case 0:
 				if o.flag("json") {
@@ -493,7 +511,7 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 					fmt.Fprintln(stdout, "no roles in orai.toml; `orai setup --role NAME=PROVIDER` adds one")
 					return 0, nil
 				}
-				if err := runtime.StatusRoles(p, stdout); err != nil {
+				if err := runtime.StatusRoles(p, stdout, o.flag("changes")); err != nil {
 					return 1, err
 				}
 				return 0, nil
@@ -503,7 +521,7 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 				}
 				return 0, runtime.StatusRole(p, o.args[0], stdout)
 			}
-			return exitUsage, usagef("usage: orai status [role]")
+			return exitUsage, usagef("usage: orai status [role] [--json] | orai status --changes")
 		})
 	case "doctor":
 		return runDoctor(rest, stdout)
@@ -564,7 +582,7 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 // after `--`, and not as the value of the preceding flag, e.g. `--body --help`).
 func wantsHelp(argv []string) bool {
 	o, _ := parse(argv, map[string]bool{"project": true, "preset": true, "branch": true, "role": true, "as": true,
-		"limit": true, "body": true, "file": true, "kind": true, "thread": true, "in": true, "also": true, "timeout": true, "wait-timeout": true, "name": true,
+		"limit": true, "body": true, "file": true, "kind": true, "thread": true, "in": true, "also": true, "timeout": true, "wait-timeout": true, "name": true, "before": true, "since": true,
 		"dry-run": false, "no-tools": false, "local": false, "fresh": false, "quiet": false, "q": false, "deep": false, "json": false, "peek": false, "headers": false, "again": false})
 	return o.flag("help")
 }
@@ -905,6 +923,20 @@ func readBody(o options, stdin io.Reader) (string, error) {
 	return body, nil
 }
 
+// closeWithValue turns the 0.10.0 form `--close=<ID>` into `--close <ID>`: --close is
+// now a switch that takes IDs as arguments or conditions.
+func closeWithValue(argv []string) []string {
+	out := make([]string, 0, len(argv)+1)
+	for _, a := range argv {
+		if id, ok := strings.CutPrefix(a, "--close="); ok {
+			out = append(out, "--close", id)
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if len(argv) == 0 || (argv[0] != "inbox" && argv[0] != "send" && argv[0] != "reply") {
 		return exitUsage, usagef("usage: orai msg inbox|send|reply ...")
@@ -914,7 +946,9 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	switch action {
 	case "inbox":
 		spec["peek"], spec["headers"], spec["limit"], spec["again"] = false, false, true, false
-		spec["open"], spec["sent"], spec["close"] = false, false, true
+		spec["open"], spec["sent"], spec["close"], spec["dry-run"] = false, false, false, false
+		spec["kind"], spec["thread"], spec["before"], spec["since"] = true, true, true, true
+		argv = closeWithValue(argv)
 	case "send":
 		spec["body"], spec["file"], spec["kind"], spec["thread"] = true, true, true, true
 	case "reply":
@@ -944,17 +978,25 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	root := mail.Root(p.MailRoot())
 	switch action {
 	case "inbox":
-		if o.flag("open") || o.flag("sent") || o.has("close") {
-			if o.flag("sent") && !o.flag("open") {
-				return exitUsage, usagef("--sent goes with --open")
+		if o.flag("open") || o.flag("sent") || o.flag("close") {
+			if o.flag("sent") && !o.flag("open") && !o.flag("close") {
+				return exitUsage, usagef("--sent goes with --open or --close")
 			}
-			if o.has("close") && o.flag("open") {
+			if o.flag("close") && o.flag("open") {
 				return exitUsage, usagef("--close cannot be combined with --open")
 			}
-			if len(o.args) > 0 || o.flag("again") || o.flag("peek") || o.flag("headers") || hasLimit {
-				return exitUsage, usagef("--open and --close take no message ID and no other inbox option")
+			if (o.flag("open") && len(o.args) > 0) || o.flag("again") || o.flag("peek") || o.flag("headers") {
+				return exitUsage, usagef("--open and --close take only --sent, --kind, --thread, --before, --since, --limit (--open), --dry-run (--close) and IDs (--close)")
+			}
+			if o.flag("dry-run") && !o.flag("close") {
+				return exitUsage, usagef("--dry-run goes with --close")
 			}
 			return runOpen(p, root, me, o, stdout)
+		}
+		for _, name := range []string{"kind", "thread", "before", "since", "dry-run"} {
+			if o.has(name) {
+				return exitUsage, usagef("--%s goes with --open or --close", name)
+			}
 		}
 		if o.flag("again") && len(o.args) == 0 {
 			return exitUsage, usagef("--again needs a message ID")

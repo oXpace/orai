@@ -464,6 +464,10 @@ func jobCites(p *project.Project, o options) ([]string, error) {
 	return lines, nil
 }
 
+// manyOpen is the number of open requests from which the unanswered line suggests a
+// bulk close.
+const manyOpen = 10
+
 // printUnanswered ends an inbox listing with the requests received and still open, by
 // kind, so a request is not left behind once it has been read.
 func printUnanswered(out io.Writer, p *project.Project, root mail.Root, me string) error {
@@ -481,63 +485,237 @@ func printUnanswered(out io.Writer, p *project.Project, root mail.Root, me strin
 			parts = append(parts, fmt.Sprintf("%d %s", n, strings.ReplaceAll(kind, "_", " ")))
 		}
 	}
-	_, err = fmt.Fprintf(out, "unanswered: %s (orai inbox --open)\n", strings.Join(parts, ", "))
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+	hint := "orai inbox --open"
+	if total >= manyOpen {
+		// Many open requests usually mean old ones handled elsewhere and never closed.
+		hint += "; close old ones handled elsewhere: orai inbox --close --before 14d --dry-run"
+	}
+	_, err = fmt.Fprintf(out, "unanswered: %s (%s)\n", strings.Join(parts, ", "), hint)
 	return err
 }
 
-// closedPath is where this computer keeps the requests me marked handled.
-func closedPath(p *project.Project, me string) string {
-	return filepath.Join(p.StateDir(), "open-requests", me+".json")
+// closedPath is where this computer keeps the requests me marked handled: received
+// ones, or with sent the ones me sent.
+func closedPath(p *project.Project, me string, sent ...bool) string {
+	name := me + ".json"
+	if len(sent) > 0 && sent[0] {
+		name = me + ".sent.json"
+	}
+	return filepath.Join(p.StateDir(), "open-requests", name)
 }
 
-// runOpen prints the open requests (--open, with --sent the ones me sent), or marks one
-// received request handled (--close).
+// requestFilter narrows the open requests by kind, thread and when they were sent.
+type requestFilter struct {
+	kind, thread  string
+	before, since time.Time
+	limit         int
+	any           bool // a condition (not --limit) was given
+}
+
+func parseRequestFilter(o options, now time.Time) (requestFilter, error) {
+	f := requestFilter{kind: o.get("kind"), thread: o.get("thread")}
+	if f.kind != "" && !contains(work.RequestKinds, f.kind) {
+		return f, usagef("--kind here is one of: %s", strings.Join(work.RequestKinds, ", "))
+	}
+	var err error
+	if v := o.get("before"); v != "" {
+		if f.before, err = parseWhen(v, now); err != nil {
+			return f, err
+		}
+	}
+	if v := o.get("since"); v != "" {
+		if f.since, err = parseWhen(v, now); err != nil {
+			return f, err
+		}
+	}
+	limit, has, err := o.intValue("limit")
+	if err != nil {
+		return f, err
+	}
+	if has && limit < 1 {
+		return f, usagef("--limit must be positive")
+	}
+	f.limit = limit
+	f.any = f.kind != "" || f.thread != "" || !f.before.IsZero() || !f.since.IsZero()
+	return f, nil
+}
+
+// parseWhen reads a date (2026-12-01, local midnight) or an age in days (14d: now
+// minus 14 days).
+func parseWhen(v string, now time.Time) (time.Time, error) {
+	if days, ok := strings.CutSuffix(v, "d"); ok {
+		var n int
+		if _, err := fmt.Sscanf(days, "%d", &n); err == nil && n >= 0 && fmt.Sprint(n) == days {
+			return now.AddDate(0, 0, -n), nil
+		}
+	}
+	t, err := time.ParseInLocation("2006-01-02", v, time.Local)
+	if err != nil {
+		return time.Time{}, usagef("%q is not a date (2026-12-01) or an age in days (14d)", v)
+	}
+	return t, nil
+}
+
+func (f requestFilter) keep(r work.Request) bool {
+	if (f.kind != "" && r.Kind != f.kind) || (f.thread != "" && r.Thread != f.thread) {
+		return false
+	}
+	created, err := time.Parse(time.RFC3339Nano, r.Created)
+	if err != nil {
+		return f.before.IsZero() && f.since.IsZero()
+	}
+	return (f.before.IsZero() || created.Before(f.before)) && (f.since.IsZero() || !created.Before(f.since))
+}
+
+func (f requestFilter) apply(open []work.Request) []work.Request {
+	kept := []work.Request{}
+	for _, r := range open {
+		if f.keep(r) {
+			kept = append(kept, r)
+		}
+	}
+	if f.limit > 0 && len(kept) > f.limit {
+		kept = kept[:f.limit] // oldest first
+	}
+	return kept
+}
+
+// requestLine is one open request in text.
+func requestLine(r work.Request) string {
+	who := "from " + r.With
+	if r.Direction == "sent" {
+		who = "to " + r.With
+	}
+	line := fmt.Sprintf("%s  %s  %s  %s  %s", mail.ShortID(r.ID), who, r.Kind, r.Thread, r.Created)
+	if r.Subject != "" {
+		line += "  " + r.Subject
+	}
+	return fmt.Sprintf("%s  [%s]", line, r.Status)
+}
+
+// runOpen prints the open requests (--open, with --sent the ones me sent), or marks
+// requests handled on this computer (--close): the IDs given, or every open request the
+// conditions select (--dry-run shows them and changes nothing).
 func runOpen(p *project.Project, root mail.Root, me string, o options, stdout io.Writer) (int, error) {
-	if id := o.get("close"); id != "" {
-		full, err := receivedRequest(root, me, id)
-		if err != nil {
-			return 1, err
-		}
-		if err := work.MarkClosed(closedPath(p, me), full, time.Now()); err != nil {
-			return 1, err
-		}
-		_, err = fmt.Fprintf(stdout, "closed %s on this computer (no message was sent)\n", mail.ShortID(full))
-		return 0, err
+	sent := o.flag("sent")
+	filter, err := parseRequestFilter(o, time.Now())
+	if err != nil {
+		return exitUsage, err
 	}
-	closed, err := work.LoadClosed(closedPath(p, me))
+	path := closedPath(p, me, sent)
+	closed, err := work.LoadClosed(path)
 	if err != nil {
 		return 1, err
 	}
-	open, err := work.Open(root, me, o.flag("sent"), closed)
+	if o.flag("close") {
+		return closeRequests(root, me, sent, filter, closed, path, o, stdout)
+	}
+	open, err := work.Open(root, me, sent, closed)
 	if err != nil {
 		return 1, err
 	}
+	open = filter.apply(open)
 	if o.flag("json") {
 		return 0, printJSON(stdout, open)
 	}
 	if len(open) == 0 {
 		what := "received request is open"
-		if o.flag("sent") {
+		if sent {
 			what = "request you sent is open"
+		}
+		if filter.any {
+			what += " that matches"
 		}
 		_, err := fmt.Fprintf(stdout, "no %s\n", what)
 		return 0, err
 	}
 	for _, r := range open {
-		who := "from " + r.With
-		if r.Direction == "sent" {
-			who = "to " + r.With
-		}
-		line := fmt.Sprintf("%s  %s  %s  %s  %s", mail.ShortID(r.ID), who, r.Kind, r.Thread, r.Created)
-		if r.Subject != "" {
-			line += "  " + r.Subject
-		}
-		if _, err := fmt.Fprintf(stdout, "%s  [%s]\n", line, r.Status); err != nil {
+		if _, err := fmt.Fprintln(stdout, requestLine(r)); err != nil {
 			return 1, err
 		}
 	}
 	_, err = fmt.Fprintln(stdout, "read one again: orai inbox <ID> --again")
 	return 0, err
+}
+
+// closeRequests marks requests handled on this computer only; no message is sent.
+func closeRequests(root mail.Root, me string, sent bool, filter requestFilter, closed map[string]bool, path string, o options, stdout io.Writer) (int, error) {
+	var ids []string
+	var lines []string
+	switch {
+	case len(o.args) > 0 && (filter.any || filter.limit > 0):
+		return exitUsage, usagef("--close takes IDs or conditions (--before, --since, --kind, --thread), not both")
+	case len(o.args) > 0:
+		for _, id := range o.args {
+			full, err := request(root, me, id, sent)
+			if err != nil {
+				return 1, err
+			}
+			ids = append(ids, full)
+		}
+	case filter.any:
+		open, err := work.Open(root, me, sent, closed)
+		if err != nil {
+			return 1, err
+		}
+		for _, r := range filter.apply(open) {
+			ids = append(ids, r.ID)
+			lines = append(lines, requestLine(r))
+		}
+	default:
+		return exitUsage, usagef("--close needs request IDs or a condition: --before <date|14d>, --since, --kind, --thread (preview with --dry-run)")
+	}
+	if o.flag("dry-run") {
+		for _, l := range lines {
+			fmt.Fprintln(stdout, l)
+		}
+		if len(lines) == 0 {
+			for _, id := range ids {
+				fmt.Fprintln(stdout, mail.ShortID(id))
+			}
+		}
+		_, err := fmt.Fprintf(stdout, "would close %d request(s) on this computer; nothing changed (run again without --dry-run)\n", len(ids))
+		return 0, err
+	}
+	n, err := work.MarkClosedAll(path, ids, time.Now())
+	if err != nil {
+		return 1, err
+	}
+	if len(ids) == 1 {
+		_, err = fmt.Fprintf(stdout, "closed %s on this computer (no message was sent)\n", mail.ShortID(ids[0]))
+		return 0, err
+	}
+	_, err = fmt.Fprintf(stdout, "closed %d request(s) on this computer (%d already closed; no message was sent)\n", n, len(ids)-n)
+	return 0, err
+}
+
+// request resolves id (short or full) to a request me received, or with sent one me sent.
+func request(root mail.Root, me, id string, sent bool) (string, error) {
+	if !sent {
+		return receivedRequest(root, me, id)
+	}
+	_, outgoing, err := root.Mailbox(me)
+	if err != nil {
+		return "", err
+	}
+	var found []string
+	for _, m := range outgoing {
+		h := m.Header
+		if (h.ID == id || mail.ShortID(h.ID) == id) && contains(work.RequestKinds, h.Kind) {
+			found = append(found, h.ID)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return "", fmt.Errorf("no request %s among the ones you sent (question, todo, review_request)", id)
+	case 1:
+		return found[0], nil
+	}
+	return "", fmt.Errorf("%s matches %d requests you sent; give the full ID", id, len(found))
 }
 
 // receivedRequest resolves id (short or full) to a request me received.

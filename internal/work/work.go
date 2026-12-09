@@ -264,7 +264,9 @@ func Closed(state string) bool { return state == States["done"] || state == Stat
 
 // List reads the caller's own mailbox only: todos received (answered by what the caller
 // sent) and todos sent (answered by what the caller received). Only todos in the
-// format `orai todo` writes are listed; all=false leaves out done and refused ones.
+// format `orai todo` writes are listed; all=false leaves out done and refused ones. A
+// todo sent to several recipients is done only when each of them closed it (Open's
+// judgment).
 func List(root mail.Root, me string, all bool) ([]Item, error) {
 	received, sent, err := root.Mailbox(me)
 	if err != nil {
@@ -283,18 +285,25 @@ func List(root mail.Root, me string, all bool) ([]Item, error) {
 			} else {
 				item.With = strings.Join(h.To, ", ")
 			}
-			var latest time.Time
+			var refs []mail.Message
 			for _, a := range answers {
-				state := lineAfterFirst(a.Body, stateLine)
-				if state == "" || !contains(a.Header.Refs, h.ID) {
-					continue
-				}
-				at, _ := time.Parse(time.RFC3339Nano, a.Header.Created)
-				if item.AnsweredAt == "" || at.After(latest) {
-					latest, item.State, item.AnsweredAt = at, state, a.Header.Created
+				if contains(a.Header.Refs, h.ID) {
+					refs = append(refs, a)
 				}
 			}
-			if all || !Closed(item.State) {
+			closed := false
+			if state, at := latestState(refs); state != "" {
+				item.State, item.AnsweredAt, closed = state, at, Closed(state)
+			}
+			if direction == "sent" && perRecipient(m, me) != nil {
+				// Several recipients: closed only when every one of them closed it.
+				status, done := sentStatus(m, refs, me)
+				closed = done
+				if !done {
+					item.State = status
+				}
+			}
+			if all || !closed {
 				items = append(items, item)
 			}
 		}
@@ -340,11 +349,14 @@ var RequestKinds = []string{"question", "todo", "review_request"}
 // Open lists the open requests in me's own mailbox: received ones (sent=false) or the
 // ones me sent. A request closes only with the answer it asks for: an answer to a
 // question; a verdict line to a review request in the format `orai review` writes (a
-// review_response to a free-form one); a latest state of 완료 or 반려 to a todo in the
-// format `orai todo` writes. Progress (수락, 막힘) closes nothing, and a free-form todo
-// never closes by mail: with a status reply it is shown as Unverified. closed are the
-// received requests marked handled on this computer (`orai inbox --close`). No message
-// is moved and no other mailbox is read.
+// review_response to a free-form one); a latest state line of 완료 or 반려 to a todo,
+// whatever the todo's own format (the line `orai todo done|reject` writes). Progress
+// (수락, 막힘) closes nothing and is shown as the status; a todo answered only by status
+// mail without a state line is shown as Unverified. A todo or review request sent to
+// several recipients is judged per recipient, counting only the answers each one sent,
+// and closes when every recipient has closed it. closed are the requests marked handled
+// on this computer (`orai inbox --close`) for this direction. No message is moved and
+// no other mailbox is read.
 func Open(root mail.Root, me string, sent bool, closed map[string]bool) ([]Request, error) {
 	received, outgoing, err := root.Mailbox(me)
 	if err != nil {
@@ -367,10 +379,16 @@ func Open(root mail.Root, me string, sent bool, closed map[string]bool) ([]Reque
 			continue
 		}
 		toSelf := len(h.To) == 1 && h.To[0] == me && h.From == me
-		if toSelf || (!sent && (h.From == me || closed[h.ID])) {
+		if toSelf || closed[h.ID] || (!sent && h.From == me) {
 			continue // a note to oneself owes nobody an answer
 		}
-		status, done := requestStatus(m, byRef[h.ID])
+		var status string
+		var done bool
+		if sent {
+			status, done = sentStatus(m, byRef[h.ID], me)
+		} else {
+			status, done = requestStatus(m, byRef[h.ID])
+		}
 		if done {
 			continue
 		}
@@ -383,6 +401,71 @@ func Open(root mail.Root, me string, sent bool, closed map[string]bool) ([]Reque
 	}
 	sort.SliceStable(open, func(i, j int) bool { return open[i].ID < open[j].ID }) // IDs start with the UTC time
 	return open, nil
+}
+
+// perRecipient lists who a sent request is judged for one by one: the recipients other
+// than me, when there are two or more and the request is a todo or a review request. A
+// question to several closes with any one answer, as before.
+func perRecipient(m mail.Message, me string) []string {
+	if m.Header.Kind != "todo" && m.Header.Kind != "review_request" {
+		return nil
+	}
+	var to []string
+	for _, r := range m.Header.To {
+		if r != me && !contains(to, r) {
+			to = append(to, r)
+		}
+	}
+	if len(to) < 2 {
+		return nil
+	}
+	return to
+}
+
+// sentStatus judges a request me sent: per recipient when it went to several (see
+// perRecipient), otherwise against every answer as requestStatus does.
+func sentStatus(m mail.Message, answers []mail.Message, me string) (string, bool) {
+	to := perRecipient(m, me)
+	if to == nil {
+		return requestStatus(m, answers)
+	}
+	var waiting []string
+	closedCount := 0
+	for _, r := range to {
+		var mine []mail.Message
+		for _, a := range answers {
+			if a.Header.From == r {
+				mine = append(mine, a)
+			}
+		}
+		status, done := requestStatus(m, mine)
+		if done {
+			closedCount++
+			continue
+		}
+		waiting = append(waiting, r+" "+status)
+	}
+	if closedCount == len(to) {
+		return "", true
+	}
+	return fmt.Sprintf("%d명 중 %d명 닫힘 · %s", len(to), closedCount, strings.Join(waiting, " · ")), false
+}
+
+// latestState is the newest state line among answers (any sender), and when it came.
+func latestState(answers []mail.Message) (string, string) {
+	var latest time.Time
+	state, at := "", ""
+	for _, a := range answers {
+		s := lineAfterFirst(a.Body, stateLine)
+		if s == "" {
+			continue
+		}
+		t, _ := time.Parse(time.RFC3339Nano, a.Header.Created)
+		if state == "" || t.After(latest) {
+			latest, state, at = t, s, a.Header.Created
+		}
+	}
+	return state, at
 }
 
 // requestStatus judges one request against the answers that refer to it.
@@ -403,23 +486,12 @@ func requestStatus(m mail.Message, answers []mail.Message) (string, bool) {
 			}
 		}
 	case "todo":
-		if todoLine.MatchString(line) {
-			var latest time.Time
-			state := ""
-			for _, a := range answers {
-				s := lineAfterFirst(a.Body, stateLine)
-				if s == "" {
-					continue
-				}
-				at, _ := time.Parse(time.RFC3339Nano, a.Header.Created)
-				if state == "" || at.After(latest) {
-					latest, state = at, s
-				}
-			}
-			if Closed(state) {
-				return "", true
-			}
-			break
+		state, _ := latestState(answers)
+		if Closed(state) {
+			return "", true
+		}
+		if state != "" {
+			return state, false
 		}
 		for _, a := range answers {
 			if a.Header.Kind == "status" {
@@ -465,19 +537,33 @@ func LoadClosed(path string) (map[string]bool, error) {
 
 // MarkClosed records id as handled at now in path (ID → time); marking twice keeps one.
 func MarkClosed(path, id string, now time.Time) error {
+	_, err := MarkClosedAll(path, []string{id}, now)
+	return err
+}
+
+// MarkClosedAll records every id as handled at now in path in one write and returns how
+// many were not marked before.
+func MarkClosedAll(path string, ids []string, now time.Time) (int, error) {
 	marks := map[string]string{}
 	if data, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(data, &marks); err != nil {
-			return fmt.Errorf("%s: %w", path, err)
+			return 0, fmt.Errorf("%s: %w", path, err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return 0, err
 	}
-	if _, done := marks[id]; done {
-		return nil
+	added := 0
+	for _, id := range ids {
+		if _, done := marks[id]; done {
+			continue
+		}
+		marks[id] = now.UTC().Format(time.RFC3339)
+		added++
 	}
-	marks[id] = now.UTC().Format(time.RFC3339)
-	return state.WriteJSON(path, marks)
+	if added == 0 {
+		return 0, nil
+	}
+	return added, state.WriteJSON(path, marks)
 }
 
 // BatchItem is one todo of `orai todo --batch`: to whom, about what (a change and
