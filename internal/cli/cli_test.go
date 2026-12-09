@@ -513,6 +513,85 @@ func TestInboxOpenFindsARequestReadButNotAnswered(t *testing.T) {
 	}
 }
 
+// 시나리오: 지난 요청을 한 번에 닫는다 (#98, #106)
+func TestInboxClosesManyRequestsByIDOrCondition(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	asRole(t, p, "lead")
+	var ids []string
+	for i, thread := range []string{"q/1", "q/2", "q/3", "old/1", "old/2"} {
+		r := run("", "send", "dev", "--kind", "question", "--thread", thread, "--json", fmt.Sprintf("질문 %d", i))
+		var sent map[string]any
+		if r.code != 0 || json.Unmarshal([]byte(r.out), &sent) != nil {
+			t.Fatalf("send: %+v", r)
+		}
+		ids = append(ids, sent["id"].(string))
+	}
+	run("", "send", "dev", "--kind", "todo", "--thread", "task/a", "정리")
+	asRole(t, p, "dev")
+	before := tree(t, p.MailRoot())
+	if r := run("", "inbox", "--close", mail.ShortID(ids[0]), mail.ShortID(ids[1])); r.code != 0 || !strings.Contains(r.out, "closed 2 request(s)") {
+		t.Fatalf("close two: %+v", r)
+	}
+	if r := run("", "inbox", "--close="+mail.ShortID(ids[2])); r.code != 0 || !strings.Contains(r.out, "closed "+mail.ShortID(ids[2])) {
+		t.Fatalf("close with =: %+v", r)
+	}
+	if r := run("", "inbox", "--open", "--kind", "todo"); r.code != 0 || !strings.Contains(r.out, "task/a") || strings.Contains(r.out, "question") {
+		t.Fatalf("open --kind: %+v", r)
+	}
+	if r := run("", "inbox", "--open", "--limit", "1"); r.code != 0 || strings.Count(r.out, "from lead") != 1 {
+		t.Fatalf("open --limit: %+v", r)
+	}
+	r := run("", "inbox", "--close", "--kind", "question", "--before", "2999-01-01", "--dry-run")
+	if r.code != 0 || !strings.Contains(r.out, "would close 2 request(s)") || !strings.Contains(r.out, "old/1") {
+		t.Fatalf("dry run: %+v", r)
+	}
+	if r := run("", "inbox", "--open", "--json"); !strings.Contains(r.out, "old/2") {
+		t.Fatalf("dry run changed something: %+v", r)
+	}
+	if r := run("", "inbox", "--close", "--kind", "question", "--before", "2999-01-01"); r.code != 0 || !strings.Contains(r.out, "closed 2 request(s)") {
+		t.Fatalf("close by condition: %+v", r)
+	}
+	if r := run("", "inbox", "--close", "--since", "1d", "--thread", "task/a"); r.code != 0 || !strings.Contains(r.out, "closed") {
+		t.Fatalf("close since: %+v", r)
+	}
+	if r := run("", "inbox", "--open"); !strings.Contains(r.out, "no received request is open") {
+		t.Fatalf("after closing: %+v", r)
+	}
+	if after := tree(t, p.MailRoot()); after != before {
+		t.Fatalf("closing touched the mailboxes:\n%s\n%s", before, after)
+	}
+	for _, args := range [][]string{{"inbox", "--close"}, {"inbox", "--close", "x", "--kind", "todo"}, {"inbox", "--close", "--before", "yesterday"},
+		{"inbox", "--open", "--kind", "status"}, {"inbox", "--open", "--dry-run"}, {"inbox", "--kind", "todo"}} {
+		if r := run("", args...); r.code != 2 {
+			t.Fatalf("%v: %+v", args, r)
+		}
+	}
+	asRole(t, p, "lead")
+	if r := run("", "inbox", "--close", "--sent", "--before", "2999-01-01"); r.code != 0 || !strings.Contains(r.out, "closed 6 request(s)") {
+		t.Fatalf("close sent: %+v", r)
+	}
+	if r := run("", "inbox", "--open", "--sent"); !strings.Contains(r.out, "no request you sent is open") {
+		t.Fatalf("sent after closing: %+v", r)
+	}
+}
+
+// 시나리오: 열린 요청이 많으면 일괄 정리를 안내한다
+func TestUnansweredSuggestsABulkCloseWhenMany(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	asRole(t, p, "lead")
+	for i := range 10 {
+		run("", "send", "dev", "--kind", "question", "--thread", fmt.Sprintf("q/%d", i), "왜?")
+	}
+	asRole(t, p, "dev")
+	if r := run("", "inbox"); r.code != 0 || !strings.Contains(r.out, "unanswered: 10 question") || !strings.Contains(r.out, "orai inbox --close --before 14d --dry-run") {
+		t.Fatalf("inbox: %+v", r)
+	}
+}
+
 // tree lists the files under dir with their sizes, to show nothing changed.
 func tree(t *testing.T, dir string) string {
 	t.Helper()

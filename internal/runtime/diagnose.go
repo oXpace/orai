@@ -165,6 +165,12 @@ func deliveryCheck(p *project.Project, role config.Role, detail map[string]any, 
 		return doctor.Check{}, false
 	}
 	name := role.Name
+	if item.Suspended {
+		detail["suspended"] = true
+		return doctor.New("role."+name, doctor.Degraded,
+			name+" is suspended (stopped with Ctrl+Z): it holds the role, but answers nothing and receives no notification",
+			fmt.Sprintf("In the %s terminal, run `fg`, then go on or quit the session", name)).WithDetail(detail), true
+	}
 	if len(item.StandbyChannels) > 0 {
 		detail["standby_channels"] = item.StandbyChannels
 		return doctor.New("role."+name, doctor.Degraded,

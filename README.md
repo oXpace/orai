@@ -137,6 +137,7 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 테스트·빌드를 겹치지 않게 돌리고 결과 나누기 | `orai job run <mise task>`, 받은 쪽은 `orai job show <job-ID>` |
 | 내가 받고 보낸 todo의 상태 | `orai todo list` |
 | 새 메시지가 없어도 답할 요청이 남았는지 | `orai inbox --open` (보낸 쪽은 `--open --sent`) |
+| 다른 경로로 끝낸 지난 요청 한 번에 닫기 | `orai inbox --close --before 14d --dry-run` 후 `--dry-run` 없이 |
 | 하루 계획을 여러 역할에 한 번에 맡기기 | `orai todo --batch plan.json` |
 | 역할마다 진행 중인 change와 task 진행률 | `orai status` |
 | 역할을 더하기 | `orai setup --role reviewer=claude` |
@@ -179,6 +180,7 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | `orai job` (실제 mise 2026.11.14: 실패 코드, changed, 대기, 제한 시간, 중단, 남은 자식), `orai todo`·`orai review`, `orai role rename·remove`, worktree 그래프 복사(실제 CodeGraph 1.6.2) | macOS에서 확인(fake·fixture와 실제 도구). 실제 역할 세션 안의 흐름은 **미검증** |
 | 바뀐 이름 안내, 여러 받는 사람·여러 ID, 패턴의 부정·제외(QMD 2.8.3이 고른 결과와 대조), 리더 줄, 자동 sync 넘겨받기·끄기, 하위 worktree의 `projectPath`(실제 CodeGraph 1.6.2) | macOS에서 확인(fake·fixture와 실제 도구). 실제 역할 세션 안의 흐름은 **미검증** |
 | 0.10.0: 대화형 setup·백업 되돌리기·버전 흔적, 역할마다 알림 채널 하나·알린 기록, passive 수락 회신, `inbox --open`, `todo --batch`, status 작업 항목, 고정 hook 명령 | fake·fixture 테스트 통과. 대화형 setup은 맥의 실제 pty·임시 HOME에서 한 번 확인, passive는 실제 amq 0.209.0과 교차 확인. 실제 Claude 두 대화의 채널 대기·이어받기, Codex hook 신뢰가 한 번만 묻는지, 실제 `mise use --pin`은 **미검증** |
+| 0.10.1: 열린 요청 판정(형식 없는 todo의 상태 줄, 진행 상태 표시, 수신자별 닫힘), `inbox --close` 일괄·조건 정리, 일시정지 역할 표시, status 작업 요약, 보낼 때 크기 검사 | fake·fixture 테스트 통과(Linux 컨테이너, CI). 실제 SIGSTOP 프로세스 판정은 Linux에서 확인. 실제 역할 메일함의 지난 요청 정리, 실제 Ctrl+Z 역할의 표시, macOS 실행은 **미검증** |
 | Codex↔Claude 실제 요청·회신, 종료 후 동일 대화 복구 | macOS에서 확인 (실제 업무에 사용 중, 여러 Mac) |
 | Linux | 프리뷰. 코어 테스트는 CI(Ubuntu)에서 돌고, 정식 지원은 1.0에서 한다 |
 

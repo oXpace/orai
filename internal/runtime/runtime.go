@@ -696,16 +696,19 @@ type RoleStatus struct {
 	Role     string `json:"role"`
 	Provider string `json:"provider"`
 	// The settings in effect, and which of them orai.local.toml set ("." = the whole role).
-	Worktree      string   `json:"worktree"`
-	Model         string   `json:"model,omitempty"`
-	Effort        string   `json:"effort,omitempty"`
-	Local         []string `json:"local,omitempty"`
-	Running       bool     `json:"running"`
-	SessionID     any      `json:"session_id"`
-	DeliveryReady bool     `json:"delivery_ready"`
-	LastError     any      `json:"last_error"`
-	Pending       *int     `json:"pending,omitempty"`
-	MailError     string   `json:"mail_error,omitempty"`
+	Worktree string   `json:"worktree"`
+	Model    string   `json:"model,omitempty"`
+	Effort   string   `json:"effort,omitempty"`
+	Local    []string `json:"local,omitempty"`
+	Running  bool     `json:"running"`
+	// Suspended is a running role whose session process is stopped (Ctrl+Z in its
+	// terminal): it holds the role but answers nothing and no notification lands.
+	Suspended     bool   `json:"suspended,omitempty"`
+	SessionID     any    `json:"session_id"`
+	DeliveryReady bool   `json:"delivery_ready"`
+	LastError     any    `json:"last_error"`
+	Pending       *int   `json:"pending,omitempty"`
+	MailError     string `json:"mail_error,omitempty"`
 	// AutoSync is how this role's host takes part in keeping the QMD index in step:
 	// "looking", "standing by", "off"; absent where QMD is not used.
 	AutoSync string `json:"autosync,omitempty"`
@@ -725,6 +728,13 @@ type RoleStatus struct {
 
 	// Whether the delivery record, and so LastError, is of the current run. Not in the JSON.
 	deliveryOfThisRun bool
+}
+
+// ProcessStopped reports whether pid is stopped by a signal (state T in ps), such as a
+// session suspended with Ctrl+Z. Unknown or vanished processes are not stopped.
+var ProcessStopped = func(pid int) bool {
+	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "T")
 }
 
 func Status(p *project.Project, out io.Writer) error {
@@ -809,6 +819,11 @@ func roleStatus(p *project.Project, role config.Role, work progressCache) RoleSt
 					}
 				}
 			}
+		}
+	}
+	if active {
+		if pid, ok := current["owner_pid"].(float64); ok && pid > 0 && ProcessStopped(int(pid)) {
+			item.Suspended, item.DeliveryReady = true, false
 		}
 	}
 	if active && role.Provider == "claude" {
