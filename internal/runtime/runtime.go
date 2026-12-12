@@ -23,6 +23,7 @@ import (
 
 	"github.com/oXpace/orai/internal/codegraph"
 	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/desktop"
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/openspec"
@@ -196,7 +197,7 @@ func RecoveryContext(p *project.Project, role config.Role) string {
 	}
 	text := fmt.Sprintf("Orai 역할 세션: 역할=%s, 프로젝트 폴더=%s, 프로젝트 지침=AGENTS.md, 역할 지침=%s (프로젝트 폴더 기준 경로). 하던 작업을 이어간다.",
 		role.Name, p.Root, guide)
-	return text + pendingNote(p, role.Name) + owedNote(p, role.Name)
+	return text + pendingNote(p, role.Name) + owedNote(p, role.Name) + guideNote(p, role)
 }
 
 // owedNote counts the requests the role received and has not closed (orai inbox
@@ -247,7 +248,7 @@ func ClearContext(p *project.Project, role config.Role) string {
 		guides += ", 역할 지침=" + role.Guide
 	}
 	return fmt.Sprintf("Orai 역할 세션(clear 뒤 새 대화): 역할=%s, 프로젝트 폴더=%s. %s(프로젝트 폴더 기준 경로)를 읽고 `orai inbox`로 받은 메시지를 확인한다.",
-		role.Name, p.Root, guides) + owedNote(p, role.Name)
+		role.Name, p.Root, guides) + owedNote(p, role.Name) + guideNote(p, role)
 }
 
 // ShellQuote quotes a word for POSIX shells (hook commands run through a shell).
@@ -391,6 +392,7 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 	if err := state.WriteJSON(files.State(), current); err != nil {
 		return err
 	}
+	recordHookRun(files, role.Provider, time.Now())
 	restored := RecoveryContext(p, role)
 	if cleared {
 		restored = ClearContext(p, role)
@@ -684,7 +686,12 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 				_, _ = work.PromoteFollowUps(root, role.Name, time.Now())
 				return root.Pending(role.Name)
 			}, Queue: providers.CodexQueue(env),
-			Passive: func(id string) bool { return root.Passive(role.Name, id) }}
+			Passive: func(id string) bool { return root.Passive(role.Name, id) },
+			UserNotice: &providers.UserNotice{Files: p.RoleFiles(config.UserHandle), Provider: "codex", Nonce: nonce,
+				Pending: func() ([]string, error) { return root.Pending(config.UserHandle) },
+				Passive: func(id string) bool { return root.Passive(config.UserHandle, id) },
+				Sender:  func(id string) string { return root.Sender(config.UserHandle, id) },
+				Show:    desktop.Notifier()}}
 		if err := root.Watch(ctx, role.Name, 2*time.Second, notifier.Step); err != nil {
 			ticker := time.NewTicker(2 * time.Second)
 			defer ticker.Stop()
@@ -762,9 +769,13 @@ type RoleStatus struct {
 	// That Orai sent a notification says nothing about whether the conversation showed
 	// or handled it. StandbyChannels are the role's other live Claude channels, waiting
 	// for the one that notifies; while any is alive delivery_ready is false.
-	NotifiedPending  int     `json:"notified_pending,omitempty"`
-	OldestNotifiedAt float64 `json:"oldest_notified_at,omitempty"`
-	StandbyChannels  []int   `json:"standby_channels,omitempty"`
+	// LastHookRun is when the SessionStart hook last captured this role (Codex roles).
+	LastHookRun *time.Time `json:"last_hook_run,omitempty"`
+	// Guide compares the role's guide with its tracking branch (absent without a guide).
+	Guide            *GuideDrift `json:"guide,omitempty"`
+	NotifiedPending  int         `json:"notified_pending,omitempty"`
+	OldestNotifiedAt float64     `json:"oldest_notified_at,omitempty"`
+	StandbyChannels  []int       `json:"standby_channels,omitempty"`
 
 	// Whether the delivery record, and so LastError, is of the current run. Not in the JSON.
 	deliveryOfThisRun bool
@@ -871,6 +882,13 @@ func roleStatus(p *project.Project, role config.Role, work progressCache) RoleSt
 		if len(item.StandbyChannels) > 0 {
 			item.DeliveryReady = false
 		}
+	}
+	if run := lastHookRun(p, name); run.Valid && role.Provider == "codex" {
+		item.LastHookRun = &run.At
+	}
+	if role.Guide != "" && work != nil {
+		d := guideDrift(p.Root, role.Guide)
+		item.Guide = &d
 	}
 	// A nil cache leaves OpenSpec out (doctor needs only the delivery state).
 	if got := work.of(p, role); work != nil && got.ok {

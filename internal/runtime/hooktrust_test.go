@@ -1,0 +1,102 @@
+package runtime
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oXpace/orai/internal/doctor"
+	"github.com/oXpace/orai/internal/state"
+)
+
+// hooksList is a hooks/list result shaped as Codex 0.177.3 answered it (2026-12-12),
+// with another hook of the person's beside Orai's.
+func hooksList(dir, status string) []byte {
+	return []byte(`{"data":[{"cwd":"` + dir + `","hooks":[
+{"eventName":"sessionStart","command":"echo mine","trustStatus":"untrusted"},
+{"key":"/<session-flags>/config.toml:session_start:0:0","eventName":"sessionStart","handlerType":"command",
+ "command":` + jsonQuote(hookCommand) + `,"source":"sessionFlags","trustStatus":"` + status + `"}],
+"warnings":[],"errors":[]}]}`)
+}
+
+func jsonQuote(s string) string { return string(state.JSONBytes(s)[:len(state.JSONBytes(s))-1]) }
+
+func TestOraiHookStatusReadsOnlyOraisHook(t *testing.T) {
+	for _, status := range []string{"trusted", "managed", "untrusted", "modified"} {
+		if got, err := oraiHookStatus(hooksList("/p", status), "/p"); err != nil || got != status {
+			t.Fatalf("%s: %q %v", status, got, err)
+		}
+	}
+	// The only entry is read even when Codex reports another spelling of the folder.
+	if got, _ := oraiHookStatus(hooksList("/private/p", "trusted"), "/p"); got != "trusted" {
+		t.Fatalf("single entry: %q", got)
+	}
+	for name, result := range map[string]string{
+		"no orai hook":   `{"data":[{"cwd":"/p","hooks":[{"eventName":"sessionStart","command":"echo mine","trustStatus":"trusted"}]}]}`,
+		"other status":   strings.Replace(string(hooksList("/p", "trusted")), `"trusted"`, `"later"`, 1),
+		"not json":       `{`,
+		"no such folder": `{"data":[{"cwd":"/a","hooks":[]},{"cwd":"/b","hooks":[]}]}`,
+	} {
+		if got, err := oraiHookStatus([]byte(result), "/p"); err == nil {
+			t.Fatalf("%s: proved %q", name, got)
+		}
+	}
+}
+
+func TestCaptureRecordsTheHookRun(t *testing.T) {
+	f := newFixture(t)
+	f.state(t, nil)
+	if _, err := f.capture(t, f.event(nil), "run-one", "lead"); err != nil {
+		t.Fatal(err)
+	}
+	run := lastHookRun(f.p, "lead")
+	if !run.Valid || time.Since(run.At) > time.Minute || run.Orai == "" {
+		t.Fatalf("hook run: %+v", run)
+	}
+}
+
+func TestHookTrustCheck(t *testing.T) {
+	f := newFixture(t)
+	// A Codex role that never ran here is not probed.
+	called := false
+	CodexHookTrust = func(string) (string, error) { called = true; return "trusted", nil }
+	t.Cleanup(func() { CodexHookTrust = func(string) (string, error) { return "", errors.New("not probed in tests") } })
+	c, ok := hookTrustCheck(f.p)
+	if !ok || called || c.Status != doctor.NotChecked || !strings.Contains(c.Reason, "실행한 Codex 역할이 없음") {
+		t.Fatalf("never ran: %+v called=%v", c, called)
+	}
+
+	f.state(t, nil)
+	recordHookRun(f.files, "codex", time.Now().Add(-3*time.Minute))
+	for status, want := range map[string]string{"trusted": doctor.Healthy, "untrusted": doctor.Degraded, "modified": doctor.Degraded} {
+		CodexHookTrust = func(string) (string, error) { return status, nil }
+		c, _ := hookTrustCheck(f.p)
+		if c.Status != want || !strings.Contains(c.Reason, "lead의 마지막 hook 실행 3분 전") {
+			t.Fatalf("%s: %+v", status, c)
+		}
+		if want == doctor.Degraded && !strings.Contains(c.NextAction, "/hooks") {
+			t.Fatalf("%s next: %+v", status, c)
+		}
+	}
+	// A probe that fails says unknown and keeps the recorded time.
+	CodexHookTrust = func(string) (string, error) { return "", errors.New("codex app-server가 5s 안에 답하지 않음") }
+	c, _ = hookTrustCheck(f.p)
+	if c.Status != doctor.NotChecked || !strings.Contains(c.Reason, "알 수 없음") || !strings.Contains(c.Reason, "3분 전") ||
+		c.Detail["trust_status"] != "unknown" {
+		t.Fatalf("unknown: %+v", c)
+	}
+}
+
+func TestStoppedCodexRoleShowsTheLastHookRun(t *testing.T) {
+	f := newFixture(t)
+	recordHookRun(f.files, "codex", time.Now().Add(-2*time.Hour))
+	var out bytes.Buffer
+	if err := StatusRole(f.p, "lead", &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "알림    마지막 hook 실행 2시간 전 (신뢰 상태: orai doctor)") {
+		t.Fatalf("status:\n%s", out.String())
+	}
+}
