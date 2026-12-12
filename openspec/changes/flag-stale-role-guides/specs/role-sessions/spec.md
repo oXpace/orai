@@ -1,0 +1,23 @@
+## ADDED Requirements
+
+### Requirement: 역할 지침 사본이 추적 브랜치와 다르면 알린다
+`orai doctor`는 역할 지침 파일을 추적 브랜치(`@{u}`)의 같은 경로와 마지막 fetch 기준으로 비교해, 추적 브랜치가 바뀐 경우(뒤처짐)와 프로젝트 폴더에서 바뀐 경우(로컬 수정)를 구분해 보여야 한다(SHALL). 뒤처지거나 로컬 수정이 있으면 `orai status`의 `지침` 칸과 SessionStart 안내(재개·clear 문맥)에 한 줄을 보인다. fetch·pull은 하지 않는다. 비교할 수 없으면(저장소 아님, 추적 브랜치 없음, git이 추적하지 않는 파일) 최신으로 보이지 않아야 한다(MUST): doctor는 비교하지 못했다고 보이고, status와 세션 안내에는 아무것도 붙이지 않는다.
+
+#### Scenario: worktree에서 고쳐 올렸다
+- **GIVEN** 역할 지침을 다른 체크아웃에서 고쳐 추적 브랜치에 올렸고, 프로젝트 폴더는 fetch만 했다
+- **WHEN** `orai doctor`, `orai status <역할>`, 역할 세션 재개
+- **THEN** doctor는 degraded "origin/trunk보다 뒤처짐 (마지막 fetch 기준)"과 `git pull` 안내를, status는 `지침` 칸을, 세션 문맥은 같은 한 줄을 보인다
+
+#### Scenario: 프로젝트 폴더를 갱신했다
+- **WHEN** 프로젝트 폴더를 추적 브랜치로 갱신한 뒤 다시 본다
+- **THEN** 표시가 사라진다
+
+#### Scenario: 프로젝트 폴더에서 고쳤다
+- **GIVEN** 프로젝트 폴더의 지침을 고치고 올리지 않았다
+- **WHEN** `orai doctor`
+- **THEN** "로컬 수정이 있음"을 보이고 뒤처짐으로 보이지 않는다
+
+#### Scenario: 비교할 수 없다
+- **GIVEN** 프로젝트가 git 저장소가 아니다
+- **WHEN** `orai doctor`와 역할 세션 재개
+- **THEN** doctor는 not-checked "비교하지 못함"이고, 세션 문맥에는 지침 줄이 없다
