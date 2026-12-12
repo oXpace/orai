@@ -833,3 +833,34 @@ func TestRecoveryContextCountsUnreadMailWithoutReceiving(t *testing.T) {
 		t.Fatalf("the note received mail: %v", pending)
 	}
 }
+
+// 시나리오: 답하지 않은 요청이 있는 재개 / 메일함을 읽지 못한다
+func TestSessionContextsAnnounceOwedRequests(t *testing.T) {
+	f := newFixture(t)
+	role := f.p.Config.Roles["lead"]
+	if text := RecoveryContext(f.p, role); strings.Contains(text, "답할 요청") {
+		t.Fatalf("no mailbox yet, no note: %s", text)
+	}
+	root := mail.Root(f.p.MailRoot())
+	if err := mail.Init(root, f.p.Config.Handles()); err != nil {
+		t.Fatal(err)
+	}
+	if text := RecoveryContext(f.p, role); strings.Contains(text, "답할 요청") {
+		t.Fatalf("nothing owed, no note: %s", text)
+	}
+	root.Send("dev", []string{"lead"}, "왜?", mail.SendOptions{Kind: "question"})
+	root.Send("dev", []string{"lead"}, "todo: ops\n\n조건", mail.SendOptions{Kind: "todo", Thread: "todo/ops"})
+	root.Send("dev", []string{"lead"}, "참고", mail.SendOptions{Kind: "status"})
+	root.Drain("lead", 0, false) // read, not answered
+	for name, text := range map[string]string{"recovery": RecoveryContext(f.p, role), "clear": ClearContext(f.p, role)} {
+		if !strings.Contains(text, "답할 요청 2건: orai inbox --open") {
+			t.Fatalf("%s context: %s", name, text)
+		}
+	}
+	marks := filepath.Join(f.p.StateDir(), "open-requests", "lead.json")
+	os.MkdirAll(filepath.Dir(marks), 0o755)
+	os.WriteFile(marks, []byte("{broken"), 0o644)
+	if text := RecoveryContext(f.p, role); !strings.Contains(text, "답할 요청을 확인하지 못함") || !strings.Contains(text, "orai inbox --open") {
+		t.Fatalf("unreadable: %s", text)
+	}
+}

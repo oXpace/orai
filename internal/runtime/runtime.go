@@ -196,7 +196,37 @@ func RecoveryContext(p *project.Project, role config.Role) string {
 	}
 	text := fmt.Sprintf("Orai 역할 세션: 역할=%s, 프로젝트 폴더=%s, 프로젝트 지침=AGENTS.md, 역할 지침=%s (프로젝트 폴더 기준 경로). 하던 작업을 이어간다.",
 		role.Name, p.Root, guide)
-	return text + pendingNote(p, role.Name)
+	return text + pendingNote(p, role.Name) + owedNote(p, role.Name)
+}
+
+// owedNote counts the requests the role received and has not closed (orai inbox
+// --open's judgment, this computer's marks included), so a resumed or cleared role does
+// not forget one it already read (AMQ 0.210.0). It says so when it cannot tell instead
+// of reading as none.
+func owedNote(p *project.Project, role string) string {
+	root := mail.Root(p.MailRoot())
+	if !root.Initialized() {
+		return ""
+	}
+	closed, err := work.LoadClosed(filepath.Join(p.StateDir(), "open-requests", role+".json"))
+	var counts map[string]int
+	if err == nil {
+		counts, err = work.Unanswered(root, role, closed)
+	}
+	if err != nil {
+		return fmt.Sprintf(" 답할 요청을 확인하지 못함: %v (orai inbox --open)", err)
+	}
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+	switch {
+	case total == 0:
+		return ""
+	case total >= 10:
+		return fmt.Sprintf(" 답할 요청 %d건: orai inbox --open (다른 경로로 끝낸 옛 요청은 orai inbox --close --before 14d --dry-run)", total)
+	}
+	return fmt.Sprintf(" 답할 요청 %d건: orai inbox --open", total)
 }
 
 // pendingNote counts unread mail without receiving it, so a resumed role knows whether
@@ -217,7 +247,7 @@ func ClearContext(p *project.Project, role config.Role) string {
 		guides += ", 역할 지침=" + role.Guide
 	}
 	return fmt.Sprintf("Orai 역할 세션(clear 뒤 새 대화): 역할=%s, 프로젝트 폴더=%s. %s(프로젝트 폴더 기준 경로)를 읽고 `orai inbox`로 받은 메시지를 확인한다.",
-		role.Name, p.Root, guides)
+		role.Name, p.Root, guides) + owedNote(p, role.Name)
 }
 
 // ShellQuote quotes a word for POSIX shells (hook commands run through a shell).
