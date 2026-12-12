@@ -346,7 +346,7 @@ orai reply <받은-ID> [본문] [--kind K]
 
 역할 세션 밖(Desktop)에서는 사용자 권한으로 `--as user`를 붙인다. 역할 세션 안에서는 `--as`를 쓸 수 없다. 본문 없이 대화형 터미널에서 실행하면 기다리지 않고 바로 오류를 낸다. 결과는 글로 출력한다. 메시지는 `orai read`와 같은 모양이고 보내기와 회신은 한 줄이다. `--json`을 붙이면 기록 전체를 JSON으로 출력한다(형태는 AMQ의 `send`/`list`/`drain`/`read`/`reply` 출력과 같다). 성공 0, 실패 1, 사용법 오류 2로 끝난다.
 
-**user에게 온 메시지 데스크톱 알림.** 역할이 하나라도 실행 중이면, `user` 메일함에 새 메시지가 올 때 데스크톱 알림 "user에게 새 메시지 N건 (보낸 역할)"이 뜬다(macOS 알림 센터, Linux는 `notify-send`가 있을 때). 본문과 ID는 담지 않는다. `orai inbox --as user`로 받는다. 역할이 여럿 실행 중이어도 메시지마다 한 번이고, passive 메시지만 오면 띄우지 않는다. macOS에서 처음 뜰 때 알림 권한(스크립트 편집기·osascript)을 묻거나 집중 모드에 가려질 수 있다.
+**user에게 온 메시지 데스크톱 알림.** 역할이 하나라도 실행 중이면, `user` 메일함에 새 메시지가 올 때 데스크톱 알림 "user에게 새 메시지 N건 (보낸 역할)"이 뜬다(macOS 알림 센터, Linux는 `notify-send`가 있을 때). 본문과 ID는 담지 않는다. `orai inbox --as user`로 받는다. 역할이 여럿 실행 중이어도 메시지마다 한 번이고, passive 메시지만 오면 띄우지 않는다. 알림이 실패하면 1분 뒤 다시 시도한다. macOS에서 처음 뜰 때 알림 권한(스크립트 편집기·osascript)을 묻거나 집중 모드에 가려질 수 있다.
 
 ### 작업 맡기기와 검토 (`orai todo`, `orai review`)
 
@@ -464,9 +464,9 @@ smoke_symbol = "ValidateSaved"                  # 색인에 반드시 있어야 
 
 **낡은 지침(`guidance`).** AGENTS.md의 Orai 블록, 스킬 파일, 역할 지침의 Orai 블록이 실행 중인 Orai가 만들 내용과 다르면 degraded이고 그 파일을 알린다. Orai를 올린 뒤나 생성 파일을 손으로 고쳤을 때 나온다. `orai setup`이 그 파일과 블록만 다시 쓰고 원본을 `.orai/backups/`에 남긴다.
 
-**역할 지침 뒤처짐(`guide.<역할>`).** 역할 지침을 worktree에서 고쳐 올렸는데 프로젝트 폴더를 갱신하지 않았으면 "origin/trunk보다 뒤처짐 (마지막 fetch 기준)"으로 알린다. 그 폴더를 쓰는 다른 역할을 확인한 뒤 프로젝트 폴더에서 `git pull`하면 다음 세션부터 새 지침으로 열린다. Orai는 fetch·pull을 하지 않으므로, 원격의 최신 상태를 보려면 먼저 `git fetch`한다. `orai status`의 `지침` 칸과 세션을 열 때의 안내도 같은 내용을 보인다.
+**역할 지침 뒤처짐(`guide.<역할>`).** 역할 지침을 worktree에서 고쳐 올렸는데 프로젝트 폴더를 갱신하지 않았으면 "is behind origin/trunk (as of the last fetch)"로 알린다(status와 세션 안내는 "origin/trunk보다 뒤처짐 (마지막 fetch 기준)"). 그 폴더를 쓰는 다른 역할을 확인한 뒤 프로젝트 폴더에서 `git pull`하면 다음 세션부터 새 지침으로 열린다. Orai는 fetch·pull을 하지 않으므로, 원격의 최신 상태를 보려면 먼저 `git fetch`한다. `orai status`의 `지침` 칸과 세션을 열 때의 안내도 같은 내용을 보인다.
 
-**Codex hook 신뢰(`hook.codex`).** 이 컴퓨터에서 실행한 Codex 역할이 있으면 Codex에게 Orai SessionStart hook의 신뢰 상태를 묻는다. degraded(untrusted·modified)면 다음에 Codex 역할을 열 때 `/hooks`에서 Orai hook을 신뢰한다. "알 수 없음"은 Codex가 답하지 않았다는 뜻이며 신뢰됐다는 뜻이 아니다. 함께 보이는 마지막 hook 실행 시각은 그때 hook이 돌았다는 것만 뜻한다. 멈춘 Codex 역할의 `orai status` 알림 칸에도 그 시각이 보인다.
+**Codex hook 신뢰(`hook.codex`).** 이 컴퓨터에서 실행한 Codex 역할이 있으면 Codex에게 Orai SessionStart hook의 신뢰 상태를 묻는다. degraded(untrusted·modified)면 다음에 Codex 역할을 열 때 `/hooks`에서 Orai hook을 신뢰한다. "unknown"은 Codex가 답하지 않았다는 뜻이며 신뢰됐다는 뜻이 아니다. 함께 보이는 마지막 hook 실행 시각은 그때 hook이 돌았다는 것만 뜻한다. 멈춘 Codex 역할의 `orai status` 알림 칸에도 그 시각이 보인다.
 
 **메시지 하나 따라가기(`orai trace`).** 메시지가 어느 단계에서 멈췄는지 보려면 `orai trace <ID>`(끝 8자리도 된다)를 쓴다. 적재(보낸 사본), 배달(수신자마다 받지 않음·받음·dlq), 알림(언제, 어느 provider·프로세스·실행이 알렸는지), 수신(영수증), 회신을 단계마다 `evidence`·`no_evidence`·`error`로 보이고, 근거가 없으면 다음 단계를 붙인다. 알림 기록은 0.11.0부터, 역할이 실행 중일 때만 남는다. 그 전 메시지나 passive 메시지에 기록이 없는 것은 정상이다. 다른 메일함은 헤더만 읽는다. 메시지를 찾지 못하면 종료 코드 3. `--json`은 스키마 `orai/trace/v1`.
 

@@ -52,6 +52,17 @@ func TestUserNoticeShowsEachMessageOnceAcrossNotifiers(t *testing.T) {
 	fail = true
 	codex.Step()
 	fail = false
+	claude.Step() // within the retry wait: nothing, from any notifier
+	if len(shown) != 1 {
+		t.Fatalf("retried at once %v", shown)
+	}
+	// The wait is over (as if a minute passed): the next pass shows it.
+	seen, _ := state.ReadJSON(files.Dir + "/user.notice.json")
+	if seen["last_error"] == nil {
+		t.Fatalf("failure not kept: %v", seen)
+	}
+	seen["retry_after"] = 0.0
+	state.WriteJSON(files.Dir+"/user.notice.json", seen)
 	codex.Step()
 	if len(shown) != 2 || shown[1] != "오라이|user에게 새 메시지 1건 (?)" {
 		t.Fatalf("retry %v", shown)
@@ -60,7 +71,7 @@ func TestUserNoticeShowsEachMessageOnceAcrossNotifiers(t *testing.T) {
 	// Received messages leave the record; nothing is shown again.
 	pending = nil
 	claude.Step()
-	seen, _ := state.ReadJSON(files.Dir + "/user.notice.json")
+	seen, _ = state.ReadJSON(files.Dir + "/user.notice.json")
 	if announced, _ := seen["announced"].(map[string]any); len(announced) != 0 || len(shown) != 2 {
 		t.Fatalf("after receiving: %v %v", seen, shown)
 	}

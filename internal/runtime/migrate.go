@@ -28,11 +28,26 @@ func (e *MigrationError) Error() string { return e.msg }
 
 func refuse(format string, args ...any) error { return &MigrationError{fmt.Sprintf(format, args...)} }
 
-// stateFiles are a role's saved conversation and notification state; the lock is not
-// carried (it is only a lock).
+// stateFiles are a role's saved conversation and notification state, then its records
+// (notified ledger and its rotated copy, last hook run); the lock is not carried (it is
+// only a lock).
 func stateFiles(p *project.Project, role string) []string {
 	f := p.RoleFiles(role)
-	return []string{f.State(), f.CodexDelivery(), f.ClaudeChannel()}
+	return append([]string{f.State(), f.CodexDelivery(), f.ClaudeChannel()}, recordFiles(f)...)
+}
+
+func recordFiles(f state.RoleFiles) []string {
+	return []string{f.Notified(), f.Notified() + ".1", f.Hook()}
+}
+
+// isRecord reports a record file: a rename keeps the new name's own instead of refusing.
+func isRecord(p *project.Project, role, file string) bool {
+	for _, r := range recordFiles(p.RoleFiles(role)) {
+		if r == file {
+			return true
+		}
+	}
+	return false
 }
 
 // traces lists what the old name left: its mailbox folder, state files and guide.
@@ -123,6 +138,10 @@ func RenameRole(p *project.Project, old, new string, dry bool, out io.Writer) er
 	}
 	for _, file := range t.states {
 		dest := filepath.Join(filepath.Dir(file), new+file[len(filepath.Join(filepath.Dir(file), old)):])
+		if isFile(dest) && isRecord(p, old, file) {
+			fmt.Fprintf(out, "kept %s: %s has its own %s\n", rel(p, file), new, filepath.Base(dest))
+			continue
+		}
 		if isFile(dest) {
 			return refuse("%s already has %s (a conversation of its own); archive the old one with `orai role remove %s` instead", new, filepath.Base(dest), old)
 		}

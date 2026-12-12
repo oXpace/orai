@@ -42,30 +42,30 @@ func guideDrift(root, guide string) GuideDrift {
 	upstream, err := gitIn(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
 	if err != nil || upstream == "" {
 		if _, repo := gitIn(root, "rev-parse", "--is-inside-work-tree"); repo != nil {
-			return GuideDrift{Unknown: "git 저장소가 아님"}
+			return GuideDrift{Unknown: "not a git repository"}
 		}
-		return GuideDrift{Unknown: "추적 브랜치 없음"}
+		return GuideDrift{Unknown: "no upstream branch"}
 	}
 	d := GuideDrift{Upstream: upstream}
 	path := "./" + strings.TrimPrefix(guide, "./")
 	if _, err := gitIn(root, "ls-files", "--error-unmatch", "--", path); err != nil {
-		d.Unknown = "git이 추적하지 않는 파일"
+		d.Unknown = "not tracked by git"
 		return d
 	}
 	base, err := gitIn(root, "merge-base", "HEAD", "@{u}")
 	if err != nil {
-		d.Unknown = "공통 조상을 찾지 못함"
+		d.Unknown = "no merge base with the upstream"
 		return d
 	}
 	baseBlob, err := gitIn(root, "rev-parse", "--verify", "--quiet", base+":"+path)
 	if err != nil {
-		d.Unknown = "공통 조상에 이 파일이 없음"
+		d.Unknown = "not in the merge base"
 		return d
 	}
 	upBlob, _ := gitIn(root, "rev-parse", "--verify", "--quiet", "@{u}:"+path) // "" when removed upstream
 	workBlob, err := gitIn(root, "hash-object", "--", path)
 	if err != nil {
-		d.Unknown = "파일을 읽지 못함"
+		d.Unknown = "cannot read the file"
 		return d
 	}
 	d.Behind, d.Local = upBlob != baseBlob, workBlob != baseBlob
@@ -84,12 +84,24 @@ func guideDriftText(d GuideDrift) string {
 	return strings.Join(parts, " · ") + " (마지막 fetch 기준)"
 }
 
+// guideDoctorText is guideDriftText for doctor, whose messages are English.
+func guideDoctorText(d GuideDrift) string {
+	var parts []string
+	if d.Behind {
+		parts = append(parts, "behind "+d.Upstream)
+	}
+	if d.Local {
+		parts = append(parts, "has local changes")
+	}
+	return strings.Join(parts, " and ") + " (as of the last fetch)"
+}
+
 // guideNext is the next step for a drifted guide: Orai pulls nothing itself.
 func guideNext(d GuideDrift) string {
 	if d.Behind {
-		return "프로젝트 폴더에서 갱신(`git pull`)하면 다음 세션부터 새 지침으로 열린다. 이 폴더를 쓰는 다른 역할을 확인한 뒤 한다"
+		return "Check the roles that share the project folder, then update it there (`git pull`): the next session reads the new guide"
 	}
-	return "프로젝트 폴더의 지침 수정을 올리거나(`git push`) 되돌린다"
+	return "Push the guide edits made in the project folder (`git push`), or revert them"
 }
 
 // guideCheck is doctor's view of one role's guide.
@@ -99,13 +111,13 @@ func guideCheck(p *project.Project, role config.Role) doctor.Check {
 	detail := map[string]any{"guide": role.Guide, "upstream": d.Upstream}
 	switch {
 	case d.Unknown != "":
-		return doctor.New(component, doctor.NotChecked, "역할 지침을 원격과 비교하지 못함: "+d.Unknown+" ("+role.Guide+")", "").WithDetail(detail)
+		return doctor.New(component, doctor.NotChecked, "role guide "+role.Guide+" was not compared with its upstream: "+d.Unknown, "").WithDetail(detail)
 	case d.Drifted():
 		detail["behind"], detail["local"] = d.Behind, d.Local
-		return doctor.New(component, doctor.Degraded, "역할 지침 "+role.Guide+": "+guideDriftText(d), guideNext(d)).WithDetail(detail)
+		return doctor.New(component, doctor.Degraded, "role guide "+role.Guide+" is "+guideDoctorText(d), guideNext(d)).WithDetail(detail)
 	}
 	return doctor.New(component, doctor.Healthy,
-		fmt.Sprintf("역할 지침 %s: 최신 (추적 브랜치 %s, 마지막 fetch 기준. fetch는 하지 않음)", role.Guide, d.Upstream), "").WithDetail(detail)
+		fmt.Sprintf("role guide %s matches %s (as of the last fetch; orai does not fetch)", role.Guide, d.Upstream), "").WithDetail(detail)
 }
 
 // guideNote is the session context line for a drifted guide; empty otherwise, and when

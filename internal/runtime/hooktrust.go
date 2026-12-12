@@ -16,7 +16,6 @@ import (
 	"github.com/oXpace/orai/internal/providers"
 	"github.com/oXpace/orai/internal/state"
 	"github.com/oXpace/orai/internal/version"
-	"github.com/oXpace/orai/internal/work"
 )
 
 // recordHookRun keeps when the SessionStart hook last captured the role, and which orai
@@ -47,9 +46,20 @@ func lastHookRun(p *project.Project, role string) HookRun {
 
 func (h HookRun) text(now time.Time) string {
 	if !h.Valid {
-		return "마지막 hook 실행 기록 없음"
+		return "no hook run recorded"
 	}
-	return fmt.Sprintf("%s의 마지막 hook 실행 %s 전 (orai %s)", h.Role, work.FormatAge(now.Sub(h.At)), h.Orai)
+	return fmt.Sprintf("%s's last hook run %s ago, orai %s", h.Role, age(now.Sub(h.At)), h.Orai)
+}
+
+// age is a duration in whole minutes, hours or days.
+func age(d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", max(1, int(d.Minutes())))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
 // hookProbeTimeout bounds one probe, the app-server start included (AMQ uses the same).
@@ -62,7 +72,7 @@ const hookProbeTimeout = 5 * time.Second
 var CodexHookTrust = func(dir string) (string, error) {
 	binary, err := exec.LookPath("codex")
 	if err != nil {
-		return "", errors.New("codex가 PATH에 없음")
+		return "", errors.New("codex is not on PATH")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), hookProbeTimeout)
 	defer cancel()
@@ -117,9 +127,9 @@ var CodexHookTrust = func(dir string) (string, error) {
 		}
 	}
 	if ctx.Err() != nil {
-		return "", fmt.Errorf("codex app-server가 %s 안에 답하지 않음", hookProbeTimeout)
+		return "", fmt.Errorf("codex app-server did not answer within %s", hookProbeTimeout)
 	}
-	return "", errors.New("codex app-server가 hooks/list에 답하지 않음")
+	return "", errors.New("codex app-server did not answer hooks/list")
 }
 
 // oraiHookStatus reads Orai's hook out of a hooks/list result: the entry for dir, or the
@@ -137,7 +147,7 @@ func oraiHookStatus(result []byte, dir string) (string, error) {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(result, &list); err != nil {
-		return "", fmt.Errorf("hooks/list 결과를 읽지 못함: %w", err)
+		return "", fmt.Errorf("cannot read the hooks/list result: %w", err)
 	}
 	at := -1
 	for i, entry := range list.Data {
@@ -149,7 +159,7 @@ func oraiHookStatus(result []byte, dir string) (string, error) {
 		at = 0
 	}
 	if at < 0 {
-		return "", errors.New("hooks/list에 이 폴더의 항목이 없음")
+		return "", errors.New("hooks/list has no entry for this folder")
 	}
 	for _, hook := range list.Data[at].Hooks {
 		if hook.EventName == "sessionStart" && hook.Command == hookCommand {
@@ -157,10 +167,10 @@ func oraiHookStatus(result []byte, dir string) (string, error) {
 			case "trusted", "managed", "untrusted", "modified":
 				return hook.TrustStatus, nil
 			}
-			return "", fmt.Errorf("알 수 없는 trustStatus %q", hook.TrustStatus)
+			return "", fmt.Errorf("unknown trustStatus %q", hook.TrustStatus)
 		}
 	}
-	return "", errors.New("hooks/list에 Orai hook이 없음")
+	return "", errors.New("hooks/list does not list Orai's hook")
 }
 
 // hookTrustCheck is doctor's view of Codex's trust in Orai's hook. The hook command is
@@ -200,10 +210,10 @@ func hookTrustCheck(p *project.Project) (doctor.Check, bool) {
 	if ran.Valid {
 		detail["last_hook_run"] = map[string]any{"role": ran.Role, "at": ran.At.UTC().Format(time.RFC3339), "orai": ran.Orai}
 	}
-	const next = "다음에 Codex 역할을 열 때 /hooks에서 Orai SessionStart hook을 신뢰한다"
+	const next = "Next time you open a Codex role, trust Orai's SessionStart hook in /hooks"
 	if probeDir == "" {
 		return doctor.New("hook.codex", doctor.NotChecked,
-			"Codex hook 신뢰 상태를 확인하지 않음: 이 컴퓨터에서 실행한 Codex 역할이 없음 ("+ran.text(now)+")", "").WithDetail(detail), true
+			"Codex hook trust not checked: no Codex role has run on this computer ("+ran.text(now)+")", "").WithDetail(detail), true
 	}
 	if dir, err := resolvedDir(probeDir); err == nil {
 		probeDir = dir
@@ -214,15 +224,15 @@ func hookTrustCheck(p *project.Project) (doctor.Check, bool) {
 	case err != nil:
 		detail["trust_status"] = "unknown"
 		return doctor.New("hook.codex", doctor.NotChecked,
-			"Codex hook 신뢰 상태 알 수 없음: "+err.Error()+" ("+ran.text(now)+")",
-			"hook 실행 기록은 그때 신뢰됐다는 뜻일 뿐이다. 확인하려면 Codex 역할에서 /hooks를 연다").WithDetail(detail), true
+			"Codex hook trust unknown: "+err.Error()+" ("+ran.text(now)+")",
+			"A recorded hook run only shows the hook ran then. To check, open /hooks in a Codex role").WithDetail(detail), true
 	case status == "untrusted" || status == "modified":
 		return doctor.New("hook.codex", doctor.Degraded,
-			"Codex가 Orai SessionStart hook을 신뢰하지 않음 ("+status+"): 그 전까지 Codex 역할은 대화를 기록하지 못하고 알림도 받지 못한다 ("+ran.text(now)+")",
+			"Codex does not trust Orai's SessionStart hook ("+status+"): until it does, Codex roles record no conversation and get no notifications ("+ran.text(now)+")",
 			next).WithDetail(detail), true
 	}
 	return doctor.New("hook.codex", doctor.Healthy,
-		"Codex가 Orai SessionStart hook을 신뢰함 ("+status+", "+ran.text(now)+")", "").WithDetail(detail), true
+		"Codex trusts Orai's SessionStart hook ("+status+"; "+ran.text(now)+")", "").WithDetail(detail), true
 }
 
 // resolvedDir is dir with symbolic links resolved, as Codex reports a cwd.

@@ -104,10 +104,15 @@ func leg(evidence []any, detail, next string) Leg {
 func buildTrace(p *project.Project, t mail.Traced) traceReport {
 	report := traceReport{Schema: "orai/trace/v1", MessageID: t.ID, Status: "found", Legs: map[string]Leg{}}
 
-	// 적재: the sender's outbox copy; without one, any copy still tells the header.
+	// 적재: the sender's outbox copy; without one, any readable copy still tells the header.
 	var header *mail.Header
 	var sent []any
+	var unreadable []string
 	for _, c := range t.Copies {
+		if c.Err != "" {
+			unreadable = append(unreadable, c.Handle+" "+c.Leaf+": "+c.Err)
+			continue
+		}
 		if c.Leaf == "outbox/sent" {
 			h := c.Header
 			header = &h
@@ -115,13 +120,38 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 		}
 	}
 	detail := ""
-	if header == nil && len(t.Copies) > 0 {
-		h := t.Copies[0].Header
-		header = &h
-		detail = "보낸 쪽 사본(outbox/sent)은 없고 받는 쪽 사본만 있음"
+	if header == nil {
+		for _, c := range t.Copies {
+			if c.Err == "" {
+				h := c.Header
+				header = &h
+				detail = "보낸 쪽 사본(outbox/sent)은 없고 받는 쪽 사본만 있음"
+				break
+			}
+		}
 	}
-	report.Legs["message"] = leg(sent, detail,
-		"ID를 확인한다(전체 ID나 끝 8자리). 이 프로젝트 메일함만 찾는다")
+	message := leg(sent, detail, "ID를 확인한다(전체 ID나 끝 8자리). 이 프로젝트 메일함만 찾는다")
+	if len(unreadable) > 0 {
+		if message.Detail != "" {
+			message.Detail += "; "
+		}
+		message.Detail += "헤더를 읽지 못한 사본: " + strings.Join(unreadable, "; ")
+		if len(sent) == 0 {
+			message.Status, message.NextStep = "error", "읽지 못한 사본은 orai inbox가 dlq로 옮긴다. 파일을 직접 확인한다"
+		}
+	}
+	report.Legs["message"] = message
+	if header == nil && len(t.Copies) > 0 {
+		// Copies exist but no header can be read: recipients come from where the files are.
+		header = &mail.Header{}
+		seen := map[string]bool{}
+		for _, c := range t.Copies {
+			if c.Leaf != "outbox/sent" && !seen[c.Handle] {
+				seen[c.Handle] = true
+				header.To = append(header.To, c.Handle)
+			}
+		}
+	}
 	if header == nil {
 		report.Status = "not_found"
 		for _, l := range legOrder[1:] {
@@ -138,17 +168,22 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 	var delivery []any
 	var missing []string
 	for _, r := range recipients {
-		state := "not_found"
+		state, unreadableCopy := "not_found", ""
 		for _, c := range t.Copies {
 			if c.Handle == r && c.Leaf != "outbox/sent" {
 				state = map[string]string{"inbox/new": "unread", "inbox/cur": "received", "dlq/new": "dlq", "dlq/cur": "dlq"}[c.Leaf]
+				unreadableCopy = c.Err
 			}
 		}
 		if state == "not_found" {
 			missing = append(missing, r)
 			continue
 		}
-		delivery = append(delivery, map[string]any{"recipient": r, "state": state})
+		entry := map[string]any{"recipient": r, "state": state}
+		if unreadableCopy != "" {
+			entry["error"] = unreadableCopy
+		}
+		delivery = append(delivery, entry)
 	}
 	detail = ""
 	if len(missing) > 0 {
@@ -210,13 +245,22 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 			continue
 		}
 		seen[c.Header.ID] = true
-		replies = append(replies, map[string]any{"id": c.Header.ID, "from": c.Header.From, "to": c.Header.To,
-			"kind": c.Header.Kind, "thread": c.Header.Thread, "created": c.Header.Created})
+		entry := map[string]any{"id": c.Header.ID, "from": c.Header.From, "to": c.Header.To,
+			"kind": c.Header.Kind, "thread": c.Header.Thread, "created": c.Header.Created}
+		if len(c.Header.Labels) > 0 {
+			entry["labels"] = c.Header.Labels // settle markers and follow-up notices name the request too
+		}
+		replies = append(replies, entry)
 	}
 	report.Legs["reply"] = leg(replies, "", "회신이 아직 없다")
 
 	if len(t.Errors) > 0 || errorSeen {
 		report.Status = "partial"
+	}
+	for _, l := range report.Legs {
+		if l.Status == "error" {
+			report.Status = "partial"
+		}
 	}
 	return report
 }
@@ -264,14 +308,22 @@ func evidenceLine(key string, e map[string]any) string {
 		}
 		return line
 	case "delivery":
-		return fmt.Sprintf("%v: %s", e["recipient"], map[string]string{"unread": "아직 받지 않음 (inbox/new)",
+		line := fmt.Sprintf("%v: %s", e["recipient"], map[string]string{"unread": "아직 받지 않음 (inbox/new)",
 			"received": "받음 (inbox/cur)", "dlq": "읽을 수 없어 dlq로 옮김"}[e["state"].(string)])
+		if e["error"] != nil {
+			line += " · 헤더를 읽지 못함"
+		}
+		return line
 	case "notification":
 		return fmt.Sprintf("%v: %v · %v pid %v · 실행 %v", e["recipient"], e["at"], e["provider"], e["pid"], e["nonce"])
 	case "receipt":
 		return fmt.Sprintf("%v: %v", e["recipient"], e["at"])
 	case "reply":
-		return fmt.Sprintf("%v %v → %v · %v · %v", e["id"], e["from"], strings.Join(e["to"].([]string), ", "), e["kind"], e["created"])
+		line := fmt.Sprintf("%v %v → %v · %v · %v", e["id"], e["from"], strings.Join(e["to"].([]string), ", "), e["kind"], e["created"])
+		if labels, ok := e["labels"].([]string); ok {
+			line += " · label " + strings.Join(labels, ", ")
+		}
+		return line
 	}
 	return fmt.Sprint(e)
 }

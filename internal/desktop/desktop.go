@@ -23,7 +23,8 @@ const (
 // Notifier returns the platform's desktop notifier, or nil when there is none. Each
 // notice is one short child process given its text as arguments, bounded by timeout and
 // reaped before it returns; title and body are cleaned of control characters first.
-func Notifier() func(title, body string) error {
+// Tests replace it.
+var Notifier = func() func(title, body string) error {
 	switch runtime.GOOS {
 	case "darwin":
 		return func(title, body string) error {

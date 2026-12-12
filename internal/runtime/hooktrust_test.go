@@ -64,7 +64,7 @@ func TestHookTrustCheck(t *testing.T) {
 	CodexHookTrust = func(string) (string, error) { called = true; return "trusted", nil }
 	t.Cleanup(func() { CodexHookTrust = func(string) (string, error) { return "", errors.New("not probed in tests") } })
 	c, ok := hookTrustCheck(f.p)
-	if !ok || called || c.Status != doctor.NotChecked || !strings.Contains(c.Reason, "실행한 Codex 역할이 없음") {
+	if !ok || called || c.Status != doctor.NotChecked || !strings.Contains(c.Reason, "no Codex role has run") {
 		t.Fatalf("never ran: %+v called=%v", c, called)
 	}
 
@@ -73,7 +73,7 @@ func TestHookTrustCheck(t *testing.T) {
 	for status, want := range map[string]string{"trusted": doctor.Healthy, "untrusted": doctor.Degraded, "modified": doctor.Degraded} {
 		CodexHookTrust = func(string) (string, error) { return status, nil }
 		c, _ := hookTrustCheck(f.p)
-		if c.Status != want || !strings.Contains(c.Reason, "lead의 마지막 hook 실행 3분 전") {
+		if c.Status != want || !strings.Contains(c.Reason, "lead's last hook run 3m ago") {
 			t.Fatalf("%s: %+v", status, c)
 		}
 		if want == doctor.Degraded && !strings.Contains(c.NextAction, "/hooks") {
@@ -81,9 +81,9 @@ func TestHookTrustCheck(t *testing.T) {
 		}
 	}
 	// A probe that fails says unknown and keeps the recorded time.
-	CodexHookTrust = func(string) (string, error) { return "", errors.New("codex app-server가 5s 안에 답하지 않음") }
+	CodexHookTrust = func(string) (string, error) { return "", errors.New("codex app-server did not answer within 5s") }
 	c, _ = hookTrustCheck(f.p)
-	if c.Status != doctor.NotChecked || !strings.Contains(c.Reason, "알 수 없음") || !strings.Contains(c.Reason, "3분 전") ||
+	if c.Status != doctor.NotChecked || !strings.Contains(c.Reason, "unknown") || !strings.Contains(c.Reason, "3m ago") ||
 		c.Detail["trust_status"] != "unknown" {
 		t.Fatalf("unknown: %+v", c)
 	}

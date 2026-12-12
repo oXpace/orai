@@ -63,7 +63,7 @@ func TestGuideDriftAgainstTheTrackingBranch(t *testing.T) {
 	if d := guideDrift(f.p.Root, role.Guide); d.Unknown == "" || d.Drifted() {
 		t.Fatalf("no repo: %+v", d)
 	}
-	if c := guideCheck(f.p, role); c.Status != doctor.NotChecked || !strings.Contains(c.Reason, "비교하지 못함") {
+	if c := guideCheck(f.p, role); c.Status != doctor.NotChecked || !strings.Contains(c.Reason, "was not compared") {
 		t.Fatalf("no repo check: %+v", c)
 	}
 	if strings.Contains(RecoveryContext(f.p, role), "역할 지침 docs/lead.md:") {
@@ -74,7 +74,7 @@ func TestGuideDriftAgainstTheTrackingBranch(t *testing.T) {
 	if d := guideDrift(f.p.Root, role.Guide); d.Unknown != "" || d.Drifted() || d.Upstream != "origin/trunk" {
 		t.Fatalf("same: %+v", d)
 	}
-	if c := guideCheck(f.p, role); c.Status != doctor.Healthy || !strings.Contains(c.Reason, "마지막 fetch 기준") {
+	if c := guideCheck(f.p, role); c.Status != doctor.Healthy || !strings.Contains(c.Reason, "as of the last fetch") {
 		t.Fatalf("same check: %+v", c)
 	}
 
@@ -85,8 +85,8 @@ func TestGuideDriftAgainstTheTrackingBranch(t *testing.T) {
 		t.Fatalf("behind: %+v", d)
 	}
 	c := guideCheck(f.p, role)
-	if c.Status != doctor.Degraded || !strings.Contains(c.Reason, "origin/trunk보다 뒤처짐") ||
-		!strings.Contains(c.Reason, "마지막 fetch 기준") || !strings.Contains(c.NextAction, "git pull") {
+	if c.Status != doctor.Degraded || !strings.Contains(c.Reason, "is behind origin/trunk") ||
+		!strings.Contains(c.Reason, "as of the last fetch") || !strings.Contains(c.NextAction, "git pull") {
 		t.Fatalf("behind check: %+v", c)
 	}
 	for name, text := range map[string]string{"recovery": RecoveryContext(f.p, role), "clear": ClearContext(f.p, role)} {
@@ -118,7 +118,7 @@ func TestGuideDriftAgainstTheTrackingBranch(t *testing.T) {
 	if d := guideDrift(f.p.Root, role.Guide); !d.Local || d.Behind {
 		t.Fatalf("local: %+v", d)
 	}
-	if c := guideCheck(f.p, role); c.Status != doctor.Degraded || !strings.Contains(c.Reason, "로컬 수정이 있음") {
+	if c := guideCheck(f.p, role); c.Status != doctor.Degraded || !strings.Contains(c.Reason, "has local changes") {
 		t.Fatalf("local check: %+v", c)
 	}
 

@@ -13,6 +13,11 @@
 - **WHEN** 짧은 ID로 `orai trace`
 - **THEN** 알림에 provider·pid·실행 nonce가, 수신에 영수증 시각이, 회신에 dev의 회신 ID가 보인다
 
+#### Scenario: 헤더를 읽지 못한 사본
+- **GIVEN** 수신자의 사본이 손상돼 헤더를 읽지 못하거나 dlq로 옮겨졌다
+- **WHEN** `orai trace <ID>`
+- **THEN** 배달 단계는 그 수신자의 사본이 있는 자리(받지 않음 또는 dlq)를 보이고, 사본이 없다고 보이지 않는다. 읽지 못한 이유를 적재 단계에 적는다
+
 #### Scenario: 깨우지 않는 메시지
 - **GIVEN** passive 메시지라 알린 기록이 없다
 - **WHEN** `orai trace <ID>`

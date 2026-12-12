@@ -13,6 +13,9 @@ import (
 	"github.com/oXpace/orai/internal/state"
 )
 
+// UserNoticeRetry is how long a failed desktop notice waits before the next attempt.
+var UserNoticeRetry = time.Minute
+
 // UserNotice tells the person at this computer that the user mailbox got mail: one
 // desktop notice per batch, "user에게 새 메시지 N건 (보낸 역할)", never a body or an ID
 // list. Every role notifier runs it; a lock and a shared record of what was announced
@@ -52,12 +55,16 @@ func (u *UserNotice) Step() {
 		return
 	}
 	defer syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+	seen, _ := state.ReadJSON(u.seenPath())
+	announced, _ := seen["announced"].(map[string]any)
+	now := time.Now()
+	if after, ok := seen["retry_after"].(float64); ok && float64(now.Unix()) < after {
+		return // the last notice failed: wait before another child process
+	}
 	ids, err := u.Pending()
 	if err != nil {
 		return
 	}
-	seen, _ := state.ReadJSON(u.seenPath())
-	announced, _ := seen["announced"].(map[string]any)
 	var fresh []string
 	next := map[string]any{}
 	for _, id := range ids {
@@ -72,15 +79,17 @@ func (u *UserNotice) Step() {
 	}
 	if len(fresh) > 0 {
 		if err := u.Show("오라이", UserNoticeText(fresh, u.Sender)); err != nil {
-			return // nothing recorded: the next pass tries again
+			// Not recorded as shown: try again after UserNoticeRetry, not on every pass.
+			_ = state.WriteJSON(u.seenPath(), map[string]any{"announced": announced,
+				"retry_after": float64(now.Add(UserNoticeRetry).Unix()), "last_error": err.Error()})
+			return
 		}
-		now := time.Now()
 		for _, id := range fresh {
 			next[id] = float64(now.Unix())
 		}
 		Ledger(u.Files, u.Provider+"/desktop", u.Nonce, fresh, now)
 	}
-	if len(next) != len(announced) || len(fresh) > 0 {
+	if len(next) != len(announced) || len(fresh) > 0 || seen["retry_after"] != nil {
 		_ = state.WriteJSON(u.seenPath(), map[string]any{"announced": next})
 	}
 }

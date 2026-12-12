@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -79,5 +80,39 @@ func TestTraceFollowsOneMessage(t *testing.T) {
 	}
 	if r := run("", "trace"); r.code != 2 {
 		t.Fatalf("usage: %+v", r)
+	}
+}
+
+// A copy whose header cannot be read is still where it is: an error, not an absence.
+func TestTraceShowsUnreadableCopies(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	asRole(t, p, "lead")
+	root := mail.Root(p.MailRoot())
+	sent, err := root.Send("lead", []string{"dev"}, "x", mail.SendOptions{Kind: "question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inbox := root.Path("agents", "dev", "inbox", "new", sent.ID+".md")
+	os.WriteFile(inbox, []byte("not a message"), 0o600)
+	r := run("", "trace", sent.ID)
+	if r.code != 0 || !strings.Contains(r.out, "dev: 아직 받지 않음 (inbox/new) · 헤더를 읽지 못함") ||
+		!strings.Contains(r.out, "헤더를 읽지 못한 사본: dev inbox/new") || strings.Contains(r.out, "사본이 없는 수신자") {
+		t.Fatalf("unreadable in inbox: %+v", r)
+	}
+	// Dead-lettered and the sender's copy gone: recipients come from where the files are.
+	dlq := root.Path("agents", "dev", "dlq", "new", sent.ID+".md")
+	os.Rename(inbox, dlq)
+	os.Remove(root.Path("agents", "lead", "outbox", "sent", sent.ID+".md"))
+	r = run("", "trace", sent.ID, "--json")
+	var report traceReport
+	json.Unmarshal([]byte(r.out), &report)
+	if r.code != 0 || report.Legs["message"].Status != "error" || report.Legs["delivery"].Status != "evidence" ||
+		report.Status != "partial" {
+		t.Fatalf("dead-lettered: %+v\n%s", report, r.out)
+	}
+	if r := run("", "trace", sent.ID); !strings.Contains(r.out, "dev: 읽을 수 없어 dlq로 옮김") {
+		t.Fatalf("dlq text: %+v", r)
 	}
 }

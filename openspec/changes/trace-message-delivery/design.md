@@ -15,3 +15,6 @@
 - 헤더만 읽는다(`mail.ReadHeader`, 앞 64 KiB에서 헤더만 디코드). JSON 스키마는 `orai/trace/v1`: `{schema, message_id, status(found|partial|not_found), legs{message,delivery,notification,receipt,reply}}`.
 - 짧은 ID(끝 8자리)는 모든 메일함에서 찾고, 둘 이상이면 전체 ID를 요구한다.
 - AMQ의 `route`·`--follow`(다른 프로젝트 루트)는 옮기지 않는다. Orai 메일함은 프로젝트 하나다.
+- 배달 위치는 파일이 있는지로 정한다. 헤더를 읽지 못한 사본(손상, dlq로 옮겨진 것)도 그 자리에 있다고 보이고, 읽지 못한 이유를 적재 단계에 적는다. 보낸 쪽 사본까지 읽지 못하면 적재는 `error`, 전체는 `partial`이다.
+- 회신 단계는 refs로 이 ID를 가리키는 모든 메시지다. 정리 표식(`settled-through`)과 follow-up 알림도 refs를 가지므로 label을 함께 보인다.
+- 역할 이름 바꾸기·지우기는 알린 기록(회전본 포함)과 hook 기록을 다른 상태 파일처럼 옮기거나 보관한다. 새 이름에 이미 있으면 새 이름의 것을 둔다.

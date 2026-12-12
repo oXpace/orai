@@ -43,6 +43,9 @@ type Copy struct {
 	Leaf   string `json:"leaf"`
 	Path   string `json:"path"`
 	Header Header `json:"-"`
+	// Err says why the header could not be read; the file is there all the same (a
+	// dead-lettered copy is one that could not be parsed).
+	Err string `json:"error,omitempty"`
 }
 
 // Receipt is a drained receipt: when the handle received the message.
@@ -126,8 +129,13 @@ func (r Root) Trace(id string) (Traced, error) {
 		for _, leaf := range traceLeaves {
 			dir := r.box(handle, leaf)
 			path := filepath.Join(dir, id+".md")
-			if header, err := ReadHeader(path); err == nil {
-				t.Copies = append(t.Copies, Copy{Handle: handle, Leaf: leaf, Path: path, Header: header})
+			if _, err := os.Lstat(path); err == nil {
+				header, err := ReadHeader(path)
+				c := Copy{Handle: handle, Leaf: leaf, Path: path, Header: header}
+				if err != nil {
+					c.Err = err.Error()
+				}
+				t.Copies = append(t.Copies, c)
 			} else if !errors.Is(err, fs.ErrNotExist) {
 				t.Errors = append(t.Errors, err.Error())
 			}
