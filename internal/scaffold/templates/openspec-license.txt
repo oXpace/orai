@@ -1,5 +1,5 @@
 <!-- orai:generated -->
-references/workflow.md includes material adapted from OpenSpec 2.1.1
+references/workflow.md includes material adapted from OpenSpec 2.1.1 and 2.3.0
 https://github.com/Fission-AI/OpenSpec
 
 MIT License

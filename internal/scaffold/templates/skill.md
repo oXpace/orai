@@ -77,7 +77,9 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 지킬 것:
 
 - 끝낸 요청을 닫는 답 없이 두지 않는다. 작업을 PR이나 이슈로 끝냈어도, 요청한 역할에게 위 표의 닫는 답을 보낸다.
-- 턴을 끝내거나 인계하기 전에 `orai inbox --open`과 `orai inbox --open --sent`를 본다. 남은 요청은 지금 닫거나, 다음에 할 일로 보고에 적는다.
+- 턴을 끝내기 전에 `orai inbox --open`으로 받은 요청마다 다음 메시지(검토 요청, 완료, 반려, 막힘, 질문, 결정 요청)를 보냈는지 확인한다. 수락만 하고 그 요청으로 보낸 것이 없으면 아직 턴을 끝낼 때가 아니다. 완료·반려로 닫은 요청은 `--open`에서 빠지고 막힘은 `막힘`으로 남는다. 보낸 검토 요청과 질문은 `--open --sent`에 나온다. 결정 요청(decision)은 열린 요청 목록에 나오지 않으므로 보낸 ID를 보고에 적어 둔다. 단계마다 무엇을 보내는지는 [references/workflow.md](references/workflow.md)의 "받은 메시지별 턴 끝" 표에 있다.
+- 수락 회신만 보내고 턴을 끝내지 않는다. 수락은 요청을 닫지도 상대를 깨우지도 않아서, 수락만 하고 끝내면 아무도 다음 단계를 시작하지 않는다. 같은 턴에 다음 단계로 이어간다.
+- 턴을 끝내거나 인계하기 전에 `orai inbox --open --sent`도 본다. 남은 요청은 지금 닫거나, 다음에 할 일로 보고에 적는다.
 - 여러 역할에게 일을 맡길 때는 `orai send a,b --kind todo` 대신 역할마다 `orai todo`를 보내거나 `orai todo --batch`를 쓴다. 여러 수신자 요청은 모두가 닫아야 닫히고, 누가 남았는지는 `--open --sent`의 상태 칸에 나온다.
 - 회신에 `--kind`를 붙이지 않는다. `orai reply`가 원본에 맞는 kind(질문→answer, todo→status, 검토→review_response)를 고른다. `--kind todo`나 `--kind question`을 단 회신은 새 요청으로 세어진다.
 - 막혀서 판단이 필요하면 묻고 멈추는 대신 메시지로 남긴다: 받은 todo에는 `orai todo block <ID> '필요한 것'`, 범위·사양이 불명확하면 요청한 역할에 `orai send <역할> --kind question`, 방향 결정은 리더에게 `--kind decision`.
