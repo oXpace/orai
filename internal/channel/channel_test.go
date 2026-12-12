@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/state"
+	"github.com/oXpace/orai/internal/work"
 )
 
 // fakeMail is the pending-ID source; it records reads so tests can prove the channel
@@ -250,5 +252,35 @@ func TestFromEnvRejectsInvalidRole(t *testing.T) {
 	t.Setenv("ORAI_ROLE", "Bad Role")
 	if _, err := FromEnv("test"); err == nil {
 		t.Fatal("accepted an invalid role")
+	}
+}
+
+// 시나리오: 시한까지 닫히지 않았다 — the Claude channel's pending read turns a due
+// follow-up timer into a notice it then announces like any new message.
+func TestPendingPromotesADueFollowUp(t *testing.T) {
+	root := mail.Root(filepath.Join(t.TempDir(), "mail", "s"))
+	if err := mail.Init(root, []string{"lead", "dev"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ORAI_ROLE", "lead")
+	t.Setenv("ORAI_RUN_NONCE", "n")
+	t.Setenv("ORAI_STATE_DIR", t.TempDir())
+	t.Setenv("ORAI_MAIL_ROOT", string(root))
+	c, err := FromEnv("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, _ := work.ParseRef("add-x")
+	todo, _ := work.Assign(root, "lead", []string{"dev"}, ref, "")
+	if err := work.ArmFollowUp(root, "lead", todo, "todo", time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	ids, err := c.Pending()
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("pending %v %v", ids, err)
+	}
+	if msg, _ := root.Original("lead", ids[0]); msg.Header.Labels[0] != work.FollowUpLabel {
+		t.Fatalf("notice %+v", msg.Header)
 	}
 }

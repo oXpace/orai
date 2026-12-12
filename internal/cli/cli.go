@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/oXpace/orai/internal/backup"
 	"github.com/oXpace/orai/internal/channel"
@@ -29,6 +30,7 @@ import (
 	"github.com/oXpace/orai/internal/setup"
 	"github.com/oXpace/orai/internal/shelf"
 	"github.com/oXpace/orai/internal/version"
+	"github.com/oXpace/orai/internal/work"
 )
 
 const exitUsage = 2
@@ -245,8 +247,9 @@ Without them, --deep only checks that searches return something.
 const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: orai msg inbox <ID> --again"
 
 var msgHelp = `usage: orai inbox [ID...] [--again] [--headers] [--limit N] [--json] [--as user]
-       orai inbox --open [--sent] [--kind K] [--thread T] [--before W] [--since W] [--limit N] [--json]
+       orai inbox --open [--sent] [--kind K] [--thread T] [--before W] [--since W] [--stale D] [--limit N] [--json]
        orai inbox --close [--sent] (<ID>... | --before W [--since W] [--kind K] [--thread T] [--dry-run])
+       orai inbox --settle --before W [--to <role>] [--thread T] [--dry-run] [--json]
        orai send <role|user>[,<role>...] [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json] [--as user]
        orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json] [--as user]
        orai reply --thread <thread> [BODY | ...]   (the latest message received on that thread)
@@ -275,14 +278,27 @@ piped stdin; it is sent as written, never run.
                         a review verdict. 수락 and 막힘 are shown, and close nothing
   inbox --open --sent   the requests you sent that wait for an answer. A todo or review
                         request sent to several closes when each recipient has closed it;
-                        until then the status names who is left
-  --kind, --thread, --before, --since, --limit
+                        until then the status gives each recipient's state (--json:
+                        recipients[] with name, status, closed, answered_at). A recipient
+                        a partial send missed shows as 배달 안 됨 and is not waited for.
+                        An answer labelled done, merged, closed or wontfix (AMQ) closes too
+                        Each line ends with how long the request has waited since its
+                        latest answer (or since it was sent; --json: since), longest first
+  --kind, --thread, --before, --since, --stale, --limit
                         narrow --open (W is a date such as 2026-12-01 or an age such as
-                        14d; --limit keeps the oldest N)
+                        14d; --stale D keeps requests waiting at least D, such as 3d, 12h
+                        or 30m; --limit keeps the N waiting longest)
   inbox --close ID...   mark requests handled without answering, on this computer only
                         (.orai/open-requests/); nobody is told. With --sent, requests you
                         sent. Instead of IDs, conditions close every open request they
                         select: orai inbox --close --before 14d --dry-run shows them first
+  inbox --settle        settle the open requests you sent before --before, for both sides:
+                        one passive decision labelled settled-through per recipient and
+                        thread (AMQ thread settle), which closes that recipient's requests
+                        on that thread up to the newest one. --to and --thread narrow it;
+                        --dry-run shows the groups and sends nothing
+  A due follow-up (orai todo|review --follow-up) becomes a notice in your inbox when the
+  role's notifier or orai inbox next looks
   send a,b --thread T   one message to several recipients; --thread is required
   --kind K              one of: ` + strings.Join(mail.Kinds, ", ") + `
   --json                print the full record as JSON (for scripts); text otherwise
@@ -948,6 +964,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		spec["peek"], spec["headers"], spec["limit"], spec["again"] = false, false, true, false
 		spec["open"], spec["sent"], spec["close"], spec["dry-run"] = false, false, false, false
 		spec["kind"], spec["thread"], spec["before"], spec["since"] = true, true, true, true
+		spec["stale"], spec["settle"], spec["to"] = true, false, true
 		argv = closeWithValue(argv)
 	case "send":
 		spec["body"], spec["file"], spec["kind"], spec["thread"] = true, true, true, true
@@ -978,6 +995,15 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	root := mail.Root(p.MailRoot())
 	switch action {
 	case "inbox":
+		if o.flag("settle") {
+			return runSettle(p, root, me, o, stdout)
+		}
+		if o.has("to") {
+			return exitUsage, usagef("--to goes with --settle")
+		}
+		if o.has("stale") && !o.flag("open") {
+			return exitUsage, usagef("--stale goes with --open")
+		}
 		if o.flag("open") || o.flag("sent") || o.flag("close") {
 			if o.flag("sent") && !o.flag("open") && !o.flag("close") {
 				return exitUsage, usagef("--sent goes with --open or --close")
@@ -1057,6 +1083,9 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			}
 			return 0, printJSON(stdout, items)
 		}
+		// A due follow-up timer becomes a notice before the inbox is received (AMQ drain);
+		// listing commands (--open, --headers) change nothing.
+		_, _ = work.PromoteFollowUps(root, me, time.Now())
 		if !hasLimit {
 			limit = 20
 		}
@@ -1087,13 +1116,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			return 1, err
 		}
 		result, err := root.Send(me, targets, body, mail.SendOptions{Kind: o.get("kind"), Thread: o.get("thread")})
-		if err != nil {
-			return 1, err
-		}
-		if !o.flag("json") {
-			return 0, printSent(stdout, "sent", result, o.get("kind"))
-		}
-		return 0, printJSON(stdout, result)
+		return sentOutcome(p, me, result, err, o.flag("json"), stdout, "sent", o.get("kind"))
 	default: // reply
 		if o.has("thread") {
 			// --thread picks the latest message received on it; the ID is not given.

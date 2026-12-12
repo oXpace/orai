@@ -16,8 +16,8 @@ import (
 	"github.com/oXpace/orai/internal/work"
 )
 
-const todoHelp = `usage: orai todo <role|user> <change>[:<task>] [BODY | --body TEXT | --file PATH]
-       orai todo <role|user> --name <short name> (BODY | --body TEXT | --file PATH)
+const todoHelp = `usage: orai todo <role|user>[,<role>...] <change>[:<task>] [BODY | --body TEXT | --file PATH]
+       orai todo <role|user>[,<role>...] --name <short name> (BODY | --body TEXT | --file PATH)
        orai todo accept|reject|block|done <ID> [BODY | --body TEXT | --file PATH]
        orai todo list [--json]
        orai todo --batch <file|-> [--json]
@@ -30,10 +30,17 @@ line, the state line), you write only the content.
                         optional, says which scenarios to satisfy
   <role> --name N       hand over work without a change; the body gives the completion
                         conditions (thread todo/N)
+  a,b <change>          one todo to several roles; it closes when each of them has
+                        closed it (orai inbox --open --sent shows each one's state). If
+                        only some got it, the result says who did not (delivery) and
+                        the exit code is 1; nothing is sent again
   accept <ID>           take a received todo (body optional)
   reject <ID>           refuse it; the body says why
   block <ID>            say you are stuck; the body says what you need
   done <ID>             report it finished; the body is the report
+  --follow-up D         with one recipient: if the todo is still open after D (3d, 12h,
+                        30m), a notice labelled follow-up lands in your own inbox and
+                        wakes you once; closing it first cancels the notice
   list [--all]          open todos in your own mailbox, received and sent, with their
                         latest state (대기 until answered); --all adds done and refused
                         ones. Only todos in the format above are tracked (not older or
@@ -42,11 +49,13 @@ line, the state line), you write only the content.
   --batch FILE|-         hand over several todos at once from a JSON array, such as
                         [{"to":"engineer","change":"add-x","task":"1.1"},
                          {"to":"reviewer","name":"check-a","body":"..."}]
-                        (keys: to; change and task, or name; body or file). Every item
-                        is checked first and nothing is sent if one is wrong (exit 2).
-                        A todo you already sent (same recipient, thread and first line)
-                        is skipped with its earlier ID, so running a list again sends
-                        only what failed. One line per item: sent|skipped|failed
+                        (keys: to, which may be a,b; change and task, or name; body or
+                        file). Every item is checked first and nothing is sent if one is
+                        wrong (exit 2). A recipient who already got the todo from you
+                        (same thread and first line) is not sent it again, and an item
+                        all its recipients got is skipped with its earlier ID, so
+                        running a list again sends only what failed. One line per item:
+                        sent|skipped|failed|partial (some recipients did not get it)
 
 Outside a role session add --as user. The answers are status messages whose second line
 is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still works, and is the way to
@@ -62,6 +71,7 @@ Ask for a review of committed work and give the verdict; Orai writes the format.
                         line, change: <change> commit: <SHA>). Refused while the worktree
                         has uncommitted changes
   --again <ID>          a new round: names the verdict you received and addressed
+  --follow-up D         if no verdict came after D (3d, 12h, 30m), a notice wakes you once
   approve <ID>          approve a received review request (body optional)
   changes <ID>          ask for changes; the body says what must change
 
@@ -162,12 +172,12 @@ func callerWorktree(p *project.Project) (string, error) {
 }
 
 func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
-	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "name": true, "job": true, "all": false, "batch": true})
+	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "name": true, "job": true, "all": false, "batch": true, "follow-up": true})
 	if err != nil {
 		return exitUsage, err
 	}
 	if o.has("batch") {
-		if len(o.args) > 0 || o.has("body") || o.has("file") || o.has("name") || o.has("job") || o.flag("all") {
+		if len(o.args) > 0 || o.has("body") || o.has("file") || o.has("name") || o.has("job") || o.flag("all") || o.has("follow-up") {
 			return exitUsage, usagef("usage: orai todo --batch <file|-> [--json]")
 		}
 		return runTodoBatch(o, stdin, stdout)
@@ -184,10 +194,14 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	action := o.args[0]
 	switch {
 	case action == "list":
-		if len(o.args) != 1 || o.has("name") || o.has("body") || o.has("file") || o.has("job") {
+		if len(o.args) != 1 || o.has("name") || o.has("body") || o.has("file") || o.has("job") || o.has("follow-up") {
 			return exitUsage, usagef("usage: orai todo list [--json]")
 		}
-		items, err := work.List(root, me, o.flag("all"))
+		undelivered, err := work.LoadUndelivered(undeliveredPath(p, me))
+		if err != nil {
+			return 1, err
+		}
+		items, err := work.List(root, me, o.flag("all"), undelivered)
 		if err != nil {
 			return 1, err
 		}
@@ -207,8 +221,8 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		}
 		return 0, nil
 	case todoAnswers[action]:
-		if len(o.args) < 2 || o.has("name") {
-			return exitUsage, usagef("usage: orai todo %s <ID> [BODY | --body TEXT | --file PATH]", action)
+		if len(o.args) < 2 || o.has("name") || o.has("follow-up") {
+			return exitUsage, usagef("usage: orai todo %s <ID> [BODY | --body TEXT | --file PATH] (--follow-up goes with handing over)", action)
 		}
 		body, err := workBody(o, 2, stdin, work.NeedsBody(action))
 		if err != nil {
@@ -230,11 +244,16 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		}
 		return 0, printSent(stdout, "replied", result, "")
 	}
-	// Handing over: <role> <change>[:<task>] or <role> --name N.
+	// Handing over: <role>[,<role>...] <change>[:<task>] or <role> --name N.
 	if o.has("job") {
 		return exitUsage, usagef("--job goes with `orai todo done`")
 	}
-	if err := knownHandle(p, action); err != nil {
+	targets, err := recipients(p, action)
+	if err != nil {
+		return exitUsage, err
+	}
+	followUp, err := followUpOption(o, len(targets))
+	if err != nil {
 		return exitUsage, err
 	}
 	var ref work.Ref
@@ -263,14 +282,76 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if err != nil {
 		return workErr(p, err)
 	}
-	result, err := work.Assign(root, me, action, ref, body)
-	if err != nil {
+	result, err := work.Assign(root, me, targets, ref, body)
+	var partial *mail.PartialDeliveryError
+	if err != nil && !errors.As(err, &partial) {
 		return workErr(p, err)
 	}
-	if o.flag("json") {
-		return 0, printJSON(stdout, result)
+	armFollowUp(root, me, result, err, "todo", followUp, stdout)
+	return sentOutcome(p, me, result, err, o.flag("json"), stdout, "sent", "todo")
+}
+
+// followUpOption reads --follow-up: a length of time, for a request to one recipient.
+func followUpOption(o options, recipients int) (time.Duration, error) {
+	if !o.has("follow-up") {
+		return 0, nil
 	}
-	return 0, printSent(stdout, "sent", result, "todo")
+	after, err := parseAge(o.get("follow-up"))
+	if err != nil {
+		return 0, err
+	}
+	if recipients != 1 {
+		return 0, usagef("--follow-up needs exactly one recipient (got %d)", recipients)
+	}
+	return after, nil
+}
+
+// armFollowUp writes the timer of a delivered request; a timer that cannot be written
+// is reported, the request is sent either way.
+func armFollowUp(root mail.Root, me string, result mail.SendResult, sendErr error, kind string, after time.Duration, stdout io.Writer) {
+	if after == 0 || sendErr != nil {
+		return
+	}
+	if err := work.ArmFollowUp(root, me, result, kind, after); err != nil {
+		fmt.Fprintf(os.Stderr, "orai: note: the request was sent, but its follow-up was not set: %v\n", err)
+	}
+}
+
+// sentOutcome prints what a send did. A partial delivery (some recipients got it) is
+// printed with who did and who did not, recorded for the open-request list, and ends
+// with exit code 1; nothing is sent again.
+func sentOutcome(p *project.Project, me string, result mail.SendResult, err error, asJSON bool, stdout io.Writer, verb, kind string) (int, error) {
+	var partial *mail.PartialDeliveryError
+	if err != nil && !errors.As(err, &partial) {
+		return 1, retiredErr(p, err)
+	}
+	code := 0
+	var recErr error
+	if partial != nil {
+		code = 1
+		recErr = work.RecordUndelivered(undeliveredPath(p, me), result.ID, result.Delivery.Undelivered())
+	}
+	if asJSON {
+		return code, printJSON(stdout, result)
+	}
+	if recErr != nil {
+		fmt.Fprintf(stdout, "note: could not record the recipients that did not get it: %v\n", recErr)
+	}
+	if partial == nil {
+		return 0, printSent(stdout, verb, result, kind)
+	}
+	d := result.Delivery
+	missing := result.Delivery.Undelivered()
+	fmt.Fprintf(stdout, "partly %s %s (thread %s): delivered to %s, not to %s (%s)\n", verb, result.ID, result.Thread,
+		strings.Join(d.Delivered, ", "), strings.Join(missing, ", "), d.Error)
+	_, err = fmt.Fprintf(stdout, "nothing is sent again; send to %s once the problem is fixed (`orai todo --batch` sends a todo only to who did not get it)\n", strings.Join(missing, ","))
+	return code, err
+}
+
+// undeliveredPath is where this computer keeps the recipients partial deliveries of
+// me's messages missed.
+func undeliveredPath(p *project.Project, me string) string {
+	return filepath.Join(p.StateDir(), "open-requests", me+".undelivered.json")
 }
 
 // runTodoBatch hands over several todos from a JSON array (a file, or - for stdin).
@@ -297,13 +378,15 @@ func runTodoBatch(o options, stdin io.Reader, stdout io.Writer) (int, error) {
 	type planned struct {
 		ref  work.Ref
 		body string
+		to   []string
 	}
 	plans := make([]planned, len(items))
 	var problems []string
 	worktree := ""
 	for i, item := range items {
 		fail := func(err error) { problems = append(problems, fmt.Sprintf("item %d: %v", i+1, err)) }
-		if err := knownHandle(p, item.To); err != nil {
+		to, err := recipients(p, item.To)
+		if err != nil {
 			fail(err)
 			continue
 		}
@@ -340,28 +423,53 @@ func runTodoBatch(o options, stdin io.Reader, stdout io.Writer) (int, error) {
 			fail(errors.New("a todo without a change needs its completion conditions as the body"))
 			continue
 		}
-		plans[i] = planned{ref, body}
+		plans[i] = planned{ref, body, to}
 	}
 	if len(problems) > 0 {
 		return exitUsage, usagef("nothing was sent:\n  %s", strings.Join(problems, "\n  "))
 	}
 	root := mail.Root(p.MailRoot())
-	already, err := work.SentTodos(root, me)
+	undelivered, err := work.LoadUndelivered(undeliveredPath(p, me))
+	if err != nil {
+		return 1, err
+	}
+	already, err := work.SentTodos(root, me, undelivered)
 	if err != nil {
 		return 1, err
 	}
 	results := make([]work.BatchResult, len(items))
 	status := 0
-	for i, item := range items {
+	for i := range items {
 		ref := plans[i].ref
-		r := work.BatchResult{Item: i + 1, To: item.To, Thread: ref.Thread()}
-		if id, sent := already[work.TodoKey(item.To, ref.Thread(), ref.FirstLine())]; sent {
-			r.Result, r.ID = "skipped", id
-		} else if sent, err := work.Assign(root, me, item.To, ref, plans[i].body); err != nil {
-			r.Result, r.Reason, status = "failed", retiredErr(p, err).Error(), 1
+		// Only the recipients that have not got this todo yet.
+		var remaining []string
+		earlier := ""
+		for _, to := range plans[i].to {
+			if id, sent := already[work.TodoKey(to, ref.Thread(), ref.FirstLine())]; sent {
+				earlier = id
+			} else {
+				remaining = append(remaining, to)
+			}
+		}
+		r := work.BatchResult{Item: i + 1, To: strings.Join(plans[i].to, ","), Thread: ref.Thread()}
+		var partial *mail.PartialDeliveryError
+		if len(remaining) == 0 {
+			r.Result, r.ID = "skipped", earlier
+		} else if sent, err := work.Assign(root, me, remaining, ref, plans[i].body); err != nil && !errors.As(err, &partial) {
+			r.To, r.Result, r.Reason, status = strings.Join(remaining, ","), "failed", retiredErr(p, err).Error(), 1
 		} else {
-			r.Result, r.ID = "sent", sent.ID
-			already[work.TodoKey(item.To, ref.Thread(), ref.FirstLine())] = sent.ID
+			r.To, r.ID = strings.Join(remaining, ","), sent.ID
+			r.Result = "sent"
+			got := remaining
+			if partial != nil {
+				r.Result, r.Reason, r.Delivery, status, got = "partial", partial.Error(), sent.Delivery, 1, sent.Delivery.Delivered
+				if err := work.RecordUndelivered(undeliveredPath(p, me), sent.ID, sent.Delivery.Undelivered()); err != nil {
+					r.Reason += "; not recorded: " + err.Error()
+				}
+			}
+			for _, to := range got {
+				already[work.TodoKey(to, ref.Thread(), ref.FirstLine())] = sent.ID
+			}
 		}
 		results[i] = r
 	}
@@ -379,7 +487,7 @@ func runTodoBatch(o options, stdin io.Reader, stdout io.Writer) (int, error) {
 }
 
 func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
-	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "again": true, "job": true})
+	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "again": true, "job": true, "follow-up": true})
 	if err != nil {
 		return exitUsage, err
 	}
@@ -394,7 +502,7 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	root := mail.Root(p.MailRoot())
 	action := o.args[0]
 	if reviewVerdicts[action] {
-		if len(o.args) < 2 || o.has("again") {
+		if len(o.args) < 2 || o.has("again") || o.has("follow-up") {
 			return exitUsage, usagef("usage: orai review %s <ID> [BODY | --body TEXT | --file PATH]", action)
 		}
 		body, err := workBody(o, 2, stdin, work.NeedsBody(action))
@@ -436,10 +544,15 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if err != nil {
 		return workErr(p, err)
 	}
+	followUp, err := followUpOption(o, 1)
+	if err != nil {
+		return exitUsage, err
+	}
 	result, err := work.RequestReview(root, me, action, worktree, ref.Change, o.get("again"), body, cites...)
 	if err != nil {
 		return workErr(p, err)
 	}
+	armFollowUp(root, me, result, nil, "review_request", followUp, stdout)
 	if o.flag("json") {
 		return 0, printJSON(stdout, result)
 	}
@@ -512,12 +625,14 @@ func closedPath(p *project.Project, me string, sent ...bool) string {
 type requestFilter struct {
 	kind, thread  string
 	before, since time.Time
+	stale         time.Duration
+	now           time.Time
 	limit         int
 	any           bool // a condition (not --limit) was given
 }
 
 func parseRequestFilter(o options, now time.Time) (requestFilter, error) {
-	f := requestFilter{kind: o.get("kind"), thread: o.get("thread")}
+	f := requestFilter{kind: o.get("kind"), thread: o.get("thread"), now: now}
 	if f.kind != "" && !contains(work.RequestKinds, f.kind) {
 		return f, usagef("--kind here is one of: %s", strings.Join(work.RequestKinds, ", "))
 	}
@@ -540,8 +655,27 @@ func parseRequestFilter(o options, now time.Time) (requestFilter, error) {
 		return f, usagef("--limit must be positive")
 	}
 	f.limit = limit
-	f.any = f.kind != "" || f.thread != "" || !f.before.IsZero() || !f.since.IsZero()
+	if v := o.get("stale"); v != "" {
+		if f.stale, err = parseAge(v); err != nil {
+			return f, err
+		}
+	}
+	f.any = f.kind != "" || f.thread != "" || !f.before.IsZero() || !f.since.IsZero() || f.stale > 0
 	return f, nil
+}
+
+// parseAge reads a length of time in days, hours or minutes: 3d, 12h, 30m.
+func parseAge(v string) (time.Duration, error) {
+	units := map[byte]time.Duration{'d': 24 * time.Hour, 'h': time.Hour, 'm': time.Minute}
+	if len(v) >= 2 {
+		if unit, ok := units[v[len(v)-1]]; ok {
+			var n int
+			if _, err := fmt.Sscanf(v[:len(v)-1], "%d", &n); err == nil && n > 0 && fmt.Sprint(n) == v[:len(v)-1] {
+				return time.Duration(n) * unit, nil
+			}
+		}
+	}
+	return 0, usagef("%q is not a length of time such as 3d, 12h or 30m", v)
 }
 
 // parseWhen reads a date (2026-12-01, local midnight) or an age in days (14d: now
@@ -564,6 +698,12 @@ func (f requestFilter) keep(r work.Request) bool {
 	if (f.kind != "" && r.Kind != f.kind) || (f.thread != "" && r.Thread != f.thread) {
 		return false
 	}
+	if f.stale > 0 {
+		since, err := time.Parse(time.RFC3339Nano, r.Since)
+		if err != nil || f.now.Sub(since) < f.stale {
+			return false
+		}
+	}
 	created, err := time.Parse(time.RFC3339Nano, r.Created)
 	if err != nil {
 		return f.before.IsZero() && f.since.IsZero()
@@ -579,12 +719,12 @@ func (f requestFilter) apply(open []work.Request) []work.Request {
 		}
 	}
 	if f.limit > 0 && len(kept) > f.limit {
-		kept = kept[:f.limit] // oldest first
+		kept = kept[:f.limit] // longest waiting first
 	}
 	return kept
 }
 
-// requestLine is one open request in text.
+// requestLine is one open request in text; its state ends with how long it has waited.
 func requestLine(r work.Request) string {
 	who := "from " + r.With
 	if r.Direction == "sent" {
@@ -594,7 +734,70 @@ func requestLine(r work.Request) string {
 	if r.Subject != "" {
 		line += "  " + r.Subject
 	}
-	return fmt.Sprintf("%s  [%s]", line, r.Status)
+	status := r.Status
+	if since, err := time.Parse(time.RFC3339Nano, r.Since); err == nil {
+		status += " · " + work.FormatAge(time.Since(since))
+	}
+	return fmt.Sprintf("%s  [%s]", line, status)
+}
+
+// runSettle sends the requester's settled-through markers: one per (thread, recipient)
+// of the open requests me sent before --before (AMQ thread settle). --dry-run shows them.
+func runSettle(p *project.Project, root mail.Root, me string, o options, stdout io.Writer) (int, error) {
+	if len(o.args) > 0 || o.flag("open") || o.flag("close") || o.flag("sent") || o.has("kind") || o.has("since") || o.has("stale") || o.has("limit") {
+		return exitUsage, usagef("usage: orai inbox --settle --before <date|14d> [--to <role>] [--thread T] [--dry-run] [--json]")
+	}
+	if !o.has("before") {
+		return exitUsage, usagef("--settle needs --before <date|14d>: the requests sent before it are settled")
+	}
+	before, err := parseWhen(o.get("before"), time.Now())
+	if err != nil {
+		return exitUsage, err
+	}
+	if to := o.get("to"); to != "" {
+		if err := knownHandle(p, to); err != nil {
+			return exitUsage, err
+		}
+	}
+	closed, err := work.LoadClosed(closedPath(p, me, true))
+	if err != nil {
+		return 1, err
+	}
+	undelivered, err := work.LoadUndelivered(undeliveredPath(p, me))
+	if err != nil {
+		return 1, err
+	}
+	plan, err := work.SettlePlan(root, me, before, o.get("to"), o.get("thread"), work.Marks{Closed: closed, Undelivered: undelivered})
+	if err != nil {
+		return 1, err
+	}
+	requests := 0
+	for _, g := range plan {
+		requests += len(g.IDs)
+	}
+	if o.flag("dry-run") {
+		if o.flag("json") {
+			return 0, printJSON(stdout, plan)
+		}
+		for _, g := range plan {
+			fmt.Fprintf(stdout, "%s  %s  %d request(s) through %s\n", g.To, g.Thread, len(g.IDs), mail.ShortID(g.Anchor))
+		}
+		_, err := fmt.Fprintf(stdout, "would send %d marker(s) settling %d request(s); nothing sent (run again without --dry-run)\n", len(plan), requests)
+		return 0, err
+	}
+	var results []mail.SendResult
+	for _, g := range plan {
+		sent, err := work.Settle(root, me, g)
+		if err != nil {
+			return 1, retiredErr(p, fmt.Errorf("settle %s on %s: %w (%d marker(s) sent before)", g.To, g.Thread, err, len(results)))
+		}
+		results = append(results, sent)
+	}
+	if o.flag("json") {
+		return 0, printJSON(stdout, results)
+	}
+	_, err = fmt.Fprintf(stdout, "sent %d marker(s) settling %d request(s); the recipients are not woken\n", len(results), requests)
+	return 0, err
 }
 
 // runOpen prints the open requests (--open, with --sent the ones me sent), or marks
@@ -611,10 +814,16 @@ func runOpen(p *project.Project, root mail.Root, me string, o options, stdout io
 	if err != nil {
 		return 1, err
 	}
-	if o.flag("close") {
-		return closeRequests(root, me, sent, filter, closed, path, o, stdout)
+	marks := work.Marks{Closed: closed}
+	if sent {
+		if marks.Undelivered, err = work.LoadUndelivered(undeliveredPath(p, me)); err != nil {
+			return 1, err
+		}
 	}
-	open, err := work.Open(root, me, sent, closed)
+	if o.flag("close") {
+		return closeRequests(root, me, sent, filter, marks, path, o, stdout)
+	}
+	open, err := work.Open(root, me, sent, marks)
 	if err != nil {
 		return 1, err
 	}
@@ -643,7 +852,7 @@ func runOpen(p *project.Project, root mail.Root, me string, o options, stdout io
 }
 
 // closeRequests marks requests handled on this computer only; no message is sent.
-func closeRequests(root mail.Root, me string, sent bool, filter requestFilter, closed map[string]bool, path string, o options, stdout io.Writer) (int, error) {
+func closeRequests(root mail.Root, me string, sent bool, filter requestFilter, marks work.Marks, path string, o options, stdout io.Writer) (int, error) {
 	var ids []string
 	var lines []string
 	switch {
@@ -658,7 +867,7 @@ func closeRequests(root mail.Root, me string, sent bool, filter requestFilter, c
 			ids = append(ids, full)
 		}
 	case filter.any:
-		open, err := work.Open(root, me, sent, closed)
+		open, err := work.Open(root, me, sent, marks)
 		if err != nil {
 			return 1, err
 		}

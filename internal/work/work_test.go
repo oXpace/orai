@@ -57,7 +57,7 @@ func TestAssignWritesKindThreadAndFirstLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent, err := Assign(root, "manager", "engineer", ref, "시나리오: 병합 전 진행")
+	sent, err := Assign(root, "manager", []string{"engineer"}, ref, "시나리오: 병합 전 진행")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,10 +67,10 @@ func TestAssignWritesKindThreadAndFirstLine(t *testing.T) {
 		t.Fatalf("got %+v %q", msg.Header, msg.Body)
 	}
 	name, _ := NameRef("fix-ci")
-	if _, err := Assign(root, "manager", "engineer", name, " "); !isUsage(err) {
+	if _, err := Assign(root, "manager", []string{"engineer"}, name, " "); !isUsage(err) {
 		t.Fatalf("a todo without a change needs its conditions: %v", err)
 	}
-	sent, err = Assign(root, "manager", "engineer", name, "CI가 통과한다")
+	sent, err = Assign(root, "manager", []string{"engineer"}, name, "CI가 통과한다")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestCheckChangeNeedsTheChangeInTheWorktree(t *testing.T) {
 func TestAnswersCarryTheFirstLineAndState(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x:1.2")
-	todo, _ := Assign(root, "manager", "engineer", ref, "")
+	todo, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	if _, err := Answer(root, "engineer", todo.ID, "reject", ""); !isUsage(err) {
 		t.Fatalf("reject without a reason: %v", err)
 	}
@@ -130,22 +130,22 @@ func TestAnswersCarryTheFirstLineAndState(t *testing.T) {
 func TestListReadsOnlyTheOwnMailbox(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x")
-	todo, _ := Assign(root, "manager", "engineer", ref, "")
-	items, err := List(root, "manager", true)
+	todo, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
+	items, err := List(root, "manager", true, nil)
 	if err != nil || len(items) != 1 || items[0].Direction != "sent" || items[0].State != Pending {
 		t.Fatalf("got %+v %v", items, err)
 	}
 	Answer(root, "engineer", todo.ID, "accept", "")
 	Answer(root, "engineer", todo.ID, "block", "환경 변수 이름이 필요하다")
-	items, _ = List(root, "manager", true)
+	items, _ = List(root, "manager", true, nil)
 	if items[0].State != "막힘" || items[0].With != "engineer" || items[0].Line != "change: add-x" {
 		t.Fatalf("latest answer wins: %+v", items)
 	}
-	mine, _ := List(root, "engineer", true)
+	mine, _ := List(root, "engineer", true, nil)
 	if len(mine) != 1 || mine[0].Direction != "received" || mine[0].State != "막힘" {
 		t.Fatalf("engineer: %+v", mine)
 	}
-	if others, _ := List(root, "user", true); len(others) != 0 {
+	if others, _ := List(root, "user", true, nil); len(others) != 0 {
 		t.Fatalf("another handle saw them: %+v", others)
 	}
 	// Listing receives nothing.
@@ -203,13 +203,13 @@ func TestReviewPinsTheCommitAndNeedsACleanWorktree(t *testing.T) {
 func TestTodoToOneselfIsFiledAsReceived(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := NameRef("wait-device")
-	if _, err := Assign(root, "engineer", "engineer", ref, "기기가 비면 시작"); err != nil {
+	if _, err := Assign(root, "engineer", []string{"engineer"}, ref, "기기가 비면 시작"); err != nil {
 		t.Fatal(err)
 	}
 	if pending, _ := root.Pending("engineer"); len(pending) != 0 {
 		t.Fatalf("a note to oneself is pending: %v", pending)
 	}
-	items, err := List(root, "engineer", true)
+	items, err := List(root, "engineer", true, nil)
 	if err != nil || len(items) != 1 || items[0].Direction != "received" || items[0].State != Pending {
 		t.Fatalf("listed: %+v %v", items, err)
 	}
@@ -219,7 +219,7 @@ func TestTodoToOneselfIsFiledAsReceived(t *testing.T) {
 func TestAnswersCarryAReadableSubject(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x:1.2")
-	todo, _ := Assign(root, "manager", "engineer", ref, "")
+	todo, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	if todo.Subject != "change: add-x task: 1.2" {
 		t.Fatalf("todo subject %q", todo.Subject)
 	}
@@ -234,7 +234,7 @@ func TestAnswersCarryAReadableSubject(t *testing.T) {
 
 func openIDs(t *testing.T, root mail.Root, me string, sent bool, closed map[string]bool) map[string]string {
 	t.Helper()
-	open, err := Open(root, me, sent, closed)
+	open, err := Open(root, me, sent, Marks{Closed: closed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,8 +249,8 @@ func openIDs(t *testing.T, root mail.Root, me string, sent bool, closed map[stri
 func TestUnansweredCountsOpenRequestsByKind(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x")
-	todo, _ := Assign(root, "manager", "engineer", ref, "")
-	Assign(root, "manager", "engineer", ref, "")
+	todo, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
+	Assign(root, "manager", []string{"engineer"}, ref, "")
 	root.Send("manager", []string{"engineer"}, "change: add-x commit: abc1234", mail.SendOptions{Kind: "review_request"})
 	root.Send("manager", []string{"engineer"}, "자유 형식 todo", mail.SendOptions{Kind: "todo"})
 	root.Send("manager", []string{"engineer"}, "왜?", mail.SendOptions{Kind: "question"})
@@ -290,11 +290,11 @@ func TestTodosCloseOnlyWithAFinalState(t *testing.T) {
 	free, _ := root.Send("manager", []string{"engineer"}, "로그 정리", mail.SendOptions{Kind: "todo", Thread: "task/a"})
 	root.Reply("engineer", free.ID, "했습니다", "")
 	ref, _ := ParseRef("add-x")
-	accepted, _ := Assign(root, "manager", "engineer", ref, "")
+	accepted, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	Answer(root, "engineer", accepted.ID, "accept", "")
-	blocked, _ := Assign(root, "manager", "engineer", ref, "")
+	blocked, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	Answer(root, "engineer", blocked.ID, "block", "권한 필요")
-	refused, _ := Assign(root, "manager", "engineer", ref, "")
+	refused, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	Answer(root, "engineer", refused.ID, "reject", "범위 밖")
 	got := openIDs(t, root, "manager", true, nil)
 	if got[free.ID] != Unverified || got[accepted.ID] != "수락" || got[blocked.ID] != "막힘" || len(got) != 3 {
@@ -331,15 +331,15 @@ func TestATodoToSeveralClosesWhenEveryRecipientClosesIt(t *testing.T) {
 	Answer(root, "engineer", free.ID, "done", "끝")
 	Answer(root, "engineer", formatted.ID, "done", "끝")
 	got := openIDs(t, root, "manager", true, nil)
-	want := "2명 중 1명 닫힘 · user 답 없음"
+	want := "2명 중 1명 닫힘 · engineer 완료 · user 답 없음"
 	if got[free.ID] != want || got[formatted.ID] != want {
 		t.Fatalf("after one: %v", got)
 	}
-	if open, _ := List(root, "manager", false); len(open) != 1 || open[0].ID != formatted.ID || open[0].State != want {
+	if open, _ := List(root, "manager", false, nil); len(open) != 1 || open[0].ID != formatted.ID || open[0].State != want {
 		t.Fatalf("todo list after one: %+v", open)
 	}
 	Answer(root, "user", free.ID, "block", "권한")
-	if got := openIDs(t, root, "manager", true, nil); got[free.ID] != "2명 중 1명 닫힘 · user 막힘" {
+	if got := openIDs(t, root, "manager", true, nil); got[free.ID] != "2명 중 1명 닫힘 · engineer 완료 · user 막힘" {
 		t.Fatalf("blocked: %v", got)
 	}
 	Answer(root, "user", free.ID, "reject", "안 함")
@@ -347,7 +347,7 @@ func TestATodoToSeveralClosesWhenEveryRecipientClosesIt(t *testing.T) {
 	if got := openIDs(t, root, "manager", true, nil); len(got) != 0 {
 		t.Fatalf("after all: %v", got)
 	}
-	if open, _ := List(root, "manager", false); len(open) != 0 {
+	if open, _ := List(root, "manager", false, nil); len(open) != 0 {
 		t.Fatalf("todo list after all: %+v", open)
 	}
 }
@@ -360,7 +360,7 @@ func TestSeveralRecipientsForReviewsAndQuestions(t *testing.T) {
 	Judge(root, "engineer", review.ID, "approve", "")
 	root.Reply("engineer", question.ID, "내일", "")
 	got := openIDs(t, root, "manager", true, nil)
-	if got[review.ID] != "2명 중 1명 닫힘 · user 답 없음" || len(got) != 1 {
+	if got[review.ID] != "2명 중 1명 닫힘 · engineer 승인 · user 답 없음" || len(got) != 1 {
 		t.Fatalf("sent %v", got)
 	}
 }
@@ -402,13 +402,13 @@ func TestMarkClosedKeepsOneRecord(t *testing.T) {
 func TestListHidesClosedTodosUnlessAll(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x")
-	done, _ := Assign(root, "manager", "engineer", ref, "")
-	Assign(root, "manager", "engineer", ref, "")
+	done, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
+	Assign(root, "manager", []string{"engineer"}, ref, "")
 	Answer(root, "engineer", done.ID, "done", "보고")
-	if open, _ := List(root, "manager", false); len(open) != 1 {
+	if open, _ := List(root, "manager", false, nil); len(open) != 1 {
 		t.Fatalf("open: %+v", open)
 	}
-	if all, _ := List(root, "manager", true); len(all) != 2 {
+	if all, _ := List(root, "manager", true, nil); len(all) != 2 {
 		t.Fatalf("all: %+v", all)
 	}
 }
@@ -418,7 +418,7 @@ func TestOnlyAnAcceptanceIsPassive(t *testing.T) {
 	root := newRoot(t)
 	for action, want := range map[string]string{"accept": "passive", "reject": "", "block": "", "done": ""} {
 		ref, _ := ParseRef("add-x:1.1")
-		todo, err := Assign(root, "manager", "engineer", ref, action)
+		todo, err := Assign(root, "manager", []string{"engineer"}, ref, action)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -429,5 +429,85 @@ func TestOnlyAnAcceptanceIsPassive(t *testing.T) {
 		if got := received(t, root, "manager", reply.ID).Header.Notify; got != want {
 			t.Errorf("%s: notify %q, want %q", action, got, want)
 		}
+	}
+}
+
+// 시나리오: 수신자별 JSON
+func TestSentRequestsCarryEachRecipient(t *testing.T) {
+	root := newRoot(t)
+	todo, _ := root.Send("manager", []string{"engineer", "user"}, "todo: ops\n\n조건", mail.SendOptions{Kind: "todo", Thread: "todo/ops"})
+	single, _ := root.Send("manager", []string{"engineer"}, "왜?", mail.SendOptions{Kind: "question"})
+	Answer(root, "engineer", todo.ID, "done", "끝")
+	open, err := Open(root, "manager", true, Marks{})
+	if err != nil || len(open) != 2 {
+		t.Fatalf("open %+v %v", open, err)
+	}
+	byID := map[string]Request{}
+	for _, r := range open {
+		byID[r.ID] = r
+	}
+	rs := byID[todo.ID].Recipients
+	if len(rs) != 2 || rs[0].Name != "engineer" || rs[0].Status != "완료" || !rs[0].Closed || rs[0].AnsweredAt == "" ||
+		rs[1].Name != "user" || rs[1].Status != NoAnswer || rs[1].Closed || rs[1].AnsweredAt != "" {
+		t.Fatalf("recipients %+v", rs)
+	}
+	if rs := byID[single.ID].Recipients; len(rs) != 1 || rs[0].Name != "engineer" || rs[0].Status != NoAnswer {
+		t.Fatalf("single %+v", rs)
+	}
+	// Received requests name no recipients.
+	if got, _ := Open(root, "engineer", false, Marks{}); len(got) != 1 || got[0].Recipients != nil {
+		t.Fatalf("received %+v", got)
+	}
+}
+
+// 시나리오: AMQ done label로 닫았다
+func TestAMQClosingLabelsCloseARequest(t *testing.T) {
+	root := newRoot(t)
+	labelled := func(from, id, kind string, labels ...string) {
+		msg := received(t, root, from, id)
+		if _, err := root.Send(from, []string{msg.Header.From}, "ok", mail.SendOptions{Kind: kind, Thread: msg.Header.Thread,
+			Refs: []string{id}, Labels: labels}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ref, _ := ParseRef("add-x")
+	done, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
+	wontfix, _ := root.Send("manager", []string{"engineer"}, "로그", mail.SendOptions{Kind: "todo", Thread: "task/a"})
+	merged, _ := root.Send("manager", []string{"engineer"}, "change: add-x commit: abc1234", mail.SendOptions{Kind: "review_request", Thread: "change/add-x"})
+	question, _ := root.Send("manager", []string{"engineer"}, "왜?", mail.SendOptions{Kind: "question"})
+	progress, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
+	labelled("engineer", done.ID, "status", "done")
+	labelled("engineer", wontfix.ID, "status", "wontfix")
+	labelled("engineer", merged.ID, "status", "merged")
+	labelled("engineer", question.ID, "status", "closed")
+	labelled("engineer", progress.ID, "status", "wip")
+	if got := openIDs(t, root, "manager", true, nil); len(got) != 1 || got[progress.ID] != Unverified {
+		t.Fatalf("sent %v", got)
+	}
+	if got := openIDs(t, root, "engineer", false, nil); len(got) != 1 || got[progress.ID] != Unverified {
+		t.Fatalf("received %v", got)
+	}
+}
+
+// 시나리오: 배달되지 않은 수신자
+func TestUndeliveredRecipientsDoNotKeepARequestOpen(t *testing.T) {
+	root := newRoot(t)
+	todo, _ := root.Send("manager", []string{"engineer", "user"}, "todo: ops\n\n조건", mail.SendOptions{Kind: "todo", Thread: "todo/ops"})
+	undelivered := map[string][]string{todo.ID: {"user"}}
+	open, _ := Open(root, "manager", true, Marks{Undelivered: undelivered})
+	if len(open) != 1 || open[0].Status != "1명 중 0명 닫힘 · engineer 답 없음 · user 배달 안 됨" {
+		t.Fatalf("before: %+v", open)
+	}
+	Answer(root, "engineer", todo.ID, "done", "끝")
+	if open, _ := Open(root, "manager", true, Marks{Undelivered: undelivered}); len(open) != 0 {
+		t.Fatalf("after: %+v", open)
+	}
+	if items, _ := List(root, "manager", false, undelivered); len(items) != 0 {
+		t.Fatalf("todo list: %+v", items)
+	}
+	// A batch run again counts only the recipients that got it.
+	index, err := SentTodos(root, "manager", undelivered)
+	if err != nil || index[TodoKey("engineer", "todo/ops", "todo: ops")] != todo.ID || len(index) != 1 {
+		t.Fatalf("index %v %v", index, err)
 	}
 }
