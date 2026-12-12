@@ -160,6 +160,9 @@ func TestCodexNotifierRecordsWhatItQueued(t *testing.T) {
 	if len(notified) != 2 || notified["a"] == nil || first["last_notified_at"] == nil {
 		t.Fatalf("after queueing: %v", first)
 	}
+	if records, _, _ := ReadLedger(h.files, "a"); len(records) != 1 || records[0].Provider != "codex" || records[0].Nonce != "run-one" {
+		t.Fatalf("ledger %+v", records)
+	}
 	n.Step()
 	second := delivery(t, h)
 	notified, _ = second["notified"].(map[string]any)
@@ -186,5 +189,21 @@ func TestCodexHoldsPassiveMessagesForTheNextNotification(t *testing.T) {
 	}
 	if reads["p"] != 1 {
 		t.Fatalf("header of p read %d times", reads["p"])
+	}
+}
+
+// Scenario: user에게 새 메시지 (Codex): the notifier runs the user notice on each step.
+func TestCodexNotifierShowsUserMail(t *testing.T) {
+	h := newHarness(t, true, "run-one")
+	n := h.notifier()
+	var shown []string
+	n.UserNotice = &UserNotice{Files: state.RoleFiles{Dir: h.files.Dir, Role: "user"}, Provider: "codex", Nonce: "run-one",
+		Pending: func() ([]string, error) { return []string{"u1", "u2"}, nil },
+		Sender:  func(string) string { return "dev" },
+		Show:    func(title, body string) error { shown = append(shown, body); return nil }}
+	n.Step()
+	n.Step()
+	if len(shown) != 1 || shown[0] != "user에게 새 메시지 2건 (dev)" {
+		t.Fatalf("shown %v", shown)
 	}
 }

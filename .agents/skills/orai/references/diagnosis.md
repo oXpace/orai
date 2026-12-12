@@ -12,6 +12,7 @@
 | 실제 검색까지 확인 | `orai doctor --deep` |
 | 기계가 읽을 출력 | `orai doctor --json` |
 | 역할별 실행 여부, 적용 중인 설정, 받지 않은 메시지 수, 역할 작업 폴더에서 진행 중인 change | `orai status` |
+| 메시지 하나가 어디까지 갔는지 (적재·배달·알림·수신·회신) | `orai trace <ID>`. 근거가 없는 단계는 `no_evidence`와 다음 단계를 보인다. 알림이 갔다고 추정하지 않는다 |
 | shelf 서버만 확인 (QMD를 켠 경우) | `orai shelf check` |
 | 코드 그래프만 확인 | `orai code check` |
 
@@ -30,6 +31,8 @@
 | `orai.toml`의 `context`를 바꿨다 (QMD를 켠 경우) | `orai shelf recover` |
 | 생성 파일이나 설정이 어긋났다 | `orai setup` (바꿀 내용을 먼저 보려면 `orai setup --dry-run`) |
 | 저장된 대화의 재개가 거부된다 | 사용자가 `orai <역할> --fresh`로 새 대화를 시작한다 |
+| Codex가 Orai hook을 신뢰하지 않는다(`hook.codex`) | 사용자가 다음에 Codex 역할을 열 때 `/hooks`에서 신뢰한다 |
+| 역할 지침이 추적 브랜치보다 뒤처졌다(`guide.<역할>`) | 사용자에게 알린다. 프로젝트 폴더는 여러 역할이 쓰므로 역할 세션이 pull하지 않는다 |
 | 겹치는 외부 지침(`guidance.overlap`)이나 예전 버전의 흔적(`setup.migrations`)이 있다 | 사용자에게 터미널에서 `orai setup`을 실행하라고 알린다. 항목마다 묻고 백업한 뒤 정리한다. 에이전트가 실행한 setup은 묻지도 바꾸지도 않는다 |
 | setup이 바꾼 것을 되돌린다 | `orai setup --backups`로 실행을 고르고 `orai setup --restore <시각>` (`--dry-run`으로 먼저 확인) |
 

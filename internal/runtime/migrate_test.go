@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
@@ -116,5 +117,29 @@ func TestRoleMigrationRefusals(t *testing.T) {
 	defer lock.Close()
 	if err := RenameRole(p, "dev", "engineer", false, &out); !errors.As(err, &refused) || !strings.Contains(err.Error(), "running") {
 		t.Fatalf("running: %v", err)
+	}
+}
+
+// The notified ledger and the hook record follow a renamed role; the new name keeps its
+// own, and doctor does not count them as traces of an undeclared role.
+func TestRoleRecordsFollowARenameAndAreNotLeftovers(t *testing.T) {
+	p, _ := retiredDev(t)
+	dev, engineer := p.RoleFiles("dev"), p.RoleFiles("engineer")
+	os.WriteFile(dev.Notified(), []byte(`{"id":"x"}`+"\n"), 0o600)
+	recordHookRun(dev, "claude", time.Now())
+	recordHookRun(engineer, "claude", time.Now())
+	recordHookRun(p.RoleFiles("lead"), "codex", time.Now())
+	if c, _ := leftover(p); strings.Contains(c.Reason, "hook") || strings.Contains(c.Reason, "notified") {
+		t.Fatalf("records read as leftovers: %s", c.Reason)
+	}
+	var out bytes.Buffer
+	if err := RenameRole(p, "dev", "engineer", false, &out); err != nil {
+		t.Fatalf("rename: %v %s", err, out.String())
+	}
+	if _, err := os.Stat(engineer.Notified()); err != nil {
+		t.Fatal("ledger not carried")
+	}
+	if !strings.Contains(out.String(), "kept .orai/roles/dev.hook.json") {
+		t.Fatalf("own hook record: %s", out.String())
 	}
 }

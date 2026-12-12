@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/oXpace/orai/internal/mail"
+	"github.com/oXpace/orai/internal/providers"
 	"github.com/oXpace/orai/internal/state"
 	"github.com/oXpace/orai/internal/work"
 )
@@ -181,6 +182,14 @@ func TestReadyGateDedupAndEOF(t *testing.T) {
 			t.Fatal("meta values must be strings")
 		}
 	}
+	// 시나리오: 알린 기록 — the announcement is in the role's notified ledger.
+	var records []providers.Notified
+	for deadline := time.Now().Add(3 * time.Second); len(records) == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		records, _, _ = providers.ReadLedger(state.RoleFiles{Dir: filepath.Dir(s.state), Role: "reviewer-2"}, "mail-1")
+	}
+	if len(records) != 1 || records[0].Provider != "claude" || records[0].Nonce != "test-nonce" || records[0].PID != os.Getpid() {
+		t.Fatalf("ledger %+v", records)
+	}
 	s.mail.set([]string{"mail-1"}, nil)
 	if repeat := s.next(300 * time.Millisecond); repeat != nil {
 		t.Fatalf("repeated: %v", repeat)
@@ -283,4 +292,32 @@ func TestPendingPromotesADueFollowUp(t *testing.T) {
 	if msg, _ := root.Original("lead", ids[0]); msg.Header.Labels[0] != work.FollowUpLabel {
 		t.Fatalf("notice %+v", msg.Header)
 	}
+}
+
+// Scenario: user에게 새 메시지 (the channel that notifies for its role shows it).
+func TestNotifyingChannelShowsUserMail(t *testing.T) {
+	shown := make(chan string, 4)
+	s := startWith(t, func(c *Channel) {
+		c.UserNotice = &providers.UserNotice{Files: state.RoleFiles{Dir: c.StateDir, Role: "user"}, Provider: "claude", Nonce: c.Nonce,
+			Pending: func() ([]string, error) { return []string{"u1"}, nil },
+			Sender:  func(string) string { return "lead" },
+			Show:    func(title, body string) error { shown <- body; return nil }}
+	})
+	s.initialize()
+	select {
+	case body := <-shown:
+		t.Fatalf("shown before ready: %s", body)
+	case <-time.After(300 * time.Millisecond):
+	}
+	s.rpc("tools/call", map[string]any{"name": "channel_ready", "arguments": map[string]any{}}, 3)
+	select {
+	case body := <-shown:
+		if body != "user에게 새 메시지 1건 (lead)" {
+			t.Fatalf("body %q", body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no notice")
+	}
+	s.in.Close()
+	<-s.done
 }
