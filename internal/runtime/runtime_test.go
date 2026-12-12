@@ -331,6 +331,25 @@ func TestFreshPromptBootstrapsOnceAndChannelFollowsProvider(t *testing.T) {
 	}
 }
 
+// 시나리오: 새 세션의 프롬프트 / 다시 연 세션의 프롬프트
+func TestKickoffTellsWhenATurnMayEnd(t *testing.T) {
+	f := newFixture(t)
+	check := "턴을 끝내기 전에 `orai inbox --open`으로 받은 요청마다 다음 메시지"
+	for _, name := range []string{"lead", "dev"} {
+		role := f.p.Config.Roles[name]
+		fresh := Kickoff(f.p, role, false)
+		accept := "수락 회신만 보내고 턴을 끝내지 않는다"
+		if !strings.Contains(fresh, accept) || !strings.Contains(fresh, check) ||
+			strings.Index(fresh, "`orai inbox`로 받은") > strings.Index(fresh, accept) ||
+			strings.Index(fresh, accept) > strings.Index(fresh, check) {
+			t.Fatalf("%s fresh prompt lacks the turn-end steps in order:\n%s", name, fresh)
+		}
+		if resumed := Kickoff(f.p, role, true); !strings.Contains(resumed, check) {
+			t.Fatalf("%s resumed prompt lacks the turn-end check:\n%s", name, resumed)
+		}
+	}
+}
+
 func TestCaptureValidIdentity(t *testing.T) {
 	f := newFixture(t)
 	f.state(t, map[string]any{"session_id": nil})
