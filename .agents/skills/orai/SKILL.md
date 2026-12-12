@@ -19,7 +19,7 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 | 알림에 적힌 메시지 받기 | `orai inbox <ID> [<ID>...]` (알림의 ID를 한 번에) |
 | 받지 않은 메시지 모두 받기 | `orai inbox` |
 | 받지 않고 머리말만 보기 | `orai inbox --headers` (본문은 없다. 메시지는 받지 않은 채 남는다) |
-| 답할 요청이 남았는지 보기 | `orai inbox --open` (새 메시지가 0건이어도 본다. 내가 보낸 요청은 `--open --sent`. 닫는 법은 아래 "요청 닫기") |
+| 답할 요청이 남았는지 보기 | `orai inbox --open` (새 메시지가 0건이어도 본다. 내가 보낸 요청은 `--open --sent`. 줄 끝에 머문 시간, 오래 머문 것만 `--stale 3d`. 닫는 법은 아래 "요청 닫기") |
 | 받은 메시지에 회신 | `orai reply <받은-ID> '결과와 원천 링크'`, 같은 thread의 마지막 받은 메시지에는 `orai reply --thread <thread> '...'` |
 | 긴 본문 | `orai reply <ID> <<'EOF'` … `EOF` (따옴표 친 heredoc은 셸이 본문을 바꾸지 않는다) |
 | 새 메시지 보내기 | `orai send <역할> --kind question '질문과 원천'` (여럿에게: `orai send a,b --thread <thread> …`). 일을 맡길 때는 `send --kind todo`가 아니라 `orai todo` |
@@ -84,6 +84,8 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 - 보낸 결과가 `partly sent`(종료 코드 1)이면 일부 수신자만 받았다. 다시 보내지 않으므로, 원인을 고친 뒤 받지 못한 수신자에게만 보낸다(`orai todo --batch`는 받은 수신자를 건너뛴다).
 - 회신에 `--kind`를 붙이지 않는다. `orai reply`가 원본에 맞는 kind(질문→answer, todo→status, 검토→review_response)를 고른다. `--kind todo`나 `--kind question`을 단 회신은 새 요청으로 세어진다.
 - 막혀서 판단이 필요하면 묻고 멈추는 대신 메시지로 남긴다: 받은 todo에는 `orai todo block <ID> '필요한 것'`, 범위·사양이 불명확하면 요청한 역할에 `orai send <역할> --kind question`, 방향 결정은 리더에게 `--kind decision`.
+- 맡긴 일에 기다릴 시한이 있으면 `orai todo <역할> <change> --follow-up 1d`(검토 요청은 `orai review … --follow-up 1d`)로 보낸다. 시한까지 닫히지 않으면 `follow-up` 알림이 내 메일함에 한 번 와서 깨운다. 받으면 `orai inbox --open --sent`로 상태를 보고 재촉(`question`)하거나 다시 맡긴다.
+- 내가 보낸 오래된 요청을 상대 쪽까지 정리할 때는 `orai inbox --settle --before 14d --dry-run`으로 본 뒤 `--dry-run` 없이 실행한다(받는 사람마다 깨우지 않는 표식 하나). `--to`, `--thread`로 좁힌다.
 - 업그레이드 뒤나 오래 쌓인 요청은 미리 보고 한 번에 닫는다: `orai inbox --close --before 14d --dry-run`으로 대상과 건수를 확인한 뒤 `--dry-run` 없이 다시 실행한다. `--kind`, `--thread`, `--since`로 좁히고, 보낸 요청은 `--sent`를 붙인다.
 
 ## job

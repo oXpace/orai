@@ -753,3 +753,26 @@ func (r Root) Mailbox(me string) (received, sent []Message, err error) {
 	sent, err = r.messagesIn(r.box(me, "outbox/sent"))
 	return received, sent, err
 }
+
+// DeliverOnce publishes msg into handle's inbox/new unless a message with its ID is
+// already there or already received; it reports whether it delivered. A fixed ID makes
+// a notice that two processes produce at once arrive once.
+func (r Root) DeliverOnce(handle string, msg Message) (bool, error) {
+	name := msg.Header.ID + ".md"
+	for _, leaf := range []string{"inbox/new", "inbox/cur"} {
+		if _, err := os.Lstat(filepath.Join(r.box(handle, leaf), name)); err == nil {
+			return false, nil
+		}
+	}
+	data, err := msg.Marshal()
+	if err != nil {
+		return false, err
+	}
+	if err := r.deliver(handle, name, data); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/providers"
 	"github.com/oXpace/orai/internal/state"
+	"github.com/oXpace/orai/internal/work"
 )
 
 var protocolVersions = map[string]bool{"2024-11-05": true, "2025-03-26": true, "2025-06-18": true, "2025-11-25": true}
@@ -72,6 +73,9 @@ func FromEnv(version string) (*Channel, error) {
 			if root == "" {
 				return nil, fmt.Errorf("ORAI_MAIL_ROOT is not set")
 			}
+			// A due follow-up timer becomes a notice first, so it is announced like any
+			// new message; a failure keeps the timer for the next pass.
+			_, _ = work.PromoteFollowUps(root, role, time.Now())
 			return root.Pending(role)
 		},
 		Watch:   func(ctx context.Context, wake func()) error { return root.Watch(ctx, role, Fallback, wake) },

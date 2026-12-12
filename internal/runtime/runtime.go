@@ -31,6 +31,7 @@ import (
 	"github.com/oXpace/orai/internal/scaffold"
 	"github.com/oXpace/orai/internal/state"
 	"github.com/oXpace/orai/internal/version"
+	"github.com/oXpace/orai/internal/work"
 )
 
 // MCPServers returns the per-process MCP entries for a role (wired to the shelf and the
@@ -648,7 +649,11 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 			return
 		}
 		notifier := &providers.CodexNotifier{Files: files, Nonce: nonce,
-			Pending: func() ([]string, error) { return root.Pending(role.Name) }, Queue: providers.CodexQueue(env),
+			Pending: func() ([]string, error) {
+				// A due follow-up timer becomes a notice first (see channel.FromEnv).
+				_, _ = work.PromoteFollowUps(root, role.Name, time.Now())
+				return root.Pending(role.Name)
+			}, Queue: providers.CodexQueue(env),
 			Passive: func(id string) bool { return root.Passive(role.Name, id) }}
 		if err := root.Watch(ctx, role.Name, 2*time.Second, notifier.Step); err != nil {
 			ticker := time.NewTicker(2 * time.Second)

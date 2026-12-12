@@ -273,6 +273,7 @@ func List(root mail.Root, me string, all bool, undelivered map[string][]string) 
 		return nil, err
 	}
 	items := []Item{}
+	through := settledThrough(append(append([]mail.Message{}, received...), sent...))
 	collect := func(todos, answers []mail.Message, direction string) {
 		for _, m := range todos {
 			h := m.Header
@@ -300,11 +301,14 @@ func List(root mail.Root, me string, all bool, undelivered map[string][]string) 
 			}
 			if direction == "sent" && perRecipient(m, me) != nil {
 				// Several recipients: closed only when every one of them closed it.
-				status, done, _ := sentStatus(m, refs, me, undelivered[h.ID])
+				status, done, _ := sentStatus(m, refs, me, undelivered[h.ID], through)
 				closed = done
 				if !done {
 					item.State = status
 				}
+			}
+			if direction == "received" && isSettled(through, h.From, me, h.Thread, h.ID) {
+				closed = true // the requester settled it
 			}
 			if all || !closed {
 				items = append(items, item)
@@ -338,6 +342,8 @@ type Request struct {
 	Subject   string `json:"subject,omitempty"`
 	Created   string `json:"created"`
 	Status    string `json:"status"`
+	// Since is when the request last moved: its latest answer, or when it was sent.
+	Since string `json:"since"`
 	// Recipients judges a sent request for each recipient; received requests have none.
 	Recipients []Recipient `json:"recipients,omitempty"`
 }
@@ -405,6 +411,7 @@ func Open(root mail.Root, me string, sent bool, marks Marks) ([]Request, error) 
 			byRef[ref] = append(byRef[ref], a)
 		}
 	}
+	through := settledThrough(append(append([]mail.Message{}, received...), outgoing...))
 	open := []Request{}
 	for _, m := range requests {
 		h := m.Header
@@ -415,25 +422,40 @@ func Open(root mail.Root, me string, sent bool, marks Marks) ([]Request, error) 
 		if toSelf || closed[h.ID] || (!sent && h.From == me) {
 			continue // a note to oneself owes nobody an answer
 		}
-		var status string
+		var status, at string
 		var done bool
 		var recipients []Recipient
 		if sent {
-			status, done, recipients = sentStatus(m, byRef[h.ID], me, marks.Undelivered[h.ID])
+			status, done, recipients = sentStatus(m, byRef[h.ID], me, marks.Undelivered[h.ID], through)
+			_, _, at = requestStatus(m, byRef[h.ID])
 		} else {
-			status, done, _ = requestStatus(m, byRef[h.ID])
+			if isSettled(through, h.From, me, h.Thread, h.ID) {
+				continue // the requester settled it
+			}
+			status, done, at = requestStatus(m, byRef[h.ID])
 		}
 		if done {
 			continue
 		}
+		if at == "" {
+			at = h.Created
+		}
 		r := Request{ID: h.ID, Direction: direction, Kind: h.Kind, Thread: h.Thread, Subject: h.Subject,
-			Created: h.Created, Status: status, With: h.From, Recipients: recipients}
+			Created: h.Created, Status: status, Since: at, With: h.From, Recipients: recipients}
 		if sent {
 			r.With = strings.Join(h.To, ", ")
 		}
 		open = append(open, r)
 	}
-	sort.SliceStable(open, func(i, j int) bool { return open[i].ID < open[j].ID }) // IDs start with the UTC time
+	// Longest waiting first; IDs start with the UTC time and break ties.
+	sort.SliceStable(open, func(i, j int) bool {
+		a, _ := time.Parse(time.RFC3339Nano, open[i].Since)
+		b, _ := time.Parse(time.RFC3339Nano, open[j].Since)
+		if !a.Equal(b) {
+			return a.Before(b)
+		}
+		return open[i].ID < open[j].ID
+	})
 	return open, nil
 }
 
@@ -460,14 +482,22 @@ func perRecipient(m mail.Message, me string) []string {
 // perRecipient), otherwise against every answer as requestStatus does. It also returns
 // each recipient's own state. undelivered are the recipients a partial delivery missed:
 // shown as such and left out of the judgment.
-func sentStatus(m mail.Message, answers []mail.Message, me string, undelivered []string) (string, bool, []Recipient) {
+func sentStatus(m mail.Message, answers []mail.Message, me string, undelivered []string, through map[string]string) (string, bool, []Recipient) {
 	var recipients []Recipient
 	var parts []string
-	counted, closedCount := 0, 0
+	counted, closedCount, settled := 0, 0, 0
 	for _, name := range recipientsOf(m, me) {
 		if contains(undelivered, name) {
 			recipients = append(recipients, Recipient{Name: name, Status: Undelivered})
 			parts = append(parts, name+" "+Undelivered)
+			continue
+		}
+		if isSettled(through, me, name, m.Header.Thread, m.Header.ID) {
+			recipients = append(recipients, Recipient{Name: name, Status: Settled, Closed: true})
+			parts = append(parts, name+" "+Settled)
+			counted++
+			closedCount++
+			settled++
 			continue
 		}
 		var mine []mail.Message
@@ -485,6 +515,9 @@ func sentStatus(m mail.Message, answers []mail.Message, me string, undelivered [
 		}
 	}
 	if perRecipient(m, me) == nil {
+		if counted > 0 && settled == counted {
+			return "", true, recipients
+		}
 		status, done, _ := requestStatus(m, answers)
 		return status, done, recipients
 	}

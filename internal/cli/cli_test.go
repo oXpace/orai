@@ -480,7 +480,7 @@ func TestInboxOpenFindsARequestReadButNotAnswered(t *testing.T) {
 		t.Fatalf("second inbox: %+v", r)
 	}
 	r := run("", "inbox", "--open")
-	if r.code != 0 || !strings.Contains(r.out, "from lead  question  q/1") || !strings.Contains(r.out, "[답 없음]") ||
+	if r.code != 0 || !strings.Contains(r.out, "from lead  question  q/1") || !strings.Contains(r.out, "[답 없음 · ") ||
 		strings.Contains(r.out, "배포해도") || strings.Contains(r.out, "참고") {
 		t.Fatalf("open: %+v", r)
 	}
@@ -736,5 +736,79 @@ func TestTodoToSeveralAndPartialDelivery(t *testing.T) {
 	}
 	if r := run(list, "todo", "--batch", "-"); r.code != 0 || !strings.HasPrefix(r.out, "skipped") {
 		t.Fatalf("batch third: %+v", r)
+	}
+}
+
+// Contract tests for follow-up-open-requests (openspec message-commands, work-actions).
+func TestStaleSettleAndFollowUp(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	if err := os.MkdirAll(filepath.Join(p.Root, "openspec", "changes", "add-x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asRole(t, p, "lead")
+	root := mail.Root(p.MailRoot())
+
+	// 시나리오: 오래 머문 요청만 — a request sent now has not waited three days.
+	if r := run("", "todo", "dev", "add-x", "--follow-up", "1h", "--json"); r.code != 0 {
+		t.Fatalf("todo with follow-up: %+v", r)
+	}
+	if r := run("", "inbox", "--open", "--sent", "--stale", "3d"); r.code != 0 || !strings.Contains(r.out, "no request you sent is open that matches") {
+		t.Fatalf("stale: %+v", r)
+	}
+	if r := run("", "inbox", "--open", "--sent"); r.code != 0 || !strings.Contains(r.out, "[답 없음 · 1분]") {
+		t.Fatalf("age in the line: %+v", r)
+	}
+	if r := run("", "inbox", "--open", "--stale", "soon"); r.code != 2 {
+		t.Fatalf("bad stale: %+v", r)
+	}
+
+	// 시나리오: 여러 받는 사람
+	if r := run("", "todo", "dev,user", "add-x", "--follow-up", "1h"); r.code != 2 {
+		t.Fatalf("follow-up to two: %+v", r)
+	}
+
+	// 시나리오: 시한까지 닫히지 않았다 — make the timer due, then receive.
+	timers, _ := filepath.Glob(root.Path("agents", "lead", "follow-ups", "*.json"))
+	if len(timers) != 1 {
+		t.Fatalf("timers %v", timers)
+	}
+	data, _ := os.ReadFile(timers[0])
+	var timer map[string]any
+	json.Unmarshal(data, &timer)
+	timer["due"] = "2000-01-01T00:00:00Z"
+	data, _ = json.Marshal(timer)
+	os.WriteFile(timers[0], data, 0o600)
+	r := run("", "inbox")
+	if r.code != 0 || !strings.Contains(r.out, "Still open with dev") {
+		t.Fatalf("notice on inbox: %+v", r)
+	}
+
+	// 시나리오: 오래된 보낸 요청 정리 / 받는 사람으로 좁힌다
+	if r := run("", "send", "user", "--kind", "question", "--thread", "q/1", "왜?"); r.code != 0 {
+		t.Fatalf("question: %+v", r)
+	}
+	if r := run("", "inbox", "--settle"); r.code != 2 {
+		t.Fatalf("settle without --before: %+v", r)
+	}
+	r = run("", "inbox", "--settle", "--before", "2999-01-01", "--to", "dev", "--dry-run")
+	if r.code != 0 || !strings.Contains(r.out, "dev  change/add-x") || strings.Contains(r.out, "user") || !strings.Contains(r.out, "would send 1 marker") {
+		t.Fatalf("settle dry run: %+v", r)
+	}
+	if pending, _ := root.Pending("dev"); len(pending) != 1 {
+		t.Fatalf("a dry run sent something: %v", pending)
+	}
+	if r := run("", "inbox", "--settle", "--before", "2999-01-01", "--to", "dev"); r.code != 0 || !strings.Contains(r.out, "sent 1 marker") {
+		t.Fatalf("settle: %+v", r)
+	}
+	r = run("", "inbox", "--open", "--sent", "--json")
+	var open []work.Request
+	if r.code != 0 || json.Unmarshal([]byte(r.out), &open) != nil || len(open) != 1 || open[0].With != "user" || open[0].Since == "" {
+		t.Fatalf("after settling dev: %+v", r)
+	}
+	asRole(t, p, "dev")
+	if r := run("", "inbox", "--open"); r.code != 0 || !strings.Contains(r.out, "no received request is open") {
+		t.Fatalf("dev after settling: %+v", r)
 	}
 }
