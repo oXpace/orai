@@ -68,6 +68,9 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   open-requests/<role>.undelivered.json      일부만 배달된 메시지의 받지 못한 수신자
   roles/<role>.channel.lock                     Claude 역할의 알리는 채널 하나 (flock)
   roles/<role>.channel.standby.json             잠금을 기다리는 같은 역할의 다른 채널 (pid/nonce별 항목)
+  roles/<role>.notified.jsonl (+ .1)            알린 기록: 알린 ID마다 한 줄(시각, provider, pid, nonce). 256 KiB에서 회전본 하나
+  roles/<role>.hook.json                        마지막 SessionStart hook 캡처 시각과 처리한 orai 버전 (실행·--fresh에 지우지 않음)
+  roles/user.notice.lock, user.notice.json      user 메일함 데스크톱 알림의 패스 잠금과 이미 알린 받지 않은 ID
   history/                  --fresh나 /clear로 교체된 이전 상태
   backups/<stamp>/          setup 실행 하나가 바꾼 것: 원본(프로젝트 밖은 outside/<절대경로>)과 manifest.json
   shelf/                    QMD를 켰을 때 이 프로젝트 전용 설정·DB
@@ -143,6 +146,10 @@ orai run <role>
 
 **알린 기록.** 소유자 채널과 Codex notifier는 상태 파일에 `notified`(받지 않은 ID → 처음 알린 Unix 초)와 `last_notified_at`을 쓰고, `inbox/new`에서 사라진 ID는 지운다. 채널은 알린 직후와 목록이 줄었을 때만 쓴다. 이 기록은 Orai가 그 연결로 알림을 보냈다는 것까지만 뜻하고, provider가 대화에 보였는지나 처리했는지는 알 수 없다. `orai status`는 실행 중인 역할의 알림 항목에 "알렸지만 받지 않음 N건 (가장 오래된 것 M분 전)"과 살아 있는 대기 채널(pid의 명령줄에 `_channel`이 있는 것만)을 덧붙이고, JSON에 `notified_pending`, `oldest_notified_at`, `standby_channels`를 더한다. 대기 채널이 살아 있으면 알림이 사람이 보는 대화로 간다고 보장할 수 없으므로 `delivery_ready`는 false다. `orai doctor`는 대기 채널이 있거나, 알린 지 10분(AMQ 대화상자 hook의 주의 기준)이 지나도록 받지 않은 메시지가 있으면 `role.<역할>`을 degraded로 알린다. 받지 않은 메시지를 주기적으로 다시 알리지는 않는다.
 
+**알린 기록과 trace.** 위 기록은 받으면 지워져 지난 메시지가 어느 대화로 알려졌는지 남지 않는다(#82). 그래서 소유자 채널과 Codex notifier는 알릴 때마다 `<역할>.notified.jsonl`에 ID마다 한 줄(UTC 시각, provider, pid, 실행 nonce)을 덧붙인다. 알림이 성공한 뒤 쓰고 실패를 무시한다. `orai trace <ID>`는 이 기록과 메일함 헤더(보낸 편지함 사본, 수신자마다 `inbox/new`·`cur`·`dlq`, drained 영수증, refs로 이어진 회신)만 잇는 읽기 전용 명령이다(AMQ `amq trace`). 근거가 없는 단계를 성공으로 추정하지 않고, 다른 메일함의 본문은 읽지 않는다.
+
+**user 메일함 데스크톱 알림.** 실행 중인 notifier(알림을 맡은 Claude 채널, Codex notifier)는 매 패스에 `user.notice.lock`을 비차단으로 잡아 보고, 잡은 쪽만 `user` 메일함의 받지 않은 ID 가운데 `user.notice.json`에 없는 것을 "user에게 새 메시지 N건 (보낸 역할)"로 띄운다(macOS `osascript`, Linux `notify-send`가 있을 때, 2초 제한, AMQ `desktopnotice`). 본문과 ID는 담지 않고 passive 메시지는 혼자 알리지 않는다. 띄운 알림은 `user`의 알린 기록에 provider `<notifier>/desktop`으로 남는다.
+
 **follow-up.** `orai todo|review --follow-up`은 보낸 쪽 메일함 `follow-ups/<요청-ID>.json`에 AMQ와 같은 타이머를 둔다. 채널과 Codex notifier는 대기 ID를 읽기 직전에, `orai inbox`는 받기 직전에 타이머 폴더를 본다. 시한 지난 타이머가 없으면 그것으로 끝이고(메시지를 파싱하지 않는다), 있을 때만 보낸 요청 판정(`orai inbox --open --sent`와 같다)을 읽어 열린 요청이면 label `follow-up`인 알림을 고정 ID로 `inbox/new`에 넣는다. 이미 같은 ID가 있으면 넣지 않으므로 두 프로세스가 같이 처리해도 알림은 하나다. 알림은 보통 메시지처럼 ID만 알린다. 보낸 쪽이 자기에게 넣은 알림은 그 요청의 답으로 세지 않는다.
 
 ## 탐색 도구 연동
@@ -179,7 +186,11 @@ orai run <role>
 
 내장 검색의 진단은 문서 수와(`shelf`), QMD를 끈 뒤 남은 서버(PID 파일로만 보는 `shelf.server`), `--deep`의 smoke 문서 검색(`shelf.search`), 남아 있는 MCP 등록(`shelf.registration`)이다. QMD를 켰을 때의 shelf 진단은 원인별로 나눈다. 연결 거부, 샌드박스 접근 거부, 다른 프로젝트 서버, MCP handshake 실패, 빈 색인, embedding 미완료, vector 검색 실패, lex+vec·본문 조회 실패가 각각 다른 항목으로 보고된다. 색인이 선언과 다른 경우(`orai.toml`에서 지운 묶음이 남아 있음, 두 묶음이 같은 문서를 덮음)는 `shelf.collections`로, 선언한 폴더 설명이 색인과 다른 경우는 `shelf.context`로(설명을 선언한 프로젝트에만 나오고, 엔진에 물어볼 수 없으면 not-checked다), 프로젝트 MCP 설정의 주소 불일치는 `shelf.registration`으로 보고한다. 기본 doctor는 모델을 불러오지 않으므로 의미 검색 항목을 not-checked로 표시한다. not-checked는 검증했다는 뜻이 아니지만, 문제로 세지도 않는다. 의미 검색까지 확인하려면 `--deep`을 쓴다. 한 환경(예: 샌드박스 밖)에서 성공했다고 다른 환경에서도 성공했다고 확대하지 않는다.
 
-종료 코드: 0 healthy / 1 degraded(또는 코어가 not-configured) / 2 사용법·설정 오류 / 3 코어 blocked. 메시지 명령은 성공 0, 실패 1, 사용법 오류 2다.
+**역할 지침 사본(`guide.<역할>`).** 역할 세션은 프로젝트 폴더의 지침 사본을 읽는다. doctor는 그 파일을 `git merge-base HEAD @{u}`의 같은 경로와 비교해, 추적 브랜치 쪽이 바뀌었으면 뒤처짐, 작업 파일이 바뀌었으면 로컬 수정으로 알린다. 마지막 fetch 기준이고 fetch·pull은 하지 않는다(프로젝트 폴더는 여러 역할이 쓴다). 비교할 수 없으면(저장소 아님, 추적 브랜치 없음, 추적하지 않는 파일) not-checked다. 뒤처지거나 로컬 수정이 있으면 `orai status`의 `지침` 칸과 재개·clear 문맥에도 한 줄이 붙는다.
+
+**Codex hook 신뢰(`hook.codex`).** Orai hook 명령은 모든 역할·프로젝트가 같으므로 한 번만 묻는다. 이 컴퓨터에서 상태 파일이 있는 Codex 역할이 있으면, 그 작업 폴더에서 역할 Codex와 같은 hook 덮어쓰기로 `codex app-server`(read-only, 승인 없음, 5초 제한)를 띄워 `hooks/list`를 묻고, Orai hook 명령과 같은 항목의 `trustStatus`만 본다(AMQ `coop_exec_codex_hooks.go`). trusted·managed는 healthy, untrusted·modified는 degraded와 `/hooks` 안내다. 묻지 못하거나 Orai hook이 목록에 없으면 "알 수 없음"(not-checked)과 `<역할>.hook.json`에 기록된 마지막 hook 실행 시각을 보인다.
+
+종료 코드: 0 healthy / 1 degraded(또는 코어가 not-configured) / 2 사용법·설정 오류 / 3 코어 blocked. 메시지 명령은 성공 0, 실패 1, 사용법 오류 2다. `orai trace`는 메시지를 찾지 못하면 결과를 모두 보인 뒤 3으로 끝난다(AMQ와 같다).
 
 ## 모듈 지도
 

@@ -288,6 +288,15 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - **세션 문맥**: 0.210.0의 SessionStart "Requests still owed an answer" 줄과 메일함 오류 표시.
 - AMQ 바이너리와의 상호 운용(같은 메일함에 AMQ가 쓴 타이머·표식·label)은 소스 대조와 직접 만든 fixture로만 확인했다.
 
+## 진단 묶음 (0.11.0)
+
+계획서 B 묶음 3·4·5·15(change `trace-message-delivery`, `diagnose-codex-hook-trust`, `flag-stale-role-guides`, `notify-user-mailbox`). 원천은 AMQ v0.230.0(upstream 클론)이다.
+
+- **trace**: `docs/trace.md`(`amq/trace/v1`, 단계별 `evidence`·`no_evidence`·`error`, `ledger_absent`·`ledger_present_no_record`·`record_present`, 못 찾으면 종료 코드 3). Orai는 `route`·`--follow`를 옮기지 않았다(메일함이 프로젝트 하나).
+- **hook 신뢰**: `internal/cli/coop_exec_codex_hooks.go`와 `internal/codexlaunch/startup.go`의 `HooksListClear`(app-server stdio probe, 5초). Orai는 모든 hook이 아니라 Orai hook 명령과 같은 항목만 본다. 2026-12-12 이 Mac의 Codex 0.177.3에서 `hooks/list`가 Orai hook을 `trusted`로 답하는 것을 확인했다(`source: sessionFlags`, 임시 파일럿 프로젝트의 `orai doctor`도 healthy).
+- **데스크톱 알림**: `internal/desktopnotice/desktopnotice.go`(osascript, notify-send, 2초, 제어 문자·U+2028·U+2029 제거, 240자).
+- **지침 사본**: AMQ doctor의 낡은 hook 명령 표시(0.210.0)와 git ahead/behind 관행. 비교는 공통 조상 기준.
+
 ## 검증 기록
 
 ### 2026-11-30, `orai job`과 `orai todo`·`orai review` (macOS, 0.8.0 개발 중)
