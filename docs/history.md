@@ -275,7 +275,7 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 - **원천**: OpenSpec 2.3.0(MIT, Copyright (c) 2025 FISSION AI INC)의 npm 패키지 `dist/core/templates/workflows/`의 apply-change.js, propose.js, continue-change.js, verify-change.js, router.js, archive-change.js와 `dist/core/lifecycle.js`의 `describeHandling`. apply의 반복("loop until done or blocked"), 멈춤 조건 5개, Guardrails, 출력 틀, propose의 계획 경계와 handoff, verify의 "건너뛴 확인은 통과가 아니다", lifecycle 처리 규칙을 번역해 `references/workflow.md`에 옮겼다. 원문이 사용자에게 묻고 기다리는 곳은 역할 세션에서 Orai 메시지로 바꿨고, 바꾼 표는 change의 design D1에 있다.
 - **쓰지 않은 것**: continue의 "산출물 하나 만들고 멈춤"은 역할 세션에서 쓰지 않는다고 적었다.
-- **lifecycle 모양**: 설치본 OpenSpec 2.4.0으로 임시 폴더에서 `instructions apply --json`의 `lifecycle.before`·`completed`·`handling`과 `all_done`일 때도 같은 필드가 실리는 것을 확인했다.
+- **lifecycle 모양**: 설치본 OpenSpec 2.4.0으로 임시 폴더에서 `instructions apply --json`과 `instructions archive --json`의 `lifecycle.before`·`completed`·`handling`, apply가 `all_done`일 때도 같은 필드가 실리는 것을 확인했다. 2.3.0 자체로는 실행하지 않았다.
 
 ## 검증 기록
 

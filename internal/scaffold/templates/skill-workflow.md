@@ -236,7 +236,7 @@ apply 출력에 `lifecycle`(`before`, `completed`, `handling`)이나 `lifecycleE
 | 2. 배정 | 매니저 | 엔지니어에게 `orai todo`로 맡긴다 |
 | 3. 수락 | 엔지니어 | 받은 `todo`에 바로 `orai todo accept <ID>`나 `orai todo reject <ID> '이유'`로 회신한다. 수락했으면 같은 턴에 4단계로 이어간다 |
 | 4. 설계 검토 | 엔지니어 → 매니저 | change의 design에 기술 설계와 테스트 설계(시나리오마다 어떤 테스트로 확인하는지)를 쓰고, 실패하는 테스트를 커밋한 뒤 `orai review <매니저> <이름>`으로 보낸다. 매니저는 시나리오와 확인 사항이 빠짐없이 테스트되는지 보고 `orai review approve|changes <ID>`로 회신한다 |
-| 5. 구현 | 엔지니어 | 검토가 끝난 뒤 구현한다. 서로 다른 파일을 건드리는 독립된 task는 서브에이전트에 나눠 맡기고, 결과는 직접 읽고 전체 검사로 확인한다 |
+| 5. 구현 | 엔지니어 | 검토가 끝난 뒤 끝나거나 막힐 때까지 이어서 구현한다(구현 절). 서로 다른 파일을 건드리는 독립된 task는 서브에이전트에 나눠 맡기고, 결과는 직접 읽고 전체 검사로 확인한다 |
 | 6. 완료 | 엔지니어 | 받은 `todo`에 `orai todo done <ID> --file <보고>`로 보고 형식의 완료를 회신한다 |
 | 7. 검수 | 매니저 | 시나리오와 확인 사항마다 구현과 테스트를 대조한다. 빠진 것은 `orai todo`로 다시 맡긴다(같은 thread로 간다) |
 | 8. 병합·보관 | 매니저 | 검수가 끝난 브랜치를 기준 브랜치에 병합하고 change를 보관한 뒤, 리더에게 결과를 회신한다(리더가 맡긴 todo에는 `orai todo done`) |
@@ -259,6 +259,8 @@ apply 출력에 `lifecycle`(`before`, `completed`, `handling`)이나 `lifecycleE
 | 매니저 | 완료 회신 | 시나리오와 확인 사항마다 검수한다. 다 됐으면 병합하고 보관한다 | 빠진 것은 엔지니어에게 `orai todo`, 다 됐으면 리더의 todo에 `orai todo done <ID> --file <보고>` |
 | 누구나 | 질문(`question`) | 답을 찾는다 | `orai reply <ID> '답'` |
 | 맡긴 쪽 | 막힘·질문·결정 요청 | 필요한 것을 주거나 정한다. 혼자 정할 수 없으면 리더에게 올린다 | `orai reply <ID>` 또는 리더에게 `--kind decision` |
+| 맡긴 쪽 | 반려 회신 | 이유를 읽고 범위를 고치거나 다른 역할을 찾는다. 혼자 정할 수 없으면 리더에게 올린다 | 다시 `orai todo` 또는 리더에게 `--kind decision` |
+| 맡은 쪽 | 질문·막힘·결정 요청의 답 | 멈췄던 단계를 이어서 끝낸다 | 그 단계의 마지막 칸 메시지 |
 | 맡긴 쪽 | 수락 회신 | 할 일이 없다 | 없음 |
 
 세션을 다시 열었거나 어디까지 했는지 모를 때는 `orai inbox --open`, `orai todo list`, `openspec list --json`으로 지금 위치를 보고 이 표의 다음 단계를 정한다. 역할 지침의 권한 안이면 묻지 않고 바로 한다.
@@ -276,7 +278,7 @@ apply 출력에 `lifecycle`(`before`, `completed`, `handling`)이나 `lifecycleE
 | 때 | 보내는 것 |
 |---|---|
 | 작업을 맡길 때 | `orai todo <역할> <이름>:<번호> '만족시킬 시나리오'`. 본문에는 시나리오만 적는다. change가 없으면 `orai todo <역할> --name <짧은 이름> '완료 조건'`. 상대 worktree에서 읽을 수 있게 계획이 커밋돼 있는지 먼저 확인한다 |
-| 넘겨받았을 때 | `orai inbox <ID>`로 받고 변경의 원문을 읽은 뒤 수락이나 반려를 회신한다. 지난 맥락은 `orai search '<이름>' --in mail`로 찾되, thread가 `change/<이름>`인 메시지만 그 작업으로 본다(검색은 이름을 낱말로 나눠 다른 change도 낸다) |
+| 넘겨받았을 때 | `orai inbox <ID>`로 받고 변경의 원문을 읽은 뒤 수락이나 반려를 회신한다. 수락했으면 같은 턴에 "받은 메시지별 턴 끝" 표의 다음 단계로 이어간다. 지난 맥락은 `orai search '<이름>' --in mail`로 찾되, thread가 `change/<이름>`인 메시지만 그 작업으로 본다(검색은 이름을 낱말로 나눠 다른 change도 낸다) |
 | 기준이 모호할 때 | 구현 전에 `orai send <역할> --kind question --thread change/<이름>` |
 | 막혔을 때 | `orai todo block <받은-ID> '필요한 것'` |
 | 검토·검수를 받을 때 | 커밋한 뒤 `orai review <역할> <이름>` |
