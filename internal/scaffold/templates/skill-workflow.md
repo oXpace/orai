@@ -1,11 +1,13 @@
 <!-- orai:generated — `orai setup`이 관리한다. 프로젝트 규칙은 AGENTS.md나 역할 지침에 둔다. -->
-<!-- OpenSpec 2.1.1의 스킬과 spec-driven 스키마를 줄여 옮긴 내용을 포함한다(MIT). 고지: openspec-license.txt -->
+<!-- OpenSpec 2.1.1·2.3.0의 스킬과 spec-driven 스키마를 옮긴 내용을 포함한다(MIT). 고지: openspec-license.txt -->
 
 # 스펙과 테스트로 일하기
 
 역할이 없어도 쓴다. 기능을 만들거나 동작을 바꿀 때, 작업을 넘겨받았을 때, 보고하기 전에 해당 절만 읽는다. 누가 승인하고 언제 완료로 보는지는 프로젝트 규칙과 역할 지침이 정한다.
 
 `openspec/`가 없으면 OpenSpec 절은 건너뛰고 "테스트 우선", "보고 형식", "역할 사이에서"만 따른다. `openspec/`를 임의로 만들지 않는다. `openspec-*` 스킬이 함께 보여도 이 프로젝트에서는 이 문서의 절차를 따른다.
+
+각 절은 OpenSpec 2.3.0 스킬 원문의 단계, 멈춤 조건, 지킬 것을 옮겼다. 원문에서 사용자에게 묻고 기다리는 곳은 역할 세션에서 메시지 하나(`question`, `decision`, `orai todo block`, `orai todo`, `orai review`)로 바꿔 보내고, 역할 세션 밖에서는 원문대로 사용자에게 묻는다. 역할 세션은 한 턴에 맡은 단계를 끝까지 하고 다음 역할에게 보낸 뒤 멈춘다. 산출물 하나만 만들고 멈추는 방식은 역할 세션에서 쓰지 않는다.
 
 ## 기록할 곳
 
@@ -66,7 +68,13 @@
    - design: 여러 모듈, 새 의존성, 이전, 보안, 설계 선택이 있을 때만 쓴다.
    - tasks: `- [ ] 1.1 <설계 또는 구현 단계>`. 문서 갱신은 해당 묶음에 포함한다. 테스트, 검증, 버그, 보관은 체크박스로 넣지 않는다.
 4. 동작이 바뀌지 않으면 `.openspec.yaml`에 `skip_specs: true`를 넣고 델타를 만들지 않는다. 검증을 통과시키려고 요구를 지어내지 않는다.
-5. `openspec validate <변경> --type change --strict`를 통과시키고 계획을 보여 준 뒤 멈춘다. 구현은 새 요청이나 프로젝트 규칙의 승인 뒤에 시작한다.
+5. `openspec validate <변경> --type change --strict`를 통과시키고 커밋한다.
+6. 다음 단계로 넘긴다. 역할 세션에서는 아래 중 하나를 보낸 뒤 멈춘다. 역할 세션 밖에서는 계획을 보여 준 뒤 멈춘다.
+   - 리더가 쓴 change: 매니저에게 `orai todo <매니저> <이름>:<번호>` (번호마다, 또는 `orai todo --batch`)
+   - 매니저가 리더 대신 쓴 초안: 리더에게 `orai send <리더> --kind decision --thread decision/<이름> '변경 이름, 만든 산출물, validate 결과, 승인할 것'`
+   - 구현 중 계획을 바꿔야 해서 고친 경우는 "계획 수정"을 따른다
+
+제안을 시킨 요청은 계획만 허락한다. 요청에 구현이 들어 있어도 이 단계에서 코드를 고치거나 구현을 시작하지 않는다. 구현은 보낸 todo의 흐름(수락, 설계 검토 승인)이나 decision의 승인 회신을 받은 역할이 시작한다.
 
 ### 델타 쓰기
 
@@ -86,10 +94,76 @@
 
 ## 구현
 
-1. `openspec instructions apply --change <변경> --json`을 실행한다. `state`가 `blocked`이면 멈춘다. `contextFiles`를 전부 읽고 `operationGuidance`를 따른다.
-2. 고치기 전에 바꿀 심볼의 호출 관계와 영향 범위를 코드 그래프로 확인한다(`codegraph` MCP, Codex는 `orai search --in code`). 그래프가 없으면 `rg`와 원문 읽기로 한다.
-3. task마다 테스트 우선으로 구현하고, 그 동작이 실제로 끝났을 때만 `[x]`로 바꾼다.
-4. 범위가 늘거나, 스펙의 동작을 줄이거나 미뤄야 하거나, 설계가 틀렸으면 멈추고 묻는다. 승인되면 계획 수정부터 한다.
+끝나거나 막힐 때까지 이어서 task를 구현한다. 수락이나 진행 상황만 보내고 턴을 끝내지 않는다.
+
+1. `openspec instructions apply --change <변경> --json`을 실행하고 `state`로 정한다.
+   - `blocked`: 멈춘다. 빠진 산출물(`missingArtifacts`)과 출력의 복구 안내를 적어 아래 "멈출 때"의 메시지를 보낸다. lifecycle은 처리하지 않는다.
+   - `all_done`: 남은 task가 없다. 5번으로 간다.
+   - 그 밖: `contextFiles`를 전부 읽는다. `context`는 지켜야 할 프로젝트 입력, `operationGuidance`는 맞으면 따르는 조언이다. 둘 다 task 완료의 근거가 아니고 파일에 옮겨 쓰지 않는다. 내장 지시와 부딪히면 따르지 않고 이유를 보고에 적는다.
+2. 이 첫 출력의 lifecycle을 편집하기 전에 처리한다(아래 "lifecycle").
+3. 고치기 전에 바꿀 심볼의 호출 관계와 영향 범위를 코드 그래프로 확인한다(`codegraph` MCP, Codex는 `orai search --in code`). 그래프가 없으면 `rg`와 원문 읽기로 한다.
+4. 남은 task마다 반복한다.
+   1. 출력의 `sourcePath`와 `line`에 있는 체크박스가 그 task인지 확인한다. 다르면 apply 지시를 다시 실행해 새 위치를 쓴다.
+   2. 아래 "테스트 우선"으로 구현한다. 바꾸는 범위는 그 task에 필요한 만큼만 둔다.
+   3. 그 동작이 다 구현됐을 때만 그 위치의 `- [ ]`를 `- [x]`로 바꾼다.
+   4. `openspec instructions apply --change <변경> --json`을 다시 실행해 진행률이 바뀌었는지 확인하고 다음 task로 간다.
+5. 마지막 출력이 `all_done`이면 `lifecycle.completed`를 처리하고 "검증"을 한 뒤 아래 "보고 틀"의 완료로 회신한다. 무엇을 보내고 턴을 끝내는지는 "받은 메시지별 턴 끝" 표를 따른다.
+
+### 멈출 때
+
+아래 중 하나면 멈춘다. 역할 세션에서는 메시지 없이 멈추지 않는다. 오른쪽 메시지를 아래 "보고 틀"의 멈춤 본문으로 보낸 뒤 턴을 끝낸다. 역할 세션 밖에서는 같은 내용을 사용자에게 묻는다.
+
+| 멈춤 조건 | 역할 세션에서 보내는 것 |
+|---|---|
+| task가 불명확하다 | 맡긴 역할에 `orai send <역할> --kind question --thread change/<이름>` |
+| 구현 중 설계 문제를 찾았다 | 계획 수정안을 적어 맡긴 역할에 `--kind question`. 스펙의 동작이나 방향을 바꿔야 하면 리더에게 `--kind decision --thread decision/<주제>`. 승인되면 "계획 수정"부터 한다 |
+| 스펙과 tasks 밖의 일이 필요하거나, 맞추려고 동작을 빼거나 줄이거나 미루거나 예외를 두고 싶다 | 늘어난 범위를 적어 맡긴 역할에 `--kind question`. 조용히 흡수하지 않는다 |
+| 오류나 막힘(`blocked`, `lifecycleError` 포함) | `orai todo block <받은-ID> '이유와 필요한 것'` |
+| 사람이 멈추라고 한다 | 따르고, 받은 todo에 `orai todo block <받은-ID> '멈춘 이유와 진행률'` |
+
+답을 받으면 1번부터 다시 한다.
+
+### lifecycle
+
+apply 출력에 `lifecycle`(`before`, `completed`, `handling`)이나 `lifecycleError`가 있으면 프로젝트가 `openspec/config.yaml`에 선언한 동작이다. 둘 다 없으면 lifecycle 단계를 건너뛴다(OpenSpec 2.2 이하도 같다).
+
+- 처음 읽은 출력의 것만 쓴다. 진행률을 보려고 다시 실행한 출력의 `lifecycle`은 무시한다. `openspec lifecycle actions`로 따로 찾지 않는다.
+- `lifecycleError`: `issues`와 `fix`를 알리고 파일을 바꾸기 전에 멈춘다(위 표의 오류).
+- `lifecycle.before`: 편집하기 전에 한 번, `handling`대로 처리한다.
+- `lifecycle.completed`: task가 모두 끝나 `all_done`일 때 한 번 처리한다. 멈췄거나 `blocked`이면 lifecycle을 처리하지 않는다.
+- `mode`: `auto`는 지시대로 바로 한다. `suggest`는 원문이 "제안하고 답을 기다린다"다. 역할 세션에서는 동작의 제목과 설명을 맡긴 역할(없으면 리더)에게 `--kind question`으로 보내고, 답을 받을 때까지 그 동작과 뒤의 동작을 하지 않는다.
+- 동작이 하는 일은 그 동작의 `instructions`가 정한다. `completed` 동작이 "받은 메시지별 턴 끝" 표의 메시지와 같은 일(예: 매니저에게 검토 요청)이면 lifecycle을 따르고 한 번만 보낸다.
+
+### 지킬 것
+
+- 끝나거나 막힐 때까지 이어서 한다. 수락이나 중간 보고만 보내고 턴을 끝내지 않는다.
+- 시작하기 전에 `contextFiles`를 모두 읽는다. 파일 이름을 짐작하지 않는다.
+- 모호한 task는 구현하기 전에 멈추고 묻는다.
+- 오류, 막힘, 불명확한 요구에서 멈춘다. 추측하지 않는다.
+- 스펙보다 많은 일이 필요하면 늘어난 범위를 알리고 멈춘다. 스펙의 동작을 조용히 줄이거나 미루거나 단순화해 없애지 않는다.
+- 그 동작이 다 구현됐을 때만 `[x]`로 바꾼다. 일부만 했거나 미룬 task는 체크하지 않는다.
+- task를 끝내면 바로 `sourcePath`·`line`의 체크박스를 바꾼다.
+- `context`와 `operationGuidance`를 완료의 근거로 쓰지 않는다. CLI가 정한 `blocked`·`all_done` 판정을 넘기지 않는다.
+
+### 보고 틀
+
+`orai todo`가 첫 줄과 `상태:` 줄을 붙인다. `orai send`로 보내는 question·decision에는 첫 줄 `change: <이름> task: <번호>`를 직접 적는다.
+
+완료(`orai todo done <받은-ID> --file <보고>`)는 이 머리 뒤에 아래 "보고 형식"의 항목을 잇는다.
+
+```
+진행: 7/7
+이번에 끝낸 task: 1.1, 1.2, 2.1
+```
+
+멈춤(`orai todo block`, question, decision):
+
+```
+진행: 4/7
+문제: <무엇이 막혔고 왜>
+선택지: 1. <안> 2. <안> 3. 다른 방법
+추천: <번호와 근거>
+```
 
 ### 테스트 우선
 
@@ -104,19 +178,21 @@
 
 1. `openspec validate <변경> --type change --strict`
 2. 델타의 시나리오마다 구현 위치와 통과한 테스트를 댄다. REMOVED는 동작이 사라졌는지, RENAMED는 동작이 그대로인지 확인한다.
-3. design의 결정과 구현을 대조한다. 확인하지 못한 항목은 통과로 세지 않고 "미검증"으로 보고하고 이슈로 남긴다.
+3. design의 결정과 구현을 대조한다.
 4. 전체 검사와 `orai doctor`를 실행한다.
+
+실행하지 않았거나 근거가 없는 확인은 통과로 세지 않는다. 그 칸에는 `미검증(<이유>)`을 적고 이슈로 남긴다. 건너뛴 확인이 하나라도 있으면 보관할 준비가 됐다고 하지 않고, 건너뛴 확인과 이유를 모두 적는다. 검증이 끝나면 "받은 메시지별 턴 끝" 표의 다음 메시지를 보낸다.
 
 ## 보관
 
 `openspec archive`로만 한다. 본 스펙에 손으로 합치거나 change 폴더를 `mv`로 옮기지 않는다.
 
-1. 최신 기준 브랜치에서 한다. `openspec instructions archive --change <변경> --json`의 안내를 따른다.
+1. 최신 기준 브랜치에서 한다. `openspec instructions archive --change <변경> --json`의 안내를 따른다. 출력에 `lifecycleError`가 있으면 `issues`와 `fix`를 알리고 보관하지 않는다. `lifecycle.before`는 보관하기 전에 한 번, `lifecycle.completed`는 보관이 끝난 뒤 한 번 처리한다(규칙은 구현 절의 "lifecycle"과 같다).
 2. MODIFIED 요구마다 `openspec show <변경> --type change --diff`로 현재 본 스펙과 대조한다. 이 변경과 무관한 문장이 되돌아가면 현재 본 스펙을 기준으로 델타를 다시 쓴다.
 3. 먼저 `--yes` 없이 `openspec archive <변경> --json`을 실행하고 `status`의 `code`로 정한다.
    - 오류 없음: 보관이 끝났다.
    - `archive_confirmation_required`: task가 모두 끝났고 스펙 갱신 확인만 남았다. `openspec archive <변경> --json --yes`로 다시 실행한다.
-   - `archive_tasks_incomplete`: 열린 task를 보여 주고 멈춘다. 사용자가 그대로 보관하라고 할 때만 `--yes`를 붙인다.
+   - `archive_tasks_incomplete`: 열린 task를 보여 주고 멈춘다(역할 세션은 맡긴 역할이나 리더에게 `question`으로 알린다). 사용자가 그대로 보관하라고 할 때만 `--yes`를 붙인다.
    - 그 밖: 원인을 고친다.
 4. `openspec validate --specs --strict`와 `git diff -- openspec/`로 결과를 확인한다.
 
@@ -158,7 +234,7 @@
 |---|---|---|
 | 1. 스펙 | 리더 | change에 구현할 흐름과 기능, 확인할 사항을 시나리오로 정하고 커밋한다. 매니저에게 `orai todo`로 넘긴다 |
 | 2. 배정 | 매니저 | 엔지니어에게 `orai todo`로 맡긴다 |
-| 3. 수락 | 엔지니어 | 받은 `todo`에 바로 `orai todo accept <ID>`나 `orai todo reject <ID> '이유'`로 회신한다 |
+| 3. 수락 | 엔지니어 | 받은 `todo`에 바로 `orai todo accept <ID>`나 `orai todo reject <ID> '이유'`로 회신한다. 수락했으면 같은 턴에 4단계로 이어간다 |
 | 4. 설계 검토 | 엔지니어 → 매니저 | change의 design에 기술 설계와 테스트 설계(시나리오마다 어떤 테스트로 확인하는지)를 쓰고, 실패하는 테스트를 커밋한 뒤 `orai review <매니저> <이름>`으로 보낸다. 매니저는 시나리오와 확인 사항이 빠짐없이 테스트되는지 보고 `orai review approve|changes <ID>`로 회신한다 |
 | 5. 구현 | 엔지니어 | 검토가 끝난 뒤 구현한다. 서로 다른 파일을 건드리는 독립된 task는 서브에이전트에 나눠 맡기고, 결과는 직접 읽고 전체 검사로 확인한다 |
 | 6. 완료 | 엔지니어 | 받은 `todo`에 `orai todo done <ID> --file <보고>`로 보고 형식의 완료를 회신한다 |
@@ -169,13 +245,31 @@
 - **요청은 닫고 넘어간다**: 단계마다 받은 요청에는 닫는 답(질문은 `reply`, todo는 `todo done|reject`, 검토는 `review approve|changes`)을 보내고, 턴을 끝내기 전에 `orai inbox --open`과 `--open --sent`를 본다. 표와 규칙은 [../SKILL.md](../SKILL.md)의 "요청 닫기"에 있다.
 - **리더가 사용자일 때**: 역할 세션에서 `orai send user …`로 보낸다. 사용자는 `orai inbox --as user`로 받고 `orai reply <ID> --as user`로 답한다.
 
+### 받은 메시지별 턴 끝
+
+받은 메시지마다 이 턴에 할 일을 끝내고 마지막 칸의 메시지를 보낸 뒤에 턴을 끝낸다. 보내기 전에 막히면 구현 절의 "멈출 때"대로 메시지를 보낸 뒤 끝낸다. 마지막 칸을 보냈으면 답을 기다리며 턴을 쓰지 않는다. 답은 오라이가 알린다.
+
+| 역할 | 받은 메시지 | 이 턴에 할 일 | 보낸 뒤 턴을 끝낼 메시지 |
+|---|---|---|---|
+| 매니저 | 리더의 todo(change) | 수락하고 change 계획을 읽는다. 시나리오나 확인 사항이 빠졌으면 리더에게 묻는다 | 엔지니어에게 `orai todo <엔지니어> <이름>:<번호>` (리더의 todo는 8단계에서 닫는다) |
+| 엔지니어 | 매니저의 todo | 수락하고 원문을 읽은 뒤 design에 기술·테스트 설계를 쓰고 실패하는 테스트를 커밋한다 | `orai review <매니저> <이름>` |
+| 매니저 | 검토 요청(설계) | 시나리오와 확인 사항마다 테스트가 있는지 대조한다 | `orai review approve <ID>` 또는 `orai review changes <ID> '고칠 것'` |
+| 엔지니어 | 검토 승인 | 구현을 끝나거나 막힐 때까지 하고 검증한다 | `orai todo done <받은-ID> --file <보고>` (막히면 "멈출 때"의 메시지) |
+| 엔지니어 | 수정 요청 | 고치고 커밋한다 | `orai review <매니저> <이름> --again <판정-ID>` |
+| 매니저 | 완료 회신 | 시나리오와 확인 사항마다 검수한다. 다 됐으면 병합하고 보관한다 | 빠진 것은 엔지니어에게 `orai todo`, 다 됐으면 리더의 todo에 `orai todo done <ID> --file <보고>` |
+| 누구나 | 질문(`question`) | 답을 찾는다 | `orai reply <ID> '답'` |
+| 맡긴 쪽 | 막힘·질문·결정 요청 | 필요한 것을 주거나 정한다. 혼자 정할 수 없으면 리더에게 올린다 | `orai reply <ID>` 또는 리더에게 `--kind decision` |
+| 맡긴 쪽 | 수락 회신 | 할 일이 없다 | 없음 |
+
+세션을 다시 열었거나 어디까지 했는지 모를 때는 `orai inbox --open`, `orai todo list`, `openspec list --json`으로 지금 위치를 보고 이 표의 다음 단계를 정한다. 역할 지침의 권한 안이면 묻지 않고 바로 한다.
+
 ### 메시지 형식
 
 `orai todo`와 `orai review`가 아래 형식(kind, thread, 첫 줄, `상태:`·`판정:` 줄)을 쓴다. 본문에는 내용만 적는다. `orai send --kind ...`로 직접 보낼 때도 같은 형식을 지킨다.
 
 - **thread**: change에 관한 메시지는 `change/<이름>` thread로 주고받는다. change 없이 맡기는 일은 `todo/<짧은 이름>`이다. `reply`는 원본의 thread를 따라간다.
 - **첫 줄**: 맡길 때와 답할 때 본문 첫 줄에 `change: <이름> task: 1.2`처럼 적는다. 번호는 `tasks.md`에 적힌 것이다. `openspec instructions apply`가 주는 순서 id(1, 2, 3)를 쓰지 않는다. change가 없으면 `todo: <짧은 이름>`이고 둘째 줄부터 완료 조건을 적는다.
-- **상태**: `todo`에 대한 회신은 첫 줄 다음 줄에 `상태: 수락`, `상태: 반려`, `상태: 막힘`, `상태: 완료` 중 하나를 적는다. 회신의 kind는 `status`다. 수락 회신은 알림이 가지 않고, 맡긴 쪽이 다음에 알림을 받을 때 함께 실린다. 수락을 기다리며 턴을 쓰지 않는다. 내가 받고 보낸 todo의 마지막 상태는 `orai todo list`로 본다.
+- **상태**: `todo`에 대한 회신은 첫 줄 다음 줄에 `상태: 수락`, `상태: 반려`, `상태: 막힘`, `상태: 완료` 중 하나를 적는다. 회신의 kind는 `status`다. 수락 회신은 알림이 가지 않고, 맡긴 쪽이 다음에 알림을 받을 때 함께 실린다. 맡긴 쪽은 수락을 기다리며 턴을 쓰지 않는다. 받은 쪽은 수락만 보내고 턴을 끝내지 않는다(아무도 다시 깨우지 않는다). 내가 받고 보낸 todo의 마지막 상태는 `orai todo list`로 본다.
 - **판정**: 검토 요청의 첫 줄은 `change: <이름> commit: <SHA>`이고, 회신은 둘째 줄에 `판정: 승인` 또는 `판정: 수정 요청`을 적는다. 고친 뒤 다시 요청할 때는 `orai review <매니저> <이름> --again <판정-ID>`로 보낸다.
 - **순서**: change 안에서는 task 순서를 따른다. change 사이의 선후는 `.openspec.yaml`의 `x-after`에 목록(`[<선행 change>]`)으로 적고, 선행 change가 보관된 뒤에 맡긴다. OpenSpec은 이 값을 강제하지 않으므로 맡기기 전에 `openspec list`로 확인한다.
 

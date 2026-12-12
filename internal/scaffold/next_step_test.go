@@ -150,7 +150,7 @@ func TestLifecycleActionsAreFollowedOnce(t *testing.T) {
 // 시나리오: 건너뛴 확인
 func TestVerifyNeverScoresASkippedCheckAsPassing(t *testing.T) {
 	verify := section(t, "skill-workflow.md", "검증")
-	mustContain(t, "verify", verify, "통과로 세지 않는다", "`미검증(<이유>)`", "보관할 준비가 됐다고 하지 않는다")
+	mustContain(t, "verify", verify, "통과로 세지 않는다", "`미검증(<이유>)`", "보관할 준비가 됐다고 하지 않")
 }
 
 // The notice names every OpenSpec release the workflow text was adapted from.

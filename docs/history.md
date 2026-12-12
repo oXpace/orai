@@ -269,6 +269,14 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - **한계**: 묶음 안의 중첩 저장소·서브모듈 문서와, 묶음 폴더 전체가 git 무시 대상인 경우의 문서는 자동 sync가 보지 않는다. git 목록이 한 번 성공한 묶음에서 git이 실패하면 그 회차를 건너뛰고 로그에 남긴다.
 - **하지 않은 것**: 역할마다 따로 확인하는 것(#44, 이제 핸들 비용이 없어 확인 비용만 역할 수만큼 든다), doctor의 핸들 진단과 자동 sync만 끄는 설정(#47). 메일함 감시도 kqueue를 쓰지만 핸들은 읽지 않은 메시지 수만큼이고 읽으면 풀린다(300통에 310개, drain 뒤 10개).
 
+## 작업을 다음 단계로 잇는 문구 (0.11.0)
+
+사용자 요청(2026-12-08)이다. 역할이 수락만 하거나 계획을 쓰고 아무에게도 보내지 않아 흐름이 끊기는 원인을 문구에서 고쳤다(change `carry-work-to-next-step`, 분석 `.agents/notes/handoff-stall-analysis.md`).
+
+- **원천**: OpenSpec 2.3.0(MIT, Copyright (c) 2025 FISSION AI INC)의 npm 패키지 `dist/core/templates/workflows/`의 apply-change.js, propose.js, continue-change.js, verify-change.js, router.js, archive-change.js와 `dist/core/lifecycle.js`의 `describeHandling`. apply의 반복("loop until done or blocked"), 멈춤 조건 5개, Guardrails, 출력 틀, propose의 계획 경계와 handoff, verify의 "건너뛴 확인은 통과가 아니다", lifecycle 처리 규칙을 번역해 `references/workflow.md`에 옮겼다. 원문이 사용자에게 묻고 기다리는 곳은 역할 세션에서 Orai 메시지로 바꿨고, 바꾼 표는 change의 design D1에 있다.
+- **쓰지 않은 것**: continue의 "산출물 하나 만들고 멈춤"은 역할 세션에서 쓰지 않는다고 적었다.
+- **lifecycle 모양**: 설치본 OpenSpec 2.4.0으로 임시 폴더에서 `instructions apply --json`의 `lifecycle.before`·`completed`·`handling`과 `all_done`일 때도 같은 필드가 실리는 것을 확인했다.
+
 ## 검증 기록
 
 ### 2026-11-30, `orai job`과 `orai todo`·`orai review` (macOS, 0.8.0 개발 중)

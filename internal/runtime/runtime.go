@@ -134,7 +134,7 @@ func Kickoff(p *project.Project, role config.Role, resumed bool) string {
 		}
 		steps := append(own,
 			"`orai inbox`로 받은 메시지를 확인한다.",
-			"메시지가 없으면 하던 작업을 이어간다. 할 일이 없으면 턴을 끝낸다.")
+			"메시지가 없으면 하던 작업을 이어간다. "+turnEnd+" 할 일이 없으면 턴을 끝낸다.")
 		return numbered([]string{fmt.Sprintf("Orai `%s` 역할 세션을 다시 열었다.", role.Name), ""}, steps) +
 			"\n지침은 바뀌었거나 기억나지 않을 때만 다시 본다 (프로젝트 폴더 " + p.Root + " 기준): " + docs + "\n"
 	}
@@ -161,9 +161,14 @@ func Kickoff(p *project.Project, role config.Role, resumed bool) string {
 	steps := append([]string{"위 문서를 읽는다."}, own...)
 	steps = append(steps,
 		"`orai inbox`로 받은 메시지를 확인한다.",
-		"처리할 것이 없으면 다른 일을 찾지 말고 턴을 끝낸다. 새 메시지는 오라이가 알린다.")
+		"받은 요청은 수락 회신만 보내고 턴을 끝내지 않는다. 같은 턴에 다음 단계로 이어가 그 단계의 메시지를 보낸다(Orai 사용법의 references/workflow.md \"받은 메시지별 턴 끝\").",
+		turnEnd+" 처리할 것이 없으면 다른 일을 찾지 말고 턴을 끝낸다. 새 메시지는 오라이가 알린다.")
 	return numbered(lines, steps)
 }
+
+// turnEnd is the check before a role ends its turn: an accepted todo stays open, so the
+// test is whether each received request got its next message, not whether none is open.
+const turnEnd = "턴을 끝내기 전에 `orai inbox --open`으로 받은 요청마다 다음 메시지(검토 요청, 완료, 반려, 막힘, 질문, 결정 요청)를 보냈는지 확인한다."
 
 // numbered appends steps to lines as a numbered list and joins everything.
 func numbered(lines, steps []string) string {
