@@ -665,3 +665,76 @@ func TestTodoBatchHandsOverSeveralTodos(t *testing.T) {
 		t.Fatalf("batch with a recipient: %+v", r)
 	}
 }
+
+// Contract tests for track-requests-per-recipient (openspec work-actions, message-commands).
+func TestTodoToSeveralAndPartialDelivery(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	if err := os.MkdirAll(filepath.Join(p.Root, "openspec", "changes", "add-x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asRole(t, p, "lead")
+	root := mail.Root(p.MailRoot())
+
+	// 시나리오: 두 역할에 같은 todo
+	r := run("", "todo", "dev,user", "add-x:1.2", "--json")
+	var sent mail.SendResult
+	if r.code != 0 || json.Unmarshal([]byte(r.out), &sent) != nil || strings.Join(sent.To, ",") != "dev,user" {
+		t.Fatalf("todo to two: %+v", r)
+	}
+	for _, who := range []string{"dev", "user"} {
+		msg, err := root.Original(who, sent.ID)
+		if err != nil || msg.Header.Thread != "change/add-x" || !strings.HasPrefix(msg.Body, "change: add-x task: 1.2\n") {
+			t.Fatalf("%s: %+v %v", who, msg, err)
+		}
+	}
+	if r := run("", "todo", "dev,nobody", "add-x"); r.code != 2 {
+		t.Fatalf("unknown recipient: %+v", r)
+	}
+
+	// 시나리오: 일부만 배달됐다 — user's inbox cannot be written.
+	tmp := filepath.Join(p.MailRoot(), "agents", "user", "inbox", "tmp")
+	if os.Getuid() == 0 {
+		t.Skip("permissions do not stop root")
+	}
+	if err := os.Chmod(tmp, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(tmp, 0o700) })
+	r = run("", "send", "dev,user", "--thread", "t", "--kind", "todo", "hi", "--json")
+	var partial mail.SendResult
+	if r.code != 1 || json.Unmarshal([]byte(r.out), &partial) != nil || partial.Delivery == nil ||
+		strings.Join(partial.Delivery.Delivered, ",") != "dev" || partial.Delivery.Failed != "user" {
+		t.Fatalf("partial send: %+v", r)
+	}
+	undelivered, err := work.LoadUndelivered(undeliveredPath(p, "lead"))
+	if err != nil || strings.Join(undelivered[partial.ID], ",") != "user" {
+		t.Fatalf("undelivered %v %v", undelivered, err)
+	}
+	if r := run("", "send", "dev,user", "--thread", "t", "hi"); r.code != 1 || !strings.Contains(r.out, "delivered to dev") ||
+		!strings.Contains(r.out, "not to user") {
+		t.Fatalf("partial send text: %+v", r)
+	}
+
+	// 시나리오: 여러 수신자 항목이 일부만 배달됐다
+	list := `[{"to":"dev,user","name":"check-b","body":"확인"}]`
+	r = run(list, "todo", "--batch", "-", "--json")
+	var first []work.BatchResult
+	if r.code != 1 || json.Unmarshal([]byte(r.out), &first) != nil || first[0].Result != "partial" || first[0].Delivery == nil {
+		t.Fatalf("partial batch: %+v", r)
+	}
+	os.Chmod(tmp, 0o700)
+	devBefore, _ := root.Pending("dev")
+	r = run(list, "todo", "--batch", "-", "--json")
+	var again []work.BatchResult
+	if r.code != 0 || json.Unmarshal([]byte(r.out), &again) != nil || again[0].Result != "sent" || again[0].To != "user" {
+		t.Fatalf("batch again: %+v", r)
+	}
+	if devAfter, _ := root.Pending("dev"); len(devAfter) != len(devBefore) {
+		t.Fatalf("dev got the todo twice: %v → %v", devBefore, devAfter)
+	}
+	if r := run(list, "todo", "--batch", "-"); r.code != 0 || !strings.HasPrefix(r.out, "skipped") {
+		t.Fatalf("batch third: %+v", r)
+	}
+}

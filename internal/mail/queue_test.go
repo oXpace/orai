@@ -452,3 +452,38 @@ func TestSendRefusesAMessageOverTheLimitBeforeDelivery(t *testing.T) {
 		t.Fatalf("reply: %v", err)
 	}
 }
+
+// 시나리오: 일부만 배달됐다
+func TestSendReportsAPartialDelivery(t *testing.T) {
+	root := newRoot(t, "lead", "a", "b", "c")
+	real := deliverTo
+	t.Cleanup(func() { deliverTo = real })
+	deliverTo = func(r Root, handle, name string, data []byte) error {
+		if handle == "b" {
+			return errors.New("disk full")
+		}
+		return real(r, handle, name, data)
+	}
+	result, err := root.Send("lead", []string{"a", "b", "c"}, "hi", SendOptions{Thread: "t"})
+	var partial *PartialDeliveryError
+	if !errors.As(err, &partial) || !strings.Contains(err.Error(), "already delivered to a") {
+		t.Fatalf("err %v", err)
+	}
+	d := result.Delivery
+	if result.ID == "" || d == nil || strings.Join(d.Delivered, ",") != "a" || d.Failed != "b" ||
+		strings.Join(d.Pending, ",") != "c" || !strings.Contains(d.Error, "disk full") || partial.Result.ID != result.ID {
+		t.Fatalf("result %+v delivery %+v", result, d)
+	}
+	if got, _ := root.Pending("a"); len(got) != 1 || got[0] != result.ID {
+		t.Fatalf("a got %v", got)
+	}
+	// The sender keeps its copy: the request was delivered to someone.
+	if _, err := os.Stat(filepath.Join(root.box("lead", "outbox/sent"), result.ID+".md")); err != nil || !result.Outbox.Written {
+		t.Fatalf("outbox copy: %v %+v", err, result.Outbox)
+	}
+	// Failing on the first recipient delivers nothing and leaves nothing.
+	deliverTo = func(Root, string, string, []byte) error { return errors.New("no") }
+	if result, err := root.Send("lead", []string{"a", "c"}, "hi", SendOptions{Thread: "t"}); err == nil || errors.As(err, &partial) || result.ID != "" {
+		t.Fatalf("first failed: %+v %v", result, err)
+	}
+}
