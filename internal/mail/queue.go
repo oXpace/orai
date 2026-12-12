@@ -137,11 +137,49 @@ type SendResult struct {
 	Thread     string       `json:"thread"`
 	To         []string     `json:"to"`
 	Kind       string       `json:"kind,omitempty"`
+	// Delivery is set when only some recipients got the message (AMQ's field).
+	Delivery *Delivery `json:"delivery,omitempty"`
 }
+
+// Delivery reports a message delivered to some recipients only, as AMQ's send --json
+// does: who got it, the one whose delivery failed, and who was not tried after that.
+type Delivery struct {
+	Delivered []string `json:"delivered"`
+	Failed    string   `json:"failed,omitempty"`
+	Pending   []string `json:"pending"`
+	Error     string   `json:"error"`
+}
+
+// Undelivered lists the recipients that did not get the message.
+func (d *Delivery) Undelivered() []string {
+	if d == nil {
+		return nil
+	}
+	return append([]string{d.Failed}, d.Pending...)
+}
+
+// PartialDeliveryError is a send that reached some recipients but not all. Result is the
+// message as sent, with its Delivery; nothing is sent again.
+type PartialDeliveryError struct {
+	Result SendResult
+	Err    error
+}
+
+func (e *PartialDeliveryError) Error() string {
+	d := e.Result.Delivery
+	return fmt.Sprintf("deliver %s to %s: %v (already delivered to %s)", e.Result.ID, d.Failed, e.Err, strings.Join(d.Delivered, ", "))
+}
+
+func (e *PartialDeliveryError) Unwrap() error { return e.Err }
+
+// deliverTo publishes one copy; a variable so tests can fail a recipient.
+var deliverTo = Root.deliver
 
 type SendOptions struct {
 	Kind, Thread, Subject string
 	Refs                  []string
+	// Labels are AMQ's message labels.
+	Labels []string
 	// Notify is "passive" for a message that need not wake the recipient (AMQ's field);
 	// "" wakes.
 	Notify string
@@ -171,7 +209,7 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 	msg := Message{Header: Header{
 		Schema: schema, ID: NewID(now), From: from, To: to, Thread: thread, Subject: opt.Subject,
 		Created: now.UTC().Format(time.RFC3339Nano), Refs: opt.Refs, Priority: defaultPriority(opt.Kind), Kind: opt.Kind,
-		Notify: opt.Notify,
+		Notify: opt.Notify, Labels: opt.Labels,
 	}, Body: body}
 	data, err := msg.Marshal()
 	if err != nil {
@@ -184,13 +222,18 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 	}
 	name := msg.Header.ID + ".md"
 	var delivered []string
-	for _, recipient := range to {
-		if err := r.deliver(recipient, name, data); err != nil {
-			if len(delivered) > 0 {
-				// Some got it: say so, so one delivery is never read as all of them.
-				return SendResult{}, fmt.Errorf("deliver %s to %s: %w (already delivered to %s)", msg.Header.ID, recipient, err, strings.Join(delivered, ", "))
+	var failure error
+	var delivery *Delivery
+	for i, recipient := range to {
+		if err := deliverTo(r, recipient, name, data); err != nil {
+			if len(delivered) == 0 {
+				return SendResult{}, fmt.Errorf("deliver %s to %s: %w", msg.Header.ID, recipient, err)
 			}
-			return SendResult{}, fmt.Errorf("deliver %s to %s: %w", msg.Header.ID, recipient, err)
+			// Some got it: report who did and who did not, so one delivery is never
+			// read as all of them, and keep the sender's copy below.
+			failure = err
+			delivery = &Delivery{Delivered: delivered, Failed: recipient, Pending: append([]string{}, to[i+1:]...), Error: err.Error()}
+			break
 		}
 		delivered = append(delivered, recipient)
 		if recipient == from {
@@ -202,10 +245,15 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 		}
 	}
 	result := SendResult{ID: msg.Header.ID, Kind: msg.Header.Kind, Root: string(r), SourceRoot: string(r), Session: r.session(),
-		Subject: opt.Subject, Thread: thread, To: to, Outbox: OutboxResult{Written: true}}
-	// Audit copy in the sender's outbox; delivery already succeeded, so report instead of failing.
+		Subject: opt.Subject, Thread: thread, To: to, Outbox: OutboxResult{Written: true}, Delivery: delivery}
+	// Audit copy in the sender's outbox; delivery already succeeded, so report instead of
+	// failing. A partial delivery keeps it too: the open-request list and a batch run
+	// again read the sender's copies (AMQ writes none here).
 	if err := state.AtomicWrite(filepath.Join(r.box(from, "outbox/sent"), name), data, 0o600); err != nil {
 		result.Outbox = OutboxResult{Error: err.Error()}
+	}
+	if failure != nil {
+		return result, &PartialDeliveryError{Result: result, Err: failure}
 	}
 	return result, nil
 }

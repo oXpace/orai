@@ -275,7 +275,10 @@ piped stdin; it is sent as written, never run.
                         a review verdict. 수락 and 막힘 are shown, and close nothing
   inbox --open --sent   the requests you sent that wait for an answer. A todo or review
                         request sent to several closes when each recipient has closed it;
-                        until then the status names who is left
+                        until then the status gives each recipient's state (--json:
+                        recipients[] with name, status, closed, answered_at). A recipient
+                        a partial send missed shows as 배달 안 됨 and is not waited for.
+                        An answer labelled done, merged, closed or wontfix (AMQ) closes too
   --kind, --thread, --before, --since, --limit
                         narrow --open (W is a date such as 2026-12-01 or an age such as
                         14d; --limit keeps the oldest N)
@@ -1087,13 +1090,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			return 1, err
 		}
 		result, err := root.Send(me, targets, body, mail.SendOptions{Kind: o.get("kind"), Thread: o.get("thread")})
-		if err != nil {
-			return 1, err
-		}
-		if !o.flag("json") {
-			return 0, printSent(stdout, "sent", result, o.get("kind"))
-		}
-		return 0, printJSON(stdout, result)
+		return sentOutcome(p, me, result, err, o.flag("json"), stdout, "sent", o.get("kind"))
 	default: // reply
 		if o.has("thread") {
 			// --thread picks the latest message received on it; the ID is not given.

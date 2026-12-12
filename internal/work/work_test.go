@@ -57,7 +57,7 @@ func TestAssignWritesKindThreadAndFirstLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent, err := Assign(root, "manager", "engineer", ref, "시나리오: 병합 전 진행")
+	sent, err := Assign(root, "manager", []string{"engineer"}, ref, "시나리오: 병합 전 진행")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,10 +67,10 @@ func TestAssignWritesKindThreadAndFirstLine(t *testing.T) {
 		t.Fatalf("got %+v %q", msg.Header, msg.Body)
 	}
 	name, _ := NameRef("fix-ci")
-	if _, err := Assign(root, "manager", "engineer", name, " "); !isUsage(err) {
+	if _, err := Assign(root, "manager", []string{"engineer"}, name, " "); !isUsage(err) {
 		t.Fatalf("a todo without a change needs its conditions: %v", err)
 	}
-	sent, err = Assign(root, "manager", "engineer", name, "CI가 통과한다")
+	sent, err = Assign(root, "manager", []string{"engineer"}, name, "CI가 통과한다")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestCheckChangeNeedsTheChangeInTheWorktree(t *testing.T) {
 func TestAnswersCarryTheFirstLineAndState(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x:1.2")
-	todo, _ := Assign(root, "manager", "engineer", ref, "")
+	todo, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	if _, err := Answer(root, "engineer", todo.ID, "reject", ""); !isUsage(err) {
 		t.Fatalf("reject without a reason: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestAnswersCarryTheFirstLineAndState(t *testing.T) {
 func TestListReadsOnlyTheOwnMailbox(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x")
-	todo, _ := Assign(root, "manager", "engineer", ref, "")
+	todo, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	items, err := List(root, "manager", true, nil)
 	if err != nil || len(items) != 1 || items[0].Direction != "sent" || items[0].State != Pending {
 		t.Fatalf("got %+v %v", items, err)
@@ -203,7 +203,7 @@ func TestReviewPinsTheCommitAndNeedsACleanWorktree(t *testing.T) {
 func TestTodoToOneselfIsFiledAsReceived(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := NameRef("wait-device")
-	if _, err := Assign(root, "engineer", "engineer", ref, "기기가 비면 시작"); err != nil {
+	if _, err := Assign(root, "engineer", []string{"engineer"}, ref, "기기가 비면 시작"); err != nil {
 		t.Fatal(err)
 	}
 	if pending, _ := root.Pending("engineer"); len(pending) != 0 {
@@ -219,7 +219,7 @@ func TestTodoToOneselfIsFiledAsReceived(t *testing.T) {
 func TestAnswersCarryAReadableSubject(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x:1.2")
-	todo, _ := Assign(root, "manager", "engineer", ref, "")
+	todo, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	if todo.Subject != "change: add-x task: 1.2" {
 		t.Fatalf("todo subject %q", todo.Subject)
 	}
@@ -249,8 +249,8 @@ func openIDs(t *testing.T, root mail.Root, me string, sent bool, closed map[stri
 func TestUnansweredCountsOpenRequestsByKind(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x")
-	todo, _ := Assign(root, "manager", "engineer", ref, "")
-	Assign(root, "manager", "engineer", ref, "")
+	todo, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
+	Assign(root, "manager", []string{"engineer"}, ref, "")
 	root.Send("manager", []string{"engineer"}, "change: add-x commit: abc1234", mail.SendOptions{Kind: "review_request"})
 	root.Send("manager", []string{"engineer"}, "자유 형식 todo", mail.SendOptions{Kind: "todo"})
 	root.Send("manager", []string{"engineer"}, "왜?", mail.SendOptions{Kind: "question"})
@@ -290,11 +290,11 @@ func TestTodosCloseOnlyWithAFinalState(t *testing.T) {
 	free, _ := root.Send("manager", []string{"engineer"}, "로그 정리", mail.SendOptions{Kind: "todo", Thread: "task/a"})
 	root.Reply("engineer", free.ID, "했습니다", "")
 	ref, _ := ParseRef("add-x")
-	accepted, _ := Assign(root, "manager", "engineer", ref, "")
+	accepted, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	Answer(root, "engineer", accepted.ID, "accept", "")
-	blocked, _ := Assign(root, "manager", "engineer", ref, "")
+	blocked, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	Answer(root, "engineer", blocked.ID, "block", "권한 필요")
-	refused, _ := Assign(root, "manager", "engineer", ref, "")
+	refused, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	Answer(root, "engineer", refused.ID, "reject", "범위 밖")
 	got := openIDs(t, root, "manager", true, nil)
 	if got[free.ID] != Unverified || got[accepted.ID] != "수락" || got[blocked.ID] != "막힘" || len(got) != 3 {
@@ -402,8 +402,8 @@ func TestMarkClosedKeepsOneRecord(t *testing.T) {
 func TestListHidesClosedTodosUnlessAll(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x")
-	done, _ := Assign(root, "manager", "engineer", ref, "")
-	Assign(root, "manager", "engineer", ref, "")
+	done, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
+	Assign(root, "manager", []string{"engineer"}, ref, "")
 	Answer(root, "engineer", done.ID, "done", "보고")
 	if open, _ := List(root, "manager", false, nil); len(open) != 1 {
 		t.Fatalf("open: %+v", open)
@@ -418,7 +418,7 @@ func TestOnlyAnAcceptanceIsPassive(t *testing.T) {
 	root := newRoot(t)
 	for action, want := range map[string]string{"accept": "passive", "reject": "", "block": "", "done": ""} {
 		ref, _ := ParseRef("add-x:1.1")
-		todo, err := Assign(root, "manager", "engineer", ref, action)
+		todo, err := Assign(root, "manager", []string{"engineer"}, ref, action)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -471,11 +471,11 @@ func TestAMQClosingLabelsCloseARequest(t *testing.T) {
 		}
 	}
 	ref, _ := ParseRef("add-x")
-	done, _ := Assign(root, "manager", "engineer", ref, "")
+	done, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	wontfix, _ := root.Send("manager", []string{"engineer"}, "로그", mail.SendOptions{Kind: "todo", Thread: "task/a"})
 	merged, _ := root.Send("manager", []string{"engineer"}, "change: add-x commit: abc1234", mail.SendOptions{Kind: "review_request", Thread: "change/add-x"})
 	question, _ := root.Send("manager", []string{"engineer"}, "왜?", mail.SendOptions{Kind: "question"})
-	progress, _ := Assign(root, "manager", "engineer", ref, "")
+	progress, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	labelled("engineer", done.ID, "status", "done")
 	labelled("engineer", wontfix.ID, "status", "wontfix")
 	labelled("engineer", merged.ID, "status", "merged")

@@ -140,12 +140,12 @@ func lineAfterFirst(body, prefix string) string {
 	return strings.TrimSpace(strings.TrimPrefix(lines[1], prefix))
 }
 
-// Assign sends a todo about ref.
-func Assign(root mail.Root, me, to string, ref Ref, body string) (mail.SendResult, error) {
+// Assign sends one todo about ref to every recipient in to.
+func Assign(root mail.Root, me string, to []string, ref Ref, body string) (mail.SendResult, error) {
 	if ref.Name != "" && strings.TrimSpace(body) == "" {
 		return mail.SendResult{}, usagef("a todo without a change needs its completion conditions as the body")
 	}
-	return root.Send(me, []string{to}, compose(ref.FirstLine(), "", body),
+	return root.Send(me, to, compose(ref.FirstLine(), "", body),
 		mail.SendOptions{Kind: "todo", Thread: ref.Thread(), Subject: ref.FirstLine()})
 }
 
@@ -267,7 +267,7 @@ func Closed(state string) bool { return state == States["done"] || state == Stat
 // format `orai todo` writes are listed; all=false leaves out done and refused ones. A
 // todo sent to several recipients is done only when each of them closed it (Open's
 // judgment).
-func List(root mail.Root, me string, all bool) ([]Item, error) {
+func List(root mail.Root, me string, all bool, undelivered map[string][]string) ([]Item, error) {
 	received, sent, err := root.Mailbox(me)
 	if err != nil {
 		return nil, err
@@ -295,9 +295,12 @@ func List(root mail.Root, me string, all bool) ([]Item, error) {
 			if state, at := latestState(refs); state != "" {
 				item.State, item.AnsweredAt, closed = state, at, Closed(state)
 			}
+			if _, done, _ := requestStatus(m, refs); done {
+				closed = true // a closing label (AMQ) ends it too
+			}
 			if direction == "sent" && perRecipient(m, me) != nil {
 				// Several recipients: closed only when every one of them closed it.
-				status, done := sentStatus(m, refs, me)
+				status, done, _ := sentStatus(m, refs, me, undelivered[h.ID])
 				closed = done
 				if !done {
 					item.State = status
@@ -335,13 +338,42 @@ type Request struct {
 	Subject   string `json:"subject,omitempty"`
 	Created   string `json:"created"`
 	Status    string `json:"status"`
+	// Recipients judges a sent request for each recipient; received requests have none.
+	Recipients []Recipient `json:"recipients,omitempty"`
+}
+
+// Recipient is one recipient of a sent request: its state (the closing answer's state
+// once closed), whether it closed the request, and when it last answered.
+type Recipient struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Closed     bool   `json:"closed"`
+	AnsweredAt string `json:"answered_at,omitempty"`
+}
+
+// Marks are what this computer knows of requests beyond the mail: the ones marked
+// handled (`orai inbox --close`) and, for sent ones, the recipients a partial delivery
+// missed.
+type Marks struct {
+	Closed      map[string]bool
+	Undelivered map[string][]string
 }
 
 // Statuses of an open request.
 const (
-	NoAnswer   = "답 없음"
-	Unverified = "답 있음, 상태 미확인"
+	NoAnswer    = "답 없음"
+	Unverified  = "답 있음, 상태 미확인"
+	Answered    = "답함"
+	Undelivered = "배달 안 됨"
 )
+
+// closingLabels are the labels AMQ's owner answers close a request with
+// (internal/thread/obligation.go, OwnerCloses), by request kind.
+var closingLabels = map[string][]string{
+	"todo":           {"done", "merged", "closed", "wontfix"},
+	"review_request": {"done", "merged", "closed"},
+	"question":       {"done", "closed"},
+}
 
 // RequestKinds are the kinds a reply is owed to.
 var RequestKinds = []string{"question", "todo", "review_request"}
@@ -357,7 +389,8 @@ var RequestKinds = []string{"question", "todo", "review_request"}
 // and closes when every recipient has closed it. closed are the requests marked handled
 // on this computer (`orai inbox --close`) for this direction. No message is moved and
 // no other mailbox is read.
-func Open(root mail.Root, me string, sent bool, closed map[string]bool) ([]Request, error) {
+func Open(root mail.Root, me string, sent bool, marks Marks) ([]Request, error) {
+	closed := marks.Closed
 	received, outgoing, err := root.Mailbox(me)
 	if err != nil {
 		return nil, err
@@ -384,16 +417,17 @@ func Open(root mail.Root, me string, sent bool, closed map[string]bool) ([]Reque
 		}
 		var status string
 		var done bool
+		var recipients []Recipient
 		if sent {
-			status, done = sentStatus(m, byRef[h.ID], me)
+			status, done, recipients = sentStatus(m, byRef[h.ID], me, marks.Undelivered[h.ID])
 		} else {
-			status, done = requestStatus(m, byRef[h.ID])
+			status, done, _ = requestStatus(m, byRef[h.ID])
 		}
 		if done {
 			continue
 		}
 		r := Request{ID: h.ID, Direction: direction, Kind: h.Kind, Thread: h.Thread, Subject: h.Subject,
-			Created: h.Created, Status: status, With: h.From}
+			Created: h.Created, Status: status, With: h.From, Recipients: recipients}
 		if sent {
 			r.With = strings.Join(h.To, ", ")
 		}
@@ -423,32 +457,52 @@ func perRecipient(m mail.Message, me string) []string {
 }
 
 // sentStatus judges a request me sent: per recipient when it went to several (see
-// perRecipient), otherwise against every answer as requestStatus does.
-func sentStatus(m mail.Message, answers []mail.Message, me string) (string, bool) {
-	to := perRecipient(m, me)
-	if to == nil {
-		return requestStatus(m, answers)
-	}
-	var waiting []string
-	closedCount := 0
-	for _, r := range to {
+// perRecipient), otherwise against every answer as requestStatus does. It also returns
+// each recipient's own state. undelivered are the recipients a partial delivery missed:
+// shown as such and left out of the judgment.
+func sentStatus(m mail.Message, answers []mail.Message, me string, undelivered []string) (string, bool, []Recipient) {
+	var recipients []Recipient
+	var parts []string
+	counted, closedCount := 0, 0
+	for _, name := range recipientsOf(m, me) {
+		if contains(undelivered, name) {
+			recipients = append(recipients, Recipient{Name: name, Status: Undelivered})
+			parts = append(parts, name+" "+Undelivered)
+			continue
+		}
 		var mine []mail.Message
 		for _, a := range answers {
-			if a.Header.From == r {
+			if a.Header.From == name {
 				mine = append(mine, a)
 			}
 		}
-		status, done := requestStatus(m, mine)
+		status, done, at := requestStatus(m, mine)
+		recipients = append(recipients, Recipient{Name: name, Status: status, Closed: done, AnsweredAt: at})
+		parts = append(parts, name+" "+status)
+		counted++
 		if done {
 			closedCount++
-			continue
 		}
-		waiting = append(waiting, r+" "+status)
 	}
-	if closedCount == len(to) {
-		return "", true
+	if perRecipient(m, me) == nil {
+		status, done, _ := requestStatus(m, answers)
+		return status, done, recipients
 	}
-	return fmt.Sprintf("%d명 중 %d명 닫힘 · %s", len(to), closedCount, strings.Join(waiting, " · ")), false
+	if closedCount == counted {
+		return "", true, recipients
+	}
+	return fmt.Sprintf("%d명 중 %d명 닫힘 · %s", counted, closedCount, strings.Join(parts, " · ")), false, recipients
+}
+
+// recipientsOf lists the recipients of a message other than me, once each.
+func recipientsOf(m mail.Message, me string) []string {
+	var to []string
+	for _, r := range m.Header.To {
+		if r != me && !contains(to, r) {
+			to = append(to, r)
+		}
+	}
+	return to
 }
 
 // latestState is the newest state line among answers (any sender), and when it came.
@@ -468,43 +522,60 @@ func latestState(answers []mail.Message) (string, string) {
 	return state, at
 }
 
-// requestStatus judges one request against the answers that refer to it.
-func requestStatus(m mail.Message, answers []mail.Message) (string, bool) {
+// requestStatus judges one request against the answers that refer to it. A closed
+// request's status is the state of the answer that closed it. at is when the latest
+// answer came ("" without one).
+func requestStatus(m mail.Message, answers []mail.Message) (status string, closed bool, at string) {
+	for _, a := range answers {
+		if a.Header.Created > at {
+			at = a.Header.Created
+		}
+	}
+	for _, a := range answers {
+		for _, label := range a.Header.Labels {
+			if contains(closingLabels[m.Header.Kind], label) {
+				return label, true, at
+			}
+		}
+	}
 	line := firstLine(m.Body)
 	switch m.Header.Kind {
 	case "question":
 		for _, a := range answers {
 			if a.Header.Kind == "answer" {
-				return "", true
+				return Answered, true, at
 			}
 		}
 	case "review_request":
 		formatted := reviewLine.MatchString(line)
 		for _, a := range answers {
-			if (formatted && lineAfterFirst(a.Body, verdictLine) != "") || (!formatted && a.Header.Kind == "review_response") {
-				return "", true
+			if verdict := lineAfterFirst(a.Body, verdictLine); formatted && verdict != "" {
+				return verdict, true, at
+			}
+			if !formatted && a.Header.Kind == "review_response" {
+				return Answered, true, at
 			}
 		}
 	case "todo":
 		state, _ := latestState(answers)
 		if Closed(state) {
-			return "", true
+			return state, true, at
 		}
 		if state != "" {
-			return state, false
+			return state, false, at
 		}
 		for _, a := range answers {
 			if a.Header.Kind == "status" {
-				return Unverified, false
+				return Unverified, false, at
 			}
 		}
 	}
-	return NoAnswer, false
+	return NoAnswer, false, at
 }
 
 // Unanswered counts the open requests me received, by kind (Open's judgment).
 func Unanswered(root mail.Root, me string, closed map[string]bool) (map[string]int, error) {
-	open, err := Open(root, me, false, closed)
+	open, err := Open(root, me, false, Marks{Closed: closed})
 	if err != nil {
 		return nil, err
 	}
@@ -586,6 +657,8 @@ type BatchResult struct {
 	ID     string `json:"id,omitempty"`
 	Result string `json:"result"`
 	Reason string `json:"reason,omitempty"`
+	// Delivery is set for a partial result: who got it and who did not.
+	Delivery *mail.Delivery `json:"delivery,omitempty"`
 }
 
 // ParseBatch reads a JSON array of items; an unknown key is an error.
@@ -623,8 +696,10 @@ func (b BatchItem) Ref() (Ref, error) {
 }
 
 // SentTodos indexes the todos me already sent by recipient, thread and first line, so a
-// batch run again sends only what did not go out the first time.
-func SentTodos(root mail.Root, me string) (map[string]string, error) {
+// batch run again sends only what did not go out the first time. A todo to several is
+// indexed for each recipient that got it; undelivered are those a partial delivery
+// missed.
+func SentTodos(root mail.Root, me string, undelivered map[string][]string) (map[string]string, error) {
 	_, sent, err := root.Mailbox(me)
 	if err != nil {
 		return nil, err
@@ -632,15 +707,50 @@ func SentTodos(root mail.Root, me string) (map[string]string, error) {
 	index := map[string]string{}
 	for _, m := range sent {
 		h := m.Header
-		if h.Kind != "todo" || len(h.To) != 1 {
+		if h.Kind != "todo" {
 			continue
 		}
-		key := TodoKey(h.To[0], h.Thread, firstLine(m.Body))
-		if earlier, seen := index[key]; !seen || h.ID < earlier {
-			index[key] = h.ID // the first one sent (IDs start with the UTC time)
+		for _, to := range recipientsOf(m, me) {
+			if contains(undelivered[h.ID], to) {
+				continue
+			}
+			key := TodoKey(to, h.Thread, firstLine(m.Body))
+			if earlier, seen := index[key]; !seen || h.ID < earlier {
+				index[key] = h.ID // the first one sent (IDs start with the UTC time)
+			}
 		}
 	}
 	return index, nil
+}
+
+// LoadUndelivered reads the recipients partial deliveries missed (message ID → handles).
+func LoadUndelivered(path string) (map[string][]string, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string][]string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	marks := map[string][]string{}
+	if err := json.Unmarshal(data, &marks); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return marks, nil
+}
+
+// RecordUndelivered adds the recipients a partial delivery of id missed to path.
+func RecordUndelivered(path, id string, handles []string) error {
+	marks, err := LoadUndelivered(path)
+	if err != nil {
+		return err
+	}
+	for _, h := range handles {
+		if !contains(marks[id], h) {
+			marks[id] = append(marks[id], h)
+		}
+	}
+	return state.WriteJSON(path, marks)
 }
 
 // TodoKey identifies a todo for SentTodos: recipient, thread and first line.
