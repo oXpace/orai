@@ -288,7 +288,8 @@ func List(root mail.Root, me string, all bool, undelivered map[string][]string) 
 			}
 			var refs []mail.Message
 			for _, a := range answers {
-				if contains(a.Header.Refs, h.ID) {
+				// What me filed for itself (a follow-up notice) answers none of my requests.
+				if contains(a.Header.Refs, h.ID) && !(direction == "sent" && a.Header.From == me) {
 					refs = append(refs, a)
 				}
 			}
@@ -407,6 +408,9 @@ func Open(root mail.Root, me string, sent bool, marks Marks) ([]Request, error) 
 	}
 	byRef := map[string][]mail.Message{}
 	for _, a := range answers {
+		if sent && a.Header.From == me {
+			continue // a note me filed for itself (a follow-up notice) answers nothing
+		}
 		for _, ref := range a.Header.Refs {
 			byRef[ref] = append(byRef[ref], a)
 		}
@@ -743,7 +747,7 @@ func SentTodos(root mail.Root, me string, undelivered map[string][]string) (map[
 		if h.Kind != "todo" {
 			continue
 		}
-		for _, to := range recipientsOf(m, me) {
+		for _, to := range recipientsOf(m, "") { // a todo to oneself counts too
 			if contains(undelivered[h.ID], to) {
 				continue
 			}

@@ -1004,8 +1004,6 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if o.has("stale") && !o.flag("open") {
 			return exitUsage, usagef("--stale goes with --open")
 		}
-		// A due follow-up timer becomes a notice before the inbox is read (AMQ drain).
-		_, _ = work.PromoteFollowUps(root, me, time.Now())
 		if o.flag("open") || o.flag("sent") || o.flag("close") {
 			if o.flag("sent") && !o.flag("open") && !o.flag("close") {
 				return exitUsage, usagef("--sent goes with --open or --close")
@@ -1085,6 +1083,9 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			}
 			return 0, printJSON(stdout, items)
 		}
+		// A due follow-up timer becomes a notice before the inbox is received (AMQ drain);
+		// listing commands (--open, --headers) change nothing.
+		_, _ = work.PromoteFollowUps(root, me, time.Now())
 		if !hasLimit {
 			limit = 20
 		}

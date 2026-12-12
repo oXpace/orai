@@ -177,7 +177,7 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		return exitUsage, err
 	}
 	if o.has("batch") {
-		if len(o.args) > 0 || o.has("body") || o.has("file") || o.has("name") || o.has("job") || o.flag("all") {
+		if len(o.args) > 0 || o.has("body") || o.has("file") || o.has("name") || o.has("job") || o.flag("all") || o.has("follow-up") {
 			return exitUsage, usagef("usage: orai todo --batch <file|-> [--json]")
 		}
 		return runTodoBatch(o, stdin, stdout)
@@ -194,7 +194,7 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	action := o.args[0]
 	switch {
 	case action == "list":
-		if len(o.args) != 1 || o.has("name") || o.has("body") || o.has("file") || o.has("job") {
+		if len(o.args) != 1 || o.has("name") || o.has("body") || o.has("file") || o.has("job") || o.has("follow-up") {
 			return exitUsage, usagef("usage: orai todo list [--json]")
 		}
 		undelivered, err := work.LoadUndelivered(undeliveredPath(p, me))
@@ -221,8 +221,8 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		}
 		return 0, nil
 	case todoAnswers[action]:
-		if len(o.args) < 2 || o.has("name") {
-			return exitUsage, usagef("usage: orai todo %s <ID> [BODY | --body TEXT | --file PATH]", action)
+		if len(o.args) < 2 || o.has("name") || o.has("follow-up") {
+			return exitUsage, usagef("usage: orai todo %s <ID> [BODY | --body TEXT | --file PATH] (--follow-up goes with handing over)", action)
 		}
 		body, err := workBody(o, 2, stdin, work.NeedsBody(action))
 		if err != nil {

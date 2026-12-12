@@ -174,3 +174,35 @@ func TestFollowUpNoticesOnlyAnOpenRequestOnce(t *testing.T) {
 		t.Fatalf("timers left %v", left)
 	}
 }
+
+// A follow-up notice is the sender's own note: it neither answers the request nor
+// restarts its wait.
+func TestAFollowUpNoticeIsNotAnAnswer(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := ParseRef("add-x")
+	todo, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
+	if err := ArmFollowUp(root, "manager", todo, "todo", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := PromoteFollowUps(root, "manager", time.Now().Add(2*time.Hour)); err != nil || n != 1 {
+		t.Fatalf("promote %d %v", n, err)
+	}
+	open, _ := Open(root, "manager", true, Marks{})
+	if len(open) != 1 || open[0].Status != NoAnswer || open[0].Since != open[0].Created {
+		t.Fatalf("after the notice: %+v", open)
+	}
+	if items, _ := List(root, "manager", false, nil); len(items) != 1 || items[0].State != Pending {
+		t.Fatalf("todo list: %+v", items)
+	}
+}
+
+// A batch todo to oneself is found again, not sent on every run.
+func TestSentTodosIndexesATodoToOneself(t *testing.T) {
+	root := newRoot(t)
+	ref, _ := NameRef("later")
+	self, _ := Assign(root, "manager", []string{"manager"}, ref, "조건")
+	index, _ := SentTodos(root, "manager", nil)
+	if index[TodoKey("manager", "todo/later", "todo: later")] != self.ID {
+		t.Fatalf("index %v", index)
+	}
+}

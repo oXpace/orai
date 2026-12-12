@@ -277,6 +277,17 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - **쓰지 않은 것**: continue의 "산출물 하나 만들고 멈춤"은 역할 세션에서 쓰지 않는다고 적었다.
 - **lifecycle 모양**: 설치본 OpenSpec 2.4.0으로 임시 폴더에서 `instructions apply --json`과 `instructions archive --json`의 `lifecycle.before`·`completed`·`handling`, apply가 `all_done`일 때도 같은 필드가 실리는 것을 확인했다. 2.3.0 자체로는 실행하지 않았다.
 
+## 열린 요청 확장 (0.11.0)
+
+계획서 A 묶음 1·2·7·8·9·14(change `track-requests-per-recipient`, `follow-up-open-requests`, `announce-owed-requests`). 원천은 AMQ v0.230.0(upstream 클론)이다.
+
+- **수신자 단위 판정과 닫는 label**: `internal/thread/obligation.go`의 `OwnerCloses`·`closingLabels`(todo `done`·`merged`·`closed`·`wontfix`, 검토 요청 `done`·`merged`·`closed`, 질문 `done`·`closed`).
+- **부분 배달**: `internal/cli/outgoing.go`의 `printIndeterminateDelivery`(`delivery{delivered, pending, failed, error}`). Orai는 보낸 쪽 사본을 남긴다는 점이 다르다.
+- **정리 표식**: `docs/cli.md`의 `thread settle`과 `obligation.go`의 `settleThrough`(label `settled-through`, 쌍·thread·anchor까지).
+- **follow-up**: `internal/followup/followup.go`(타이머 schema 1, 고정 notice ID, 알림 머리말). AMQ의 잠금 대신 no-replace 배달로 중복을 막는다.
+- **세션 문맥**: 0.210.0의 SessionStart "Requests still owed an answer" 줄과 메일함 오류 표시.
+- AMQ 바이너리와의 상호 운용(같은 메일함에 AMQ가 쓴 타이머·표식·label)은 소스 대조와 직접 만든 fixture로만 확인했다.
+
 ## 검증 기록
 
 ### 2026-11-30, `orai job`과 `orai todo`·`orai review` (macOS, 0.8.0 개발 중)

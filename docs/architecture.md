@@ -64,6 +64,8 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   roles/<role>.json         provider, cwd, nonce, status, session_id, transcript, captured_at
   roles/<role>.lock         역할당 하나의 실행 (flock; 자식 프로세스에 상속)
   roles/<role>.delivery.json / .channel.json   알림 준비 상태 (run nonce 단위), 알렸지만 받지 않은 ID(notified)와 시각
+  open-requests/<role>.json, .sent.json      inbox --close 표시 (이 컴퓨터만)
+  open-requests/<role>.undelivered.json      일부만 배달된 메시지의 받지 못한 수신자
   roles/<role>.channel.lock                     Claude 역할의 알리는 채널 하나 (flock)
   roles/<role>.channel.standby.json             잠금을 기다리는 같은 역할의 다른 채널 (pid/nonce별 항목)
   history/                  --fresh나 /clear로 교체된 이전 상태
@@ -77,6 +79,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   meta/config.json          {"agents": [...], "created_utc", "version": 1}
   agents/<handle>/inbox/{tmp,new,cur}/<id>.md
   agents/<handle>/outbox/sent/<id>.md, dlq/{tmp,new,cur}/, receipts/<id>__<handle>__drained.json
+  agents/<handle>/follow-ups/<id>.json     --follow-up 타이머 (AMQ follow-up schema 1)
 ```
 
 모든 상태 파일은 임시 파일에 쓰고 fsync한 뒤 rename으로 원자적으로 교체하며, 권한은 0600으로 만든다. 메시지 배달은 `inbox/tmp`에 쓴 뒤 `link(2)`로 `inbox/new`에 게시하므로 기존 메시지를 덮어쓰지 않는다. 메시지 파일은 `---json` 머리말(schema, id, from, to, thread, subject, created, refs, priority, kind)과 본문으로 되어 있다. 1:1 thread 이름은 `p2p/<작은 handle>__<큰 handle>`이다. 답장은 원본의 thread를 잇고 refs에 원본 ID를 넣으며, question에는 answer, review_request에는 review_response, todo에는 status kind를 붙인다(AMQ 0.124.0과 같다). `inbox`(drain)와 `inbox <ID>`(read)는 메시지를 `cur/`로 옮기고 drained receipt를 남긴다. 옮긴 뒤 receipt 쓰기가 실패해도 메시지는 돌려주고(`receipt_error`), 그 메시지를 다음에 ID로 읽을 때 receipt를 쓴다. `inbox --headers`(`--peek`)와 알림은 목록만 읽으며, 알림은 파일 이름(`<id>.md`)에서 ID만 얻고 파일을 파싱하지 않는다. 파싱할 수 없는 파일은 목록에서 빠지고, drain이나 그 ID의 read가 원본 그대로 `dlq/new/`로 옮긴다(`dead_lettered`). 그래서 깨진 파일 하나가 뒤의 메시지나 알림을 막지 않는다. 배달·이동·dlq 이동은 파일과 함께 디렉터리도 fsync하고, dlq는 복사본을 만든 뒤 원본을 지운다.
@@ -139,6 +142,8 @@ orai run <role>
 **역할마다 알리는 채널은 하나다.** Codex notifier는 런처 안에서 역할 잠금과 수명이 같아 역할당 하나뿐이다. Claude 채널은 Claude가 띄우는 MCP 서버라, 같은 역할의 대화가 둘이면 채널도 둘이 된다(#82). 그래서 채널은 시작할 때 `<역할>.channel.lock`을 non-blocking으로 잠그고, 잡은 채널(소유자)만 알리고 `<역할>.channel.json`을 쓴다. 역할 잠금은 런처와 provider가 이미 쥐고 있어 채널이 다시 잡을 수 없으므로 따로 둔다. 잠금을 못 잡은 채널은 대기한다. MCP 요청에는 답하되 메일함을 읽지 않고, `channel_ready` 결과(오류가 아니라 결과)로 다른 채널(pid)이 알림을 맡고 있으니 다른 터미널에서도 같은 역할을 열었는지 확인하라고 알린다. 대기 채널은 `<역할>.channel.standby.json`에 자기 항목을 두고 2초마다 잠금을 다시 시도해, 소유자가 끝나면 이어받아 남은 ID를 알린다. 소유자는 알리기 전마다(2초 주기 포함) 역할 상태의 nonce가 자기 실행의 것인지 확인한다. 다르면 두 번째 `orai <역할>`이 새 실행을 등록한 것이므로 알리지 않고 잠금을 놓은 뒤 대기 항목에 `not the current run`을 적고 다시 잡지 않는다. 그래서 등록된 실행의 채널이 이어받는다.
 
 **알린 기록.** 소유자 채널과 Codex notifier는 상태 파일에 `notified`(받지 않은 ID → 처음 알린 Unix 초)와 `last_notified_at`을 쓰고, `inbox/new`에서 사라진 ID는 지운다. 채널은 알린 직후와 목록이 줄었을 때만 쓴다. 이 기록은 Orai가 그 연결로 알림을 보냈다는 것까지만 뜻하고, provider가 대화에 보였는지나 처리했는지는 알 수 없다. `orai status`는 실행 중인 역할의 알림 항목에 "알렸지만 받지 않음 N건 (가장 오래된 것 M분 전)"과 살아 있는 대기 채널(pid의 명령줄에 `_channel`이 있는 것만)을 덧붙이고, JSON에 `notified_pending`, `oldest_notified_at`, `standby_channels`를 더한다. 대기 채널이 살아 있으면 알림이 사람이 보는 대화로 간다고 보장할 수 없으므로 `delivery_ready`는 false다. `orai doctor`는 대기 채널이 있거나, 알린 지 10분(AMQ 대화상자 hook의 주의 기준)이 지나도록 받지 않은 메시지가 있으면 `role.<역할>`을 degraded로 알린다. 받지 않은 메시지를 주기적으로 다시 알리지는 않는다.
+
+**follow-up.** `orai todo|review --follow-up`은 보낸 쪽 메일함 `follow-ups/<요청-ID>.json`에 AMQ와 같은 타이머를 둔다. 채널과 Codex notifier는 대기 ID를 읽기 직전에, `orai inbox`는 받기 직전에 타이머 폴더를 본다. 시한 지난 타이머가 없으면 그것으로 끝이고(메시지를 파싱하지 않는다), 있을 때만 보낸 요청 판정(`orai inbox --open --sent`와 같다)을 읽어 열린 요청이면 label `follow-up`인 알림을 고정 ID로 `inbox/new`에 넣는다. 이미 같은 ID가 있으면 넣지 않으므로 두 프로세스가 같이 처리해도 알림은 하나다. 알림은 보통 메시지처럼 ID만 알린다. 보낸 쪽이 자기에게 넣은 알림은 그 요청의 답으로 세지 않는다.
 
 ## 탐색 도구 연동
 
