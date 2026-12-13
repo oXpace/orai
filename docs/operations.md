@@ -193,7 +193,7 @@ orai setup --no-tools             # 파일만 준비 (OpenSpec·shelf 서버·�
 orai setup --branch <이름>        # 새 저장소의 기본 브랜치 (기본 trunk)
 orai setup --backups              # setup이 바꾼 실행 목록
 orai setup --restore <시각>       # 그 실행 되돌리기 (--dry-run이면 계획만)
-orai setup --apply <ID>[,<ID>…]   # doctor가 알린 정리 항목을 묻지 않고 적용 (--dry-run이면 계획만)
+orai setup --apply <ID>[,<ID>…]   # doctor가 알린 정리 항목을 묻지 않고 적용 (--dry-run이면 계획만, 사용자 폴더 항목은 --user-scope)
 orai setup --help                 # 옵션과 예시
 ```
 
@@ -380,7 +380,7 @@ orai reply <받은-ID> [본문] [--kind K]
 orai todo <role|user> <change>[:<번호>] [본문]       # kind todo, thread change/<change>, 첫 줄을 Orai가 쓴다
 orai todo <role|user> --name <짧은 이름> <완료 조건>   # change 없는 일 (thread todo/<이름>)
 orai todo accept|reject|block|done <받은-ID> [본문]   # 둘째 줄 상태: 수락|반려|막힘|완료 (reject·block·done은 본문 필수). 수락 회신은 받는 쪽을 깨우지 않는다(notify: passive)
-orai todo list [--json]                              # 내 메일함의 받은·보낸 todo와 마지막 상태
+orai todo list [--all] [--json]                      # 내 메일함의 열린 받은·보낸 todo와 마지막 상태 (--all은 완료·반려까지)
 orai todo --batch <파일|-> [--json]                  # JSON 배열의 여러 todo를 한 번에 (아래)
 orai review <role|user> <change> [본문] [--again <판정-ID>]   # 첫 줄 change: <change> commit: <HEAD>
 orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 승인|수정 요청 (changes는 본문 필수)

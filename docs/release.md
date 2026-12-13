@@ -16,7 +16,7 @@ Orai는 Go 단일 실행 파일(`orai`)이다. 외부 도구(Codex, Claude Code,
 ## 릴리스 절차
 
 1. `mise run check` 통과: gofmt, go vet, race 검사기를 켠 전체 테스트(빌드한 바이너리의 종단 테스트 포함). CI의 macOS(실제 AMQ 교차 호환 포함)·Linux와 3개 타깃 크로스 빌드 통과.
-2. [호환성](compatibility.md) 표를 실제 확인 버전으로 갱신.
+2. [호환성](compatibility.md) 표를 실제 확인 버전으로 갱신하고, 이번 버전의 변경마다 [AGENTS.md의 함께 갱신할 곳](../AGENTS.md#기능을-바꿀-때-함께-갱신할-곳)을 다시 확인한다(README 상태 표의 그 버전 줄 포함).
 3. GitHub Release를 태그 `X.Y.Z`로 만든다(`gh release create X.Y.Z --target trunk`). 태그에 `v`를 붙이지 않는다. mise는 Release 태그 이름을 그대로 버전으로 쓰므로(`v1.0.0` → `@v1.0.0`), 설치 명령을 `@X.Y.Z`로 맞추기 위해서다.
 4. Release 게시가 `release` 워크플로를 실행한다. 워크플로는 `orai_X.Y.Z_darwin_arm64.tar.gz`와 `orai_X.Y.Z_linux_{amd64,arm64}.tar.gz`를 빌드해 첨부한다. 버전은 `-ldflags`로 바이너리에 들어간다.
 5. 빈 폴더에서 `mise use github:oXpace/orai@X.Y.Z` → `orai --version` → `orai setup`을 실제로 수행한다.
