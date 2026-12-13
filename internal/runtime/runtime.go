@@ -88,99 +88,73 @@ func CanonicalUUID(s string) (string, error) {
 	return hex[0:8] + "-" + hex[8:12] + "-" + hex[12:16] + "-" + hex[16:20] + "-" + hex[20:32], nil
 }
 
-// guideStart reports what the role's guide says about opening a session: whether it has
-// a "세션 시작" section at all, and whether it tells a Claude role to call
-// channel_ready. Without that call no notification arrives, so a guide that lacks it
-// (written by hand, or for another provider) is not relied on for it.
-func guideStart(p *project.Project, role config.Role) (section, channel bool) {
-	if role.Guide == "" {
-		return false, false
-	}
-	data, err := os.ReadFile(filepath.Join(p.Root, role.Guide))
-	if err != nil {
-		return false, false
-	}
-	text := string(data)
-	return strings.Contains(text, scaffold.StartHeading), strings.Contains(text, "channel_ready")
-}
-
-// Kickoff is the prompt a role session starts with: who it is, the facts that need
-// action (handoffs, owed requests, a drifted guide) and the start commands. Working rules
-// live in the documents it names, which a role reads every session; the prompt neither
-// repeats nor explains them.
+// Kickoff is the prompt a role session starts with: who it is, the inbox at a glance,
+// and the one instruction to follow the Orai skill's "세션 시작" section. The commands
+// and their options live in the skill, not here (#118, user 2026-12-13). `$orai` names
+// the skill explicitly: Codex loads a mentioned skill's body, and Claude is pointed at it.
 //
-// A new conversation gets the project folder (the one absolute path; every other path is
-// relative to it) and the documents to read. A reopened one already has them.
+// A new conversation also gets the project folder (the one absolute path) and the role
+// guide's path, which the skill cannot know.
 func Kickoff(p *project.Project, role config.Role, resumed bool) string {
 	if resumed {
-		lines := []string{fmt.Sprintf("Orai 역할 세션 재개 · %s · %s", role.Name, p.Name())}
-		lines = append(lines, facts(p, role, false, false)...)
-		return finish(lines, startSteps(p, role, false))
+		return sessionText(p, role, "Orai 역할 세션 재개", false)
 	}
-	return newConversation(p, role, "Orai 역할 세션")
+	return sessionText(p, role, "Orai 역할 세션", true)
 }
 
-// newConversation is what a conversation that knows nothing yet gets: a new session's
-// prompt, and the context after /clear.
-func newConversation(p *project.Project, role config.Role, title string) string {
-	docs := []string{"AGENTS.md"}
-	if role.Guide != "" {
-		docs = append(docs, role.Guide)
+// sessionText is a session's opening: the title, (for a new conversation) where things
+// are, the inbox line, a drifted guide, and the pointer at the skill.
+func sessionText(p *project.Project, role config.Role, title string, fresh bool) string {
+	lines := []string{fmt.Sprintf("%s · %s · %s", title, role.Name, p.Name())}
+	if fresh {
+		where := "프로젝트 폴더 " + p.Root
+		if role.Guide != "" {
+			where += " · 역할 지침 " + role.Guide
+		}
+		lines = append(lines, where)
 	}
-	docs = append(docs, ".agents/skills/orai/SKILL.md")
-	lines := []string{
-		fmt.Sprintf("%s · %s · %s", title, role.Name, p.Name()),
-		"프로젝트 폴더: " + p.Root + " (경로 기준)",
-		"지침: " + strings.Join(docs, " · "),
+	lines = append(lines, inboxLine(p, role.Name, fresh))
+	if note := guideNote(p, role); note != "" {
+		lines = append(lines, note)
 	}
-	lines = append(lines, facts(p, role, true, false)...)
-	return finish(lines, startSteps(p, role, true))
+	lines = append(lines, "`$orai` 스킬의 \"세션 시작\"을 따른다.")
+	return strings.Join(lines, "\n") + "\n"
 }
 
-// startSteps are the commands a session starts with. What only some roles need (a
-// Claude role's channel_ready) is the guide's "세션 시작" section when it has one.
-func startSteps(p *project.Project, role config.Role, read bool) []string {
-	var steps []string
-	if read {
-		steps = append(steps, "지침을 읽는다")
+// inboxLine is the role's inbox at a glance: unread messages, owed requests (and how
+// many are past the requester's deadline), open handoffs (a new conversation only). It
+// never receives anything; a count it cannot tell is said, not read as none.
+func inboxLine(p *project.Project, role string, handoffs bool) string {
+	root := mail.Root(p.MailRoot())
+	if !root.Initialized() {
+		return "받은편지함: 아직 없음"
 	}
-	section, channel := guideStart(p, role)
-	if section {
-		steps = append(steps, "역할 지침의 \"세션 시작\"")
+	var parts []string
+	if ids, err := root.Pending(role); err != nil {
+		parts = append(parts, "새 메시지 확인 못 함")
+	} else if len(ids) > 0 {
+		parts = append(parts, fmt.Sprintf("새 메시지 %d", len(ids)))
 	}
-	if role.Provider == "claude" && !(section && channel) {
-		steps = append(steps, "orai MCP `channel_ready`")
+	if owed, late, err := owedCount(p, role); err != nil {
+		parts = append(parts, "답할 요청 확인 못 함")
+	} else if owed > 0 {
+		part := fmt.Sprintf("답할 요청 %d", owed)
+		if late > 0 {
+			part += fmt.Sprintf(" (시한 지남 %d)", late)
+		}
+		parts = append(parts, part)
 	}
-	return append(steps, "`orai inbox`")
-}
-
-// facts are the lines that need action, each with its command: the role's open handoffs
-// (a new conversation only), owed requests, unread mail (pending: in a context that has
-// no `orai inbox` step) and a drifted guide.
-func facts(p *project.Project, role config.Role, handoffs, pending bool) []string {
-	var lines []string
-	for _, line := range []string{
-		map[bool]string{true: handoffNote(p, role.Name), false: ""}[handoffs],
-		owedNote(p, role.Name),
-		map[bool]string{true: pendingNote(p, role.Name), false: ""}[pending],
-		guideNote(p, role),
-	} {
-		if line != "" {
-			lines = append(lines, line)
+	if handoffs {
+		if open, err := work.OpenHandoffs(root, role); err != nil {
+			parts = append(parts, "인계 확인 못 함")
+		} else if len(open) > 0 {
+			parts = append(parts, fmt.Sprintf("인계 %d", len(open)))
 		}
 	}
-	return lines
-}
-
-// finish joins lines and numbers the steps after a blank line.
-func finish(lines, steps []string) string {
-	if len(steps) > 0 {
-		lines = append(lines, "")
+	if len(parts) == 0 {
+		return "받은편지함: 비어 있음"
 	}
-	for i, step := range steps {
-		lines = append(lines, fmt.Sprintf("%d. %s", i+1, step))
-	}
-	return strings.Join(lines, "\n") + "\n"
+	return "받은편지함: " + strings.Join(parts, " · ")
 }
 
 // GuidanceStale reports whether the generated guidance (AGENTS.md block, skill, role
@@ -192,18 +166,18 @@ var GuidanceStale = func(p *project.Project) bool {
 const staleGuidance = "지침이 이 Orai 버전과 다름 → orai setup (생성한 부분만 고친다)"
 
 // RecoveryContext is what the SessionStart hook adds after a compaction, which dropped
-// most of the conversation: who the role is, where its documents are and the facts that
-// need action. A start or resume adds nothing: the prompt carries it (sourceContext).
+// most of the conversation: who the role is, where, and the inbox at a glance. A start
+// or resume adds nothing: the prompt carries it (sourceContext).
 func RecoveryContext(p *project.Project, role config.Role) string {
-	docs := "AGENTS.md"
+	where := "프로젝트 폴더 " + p.Root
 	if role.Guide != "" {
-		docs += " · " + role.Guide
+		where += " · 역할 지침 " + role.Guide
 	}
-	lines := []string{
-		fmt.Sprintf("Orai 역할 세션 · %s · %s", role.Name, p.Name()),
-		"프로젝트 폴더: " + p.Root + " (경로 기준) · 지침: " + docs,
+	lines := []string{fmt.Sprintf("Orai 역할 세션 · %s · %s", role.Name, p.Name()), where, inboxLine(p, role.Name, false)}
+	if note := guideNote(p, role); note != "" {
+		lines = append(lines, note)
 	}
-	return strings.Join(append(lines, facts(p, role, false, true)...), "\n") + "\n"
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // sourceContext is the SessionStart context for a hook source: none for startup and
@@ -219,115 +193,36 @@ func sourceContext(p *project.Project, role config.Role, source string) string {
 	return ""
 }
 
-// owedNote lists the requests the role received and has not closed (orai inbox
-// --open's judgment, this computer's marks included), so a resumed or cleared role does
-// not forget one it already read: up to owedShown of them, longest waiting first, with
-// their age and the requester's follow-up deadline (AMQ 0.210.0, #2077, #2338). It says
-// so when it cannot tell instead of reading as none. It receives nothing.
-func owedNote(p *project.Project, role string) string {
+// owedCount counts the requests the role received and has not closed (orai inbox
+// --open's judgment, this computer's marks included) and how many of them are past the
+// requester's follow-up deadline (AMQ's owed clock, #2077, #2338). It receives nothing.
+func owedCount(p *project.Project, role string) (owed, late int, err error) {
 	root := mail.Root(p.MailRoot())
-	if !root.Initialized() {
-		return ""
-	}
 	closed, err := work.LoadClosed(filepath.Join(p.StateDir(), "open-requests", role+".json"))
-	var open []work.Request
-	if err == nil {
-		open, err = work.Open(root, role, false, work.Marks{Closed: closed})
-	}
 	if err != nil {
-		return fmt.Sprintf("답할 요청을 확인하지 못함: %v → orai inbox --open", err)
+		return 0, 0, err
 	}
-	if len(open) == 0 {
-		return ""
+	open, err := work.Open(root, role, false, work.Marks{Closed: closed})
+	if err != nil {
+		return 0, 0, err
 	}
 	now := Now()
-	var items []string
-	for _, r := range open[:min(len(open), owedShown)] {
-		item := fmt.Sprintf("%s %s←%s %s 전", mail.ShortID(r.ID), r.Kind, r.With, work.FormatAge(now.Sub(idTime(r.ID, r.Created))))
-		if due, ok := work.FollowUpDue(root, r.With, r.ID); ok {
-			if now.After(due) {
-				item += " (시한 " + work.FormatAge(now.Sub(due)) + " 지남)"
-			} else {
-				item += " (시한 " + work.FormatAge(due.Sub(now)) + " 남음)"
-			}
+	for _, r := range open {
+		if due, ok := work.FollowUpDue(root, r.With, r.ID); ok && now.After(due) {
+			late++
 		}
-		items = append(items, item)
 	}
-	if rest := len(open) - owedShown; rest > 0 {
-		items = append(items, fmt.Sprintf("외 %d건", rest))
-	}
-	note := fmt.Sprintf("답할 요청 %d건: %s → orai inbox --open", len(open), strings.Join(items, ", "))
-	if len(open) >= 10 {
-		note += " · 끝난 옛 요청: orai inbox --close --before 14d --dry-run"
-	}
-	return note
+	return len(open), late, nil
 }
-
-// owedShown is how many owed requests a session context names (AMQ shows five).
-const owedShown = 5
 
 // Now is the clock of the session contexts; tests replace it.
 var Now = time.Now
 
-// idTime is when a request was sent: the UTC time its ID starts with, else created.
-func idTime(id, created string) time.Time {
-	if at, err := time.Parse("2006-01-02T15-04-05.000Z", strings.SplitN(id, "_", 2)[0]); err == nil {
-		return at
-	}
-	at, _ := time.Parse(time.RFC3339Nano, created)
-	return at
-}
-
-// pendingNote counts unread mail without receiving it, so a resumed role knows whether
-// to run `orai inbox` first.
-func pendingNote(p *project.Project, role string) string {
-	ids, err := mail.Root(p.MailRoot()).Pending(role)
-	if err != nil || len(ids) == 0 {
-		return ""
-	}
-	return fmt.Sprintf("받지 않은 메시지 %d건 → orai inbox", len(ids))
-}
-
 // ClearContext is the context after /clear, which dropped the whole conversation: what a
 // new conversation gets.
 func ClearContext(p *project.Project, role config.Role) string {
-	return newConversation(p, role, "Orai 역할 세션 (clear 뒤)")
+	return sessionText(p, role, "Orai 역할 세션 (clear 뒤)", true)
 }
-
-// handoffNote names the role's open handoff notes for a new conversation (up to
-// handoffShown, newest first): work, ID, age and subject, and the command that reads
-// them. Never the body, and never for a resumed one (#118).
-func handoffNote(p *project.Project, role string) string {
-	root := mail.Root(p.MailRoot())
-	if !root.Initialized() {
-		return ""
-	}
-	open, err := work.OpenHandoffs(root, role)
-	if err != nil {
-		return fmt.Sprintf("인계를 확인하지 못함: %v → orai handoff --list", err)
-	}
-	if len(open) == 0 {
-		return ""
-	}
-	now := Now()
-	var items []string
-	for i := len(open) - 1; i >= 0 && len(items) < handoffShown; i-- {
-		h := open[i]
-		show := "orai handoff --show"
-		if h.Work != "" {
-			show += " --work " + h.Work
-		}
-		items = append(items, fmt.Sprintf("%s %s 전 \"%s\" → %s", mail.ShortID(h.ID),
-			work.FormatAge(now.Sub(idTime(h.ID, h.Created))), h.Subject, show))
-	}
-	if rest := len(open) - len(items); rest > 0 {
-		items = append(items, fmt.Sprintf("외 %d건 → orai handoff --list", rest))
-	}
-	return fmt.Sprintf("인계 %d건: %s", len(open), strings.Join(items, "; "))
-}
-
-// handoffShown is how many handoff notes a new session is told about.
-const handoffShown = 3
 
 // ShellQuote quotes a word for POSIX shells (hook commands run through a shell).
 func ShellQuote(word string) string {

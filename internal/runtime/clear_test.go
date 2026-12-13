@@ -210,7 +210,7 @@ func TestClearContextPointsAtGuidesAndInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := hook.HookSpecificOutput.AdditionalContext
-	for _, want := range []string{" · lead · ", "AGENTS.md", "docs/lead.md", "지침을 읽는다", "`orai inbox`"} {
+	for _, want := range []string{" · lead · ", "역할 지침 docs/lead.md", "받은편지함", "`$orai` 스킬의 \"세션 시작\""} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in %q", want, text)
 		}
