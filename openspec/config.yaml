@@ -49,8 +49,17 @@ lifecycle:
         Orai 역할 세션(환경변수 ORAI_ROLE이 있다)에서만 한다. 아니면 아무것도 하지 않는다.
         이 change로 받은 열린 todo(`orai inbox --open`)가 있으면 검증한 뒤 `orai todo done <ID> --file <보고>`로 보고한다.
         보고 형식은 .agents/skills/orai/references/roles.md의 "보고 형식"이다. 받은 todo가 없으면 하지 않는다.
+    orai-docs:
+      title: 소유 문서 갱신 확인
+      description: 보관하기 전에 바뀐 경로를 설명하는 문서가 따라 갱신됐는지 본다
+      instructions: |
+        `orai doctor --json`에서 component가 `docs.stale`인 항목을 본다. 없거나 `detail.stale`이 비었으면 넘어간다.
+        나온 문서마다 이 change가 바꾼 동작을 설명하는 문장을 찾아 이 change에서 고친다. 고칠 문장이 없으면 그대로 둔다. 사용자에게 묻지 않는다.
   triggers:
     - on: change.apply.completed
       action: orai-report
+      mode: auto
+    - on: change.archive.before
+      action: orai-docs
       mode: auto
 # orai:end

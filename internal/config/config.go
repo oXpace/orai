@@ -147,6 +147,11 @@ type Codegraph struct {
 // in Orai's own runs of the tool unless the project turns it on.
 type OpenSpec struct{ Telemetry bool }
 
+// DocOwners maps a path pattern (a git glob from the project root, such as
+// "internal/cli/**") to the documents that describe what it matches: when the paths
+// change and the documents do not, doctor names the documents ([docs.owners]).
+type DocOwners map[string][]string
+
 // OpenSpecDir is where OpenSpec keeps the project's specs and changes, and SpecsDir the
 // specs themselves (one folder per capability).
 const (
@@ -165,6 +170,7 @@ type Config struct {
 	Shelf     *Shelf
 	Codegraph *Codegraph
 	OpenSpec  *OpenSpec
+	DocOwners DocOwners // nil when orai.toml has no [docs.owners]
 	// LocalFile is the local settings file that was applied over orai.toml ("" when
 	// there is none), and LocalKeys the settings it set, as dotted paths such as
 	// "roles.pm.model" (a table the shared file lacks is named once, as a whole).
@@ -339,6 +345,41 @@ func filePattern(value any, where string) (string, error) {
 		}
 	}
 	return pattern, nil
+}
+
+// parseDocs reads [docs]: owners maps path patterns to the documents that describe them.
+func parseDocs(value any) (DocOwners, error) {
+	d, err := table(value, "docs", "owners")
+	if err != nil {
+		return nil, err
+	}
+	raw, ok := d["owners"]
+	if !ok {
+		return nil, nil
+	}
+	owners, isTable := raw.(map[string]any)
+	if !isTable {
+		return nil, errorf("docs.owners must be a table of \"path pattern\" = [\"document\", ...]")
+	}
+	out := DocOwners{}
+	for pattern, list := range owners {
+		where := "docs.owners." + quoteKey(pattern)
+		if _, err := relative(pattern, where, true); err != nil {
+			return nil, err
+		}
+		items, isList := list.([]any)
+		if !isList || len(items) == 0 {
+			return nil, errorf("%s must be a list of documents, such as [\"README.md\"]", where)
+		}
+		for _, item := range items {
+			doc, err := relative(item, where, true)
+			if err != nil {
+				return nil, err
+			}
+			out[pattern] = append(out[pattern], doc)
+		}
+	}
+	return out, nil
 }
 
 // parseShelf reads the document search table. where is its name in the file
@@ -529,7 +570,7 @@ func overlay(base, over map[string]any, prefix string, keys *[]string) map[strin
 
 // validate checks a decoded declaration (one file, or two already merged).
 func validate(raw map[string]any) (*Config, error) {
-	t, err := table(raw, "orai.toml", "schema", "name", "session", "leader", "roles", "integrations")
+	t, err := table(raw, "orai.toml", "schema", "name", "session", "leader", "roles", "integrations", "docs")
 	if err != nil {
 		return nil, err
 	}
@@ -609,6 +650,11 @@ func validate(raw map[string]any) (*Config, error) {
 				}
 				cfg.OpenSpec.Telemetry = on
 			}
+		}
+	}
+	if raw, ok := t["docs"]; ok {
+		if cfg.DocOwners, err = parseDocs(raw); err != nil {
+			return nil, err
 		}
 	}
 	return cfg, nil

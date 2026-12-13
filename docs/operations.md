@@ -549,6 +549,13 @@ smoke_symbol = "ValidateSaved"                  # 색인에 반드시 있어야 
 
 **낡은 지침(`guidance`).** AGENTS.md의 Orai 블록, 스킬 파일이 실행 중인 Orai가 만들 내용과 다르거나, 역할 지침에 이전 버전의 Orai 블록이 남아 있으면 degraded이고 그 파일을 알린다. Orai를 올린 뒤나 생성 파일을 손으로 고쳤을 때 나온다. `orai setup`이 그 파일과 블록만 다시 쓰고 원본을 `.orai/backups/`에 남긴다.
 
+**문서 낡음(`docs.stale`).** `orai.toml`의 `[docs.owners]`가 경로 패턴(git glob, 프로젝트 폴더 기준)마다 그것을 설명하는 문서를 적는다. doctor는 문서마다 마지막으로 커밋된 뒤 그 경로를 바꾼 커밋 수와 커밋하지 않은 변경을 보고, 있으면 Optional에 문서와 경로를 보인다. 문서 자신에 커밋하지 않은 수정이 있으면 고치는 중으로 보고 알리지 않는다. 참고용이라 종료 코드를 바꾸지 않고, 문서를 다시 커밋하면 사라진다. 저장소가 아니거나 얕은 clone이거나 문서가 커밋되지 않았으면 not-checked다. 표가 없으면 not-checked와 함께 적는 법을 알린다. 표의 형식은 `orai setup --help`의 "documents that describe code"에 있고, 이 저장소의 `orai.toml`이 예다. GitHub CODEOWNERS가 경로 패턴으로 검토자를 정하는 것과 같은 모양이며, 사람 대신 문서를 가리킨다.
+
+```toml
+[docs.owners]
+"internal/cli/**" = ["docs/operations.md", "README.md"]
+```
+
 **역할 지침 뒤처짐(`guide.<역할>`).** 역할 지침을 worktree에서 고쳐 올렸는데 프로젝트 폴더를 갱신하지 않았으면 "is behind origin/trunk (as of the last fetch)"로 알린다(status와 세션 안내는 "origin/trunk보다 뒤처짐 (마지막 fetch 기준)"). 그 폴더를 쓰는 다른 역할을 확인한 뒤 프로젝트 폴더에서 `git pull`하면 다음 세션부터 새 지침으로 열린다. Orai는 fetch·pull을 하지 않으므로, 원격의 최신 상태를 보려면 먼저 `git fetch`한다. `orai status`의 `지침` 칸과 세션을 열 때의 안내도 같은 내용을 보인다. 프로젝트 폴더에서 고쳤으면 커밋하지 않은 수정("has uncommitted changes" → 커밋한 뒤 push)과 올리지 않은 커밋("has commits not pushed" → push)을 나눠 알린다. `orai setup`이 이전 버전의 Orai 블록을 걷어낸 것처럼 블록 안만 바뀐 것은 문제가 아니다: doctor는 Optional에 커밋할 파일만 보인다.
 
 **Codex hook 신뢰(`hook.codex`).** 이 컴퓨터에서 실행한 Codex 역할이 있으면 Codex에게 Orai SessionStart hook의 신뢰 상태를 묻는다. degraded(untrusted·modified)면 다음에 Codex 역할을 열 때 `/hooks`에서 Orai hook을 신뢰한다. "unknown"은 Codex가 답하지 않았다는 뜻이며 신뢰됐다는 뜻이 아니다. 함께 보이는 마지막 hook 실행 시각은 그때 hook이 돌았다는 것만 뜻한다. 멈춘 Codex 역할의 `orai status` 알림 칸에도 그 시각이 보인다.
@@ -713,7 +720,7 @@ openspec validate --specs                    # 본 스펙 검증 (`orai doctor -
 ```
 
 - **규칙 두는 곳**: 프로젝트 규칙은 `openspec/config.yaml`의 `context`, `rules`(산출물별), `operations`(apply·archive 안내)에 둔다.
-- **lifecycle**: `orai setup`은 `config.yaml` 끝의 `# orai:begin`~`# orai:end` 블록에 동작 `orai-report`를 둔다. 구현이 끝나면(`change.apply.completed`, `auto`) Orai 역할 세션일 때만 받은 todo에 완료를 보고하게 한다. OpenSpec은 최상위 `lifecycle:`을 하나만 읽으므로, 파일에 자기 `lifecycle:`이 있으면 Orai는 블록을 더하지 않는다. 그때는 아래를 그 `actions`·`triggers`에 옮겨 적는다(`openspec lifecycle actions --at change.apply.completed`로 확인).
+- **lifecycle**: `orai setup`은 `config.yaml` 끝의 `# orai:begin`~`# orai:end` 블록에 동작 두 개를 둔다. `orai-report`는 구현이 끝나면(`change.apply.completed`, `auto`) Orai 역할 세션일 때만 받은 todo에 완료를 보고하게 한다. `orai-docs`는 보관하기 전에(`change.archive.before`, `auto`) `orai doctor`의 `docs.stale`이 이름 댄 문서를 이 change에서 고치게 한다(아래 "문서 낡음"). OpenSpec은 최상위 `lifecycle:`을 하나만 읽으므로, 파일에 자기 `lifecycle:`이 있으면 Orai는 블록을 더하지 않는다. 그때는 아래를 그 `actions`·`triggers`에 옮겨 적는다(`openspec lifecycle actions`로 확인).
 
 ```yaml
   actions:
@@ -722,9 +729,17 @@ openspec validate --specs                    # 본 스펙 검증 (`orai doctor -
       instructions: |
         Orai 역할 세션(환경변수 ORAI_ROLE이 있다)에서만 한다. 아니면 아무것도 하지 않는다.
         이 change로 받은 열린 todo(`orai inbox --open`)가 있으면 검증한 뒤 `orai todo done <ID> --file <보고>`로 보고한다.
+    orai-docs:
+      title: 소유 문서 갱신 확인
+      instructions: |
+        `orai doctor --json`에서 component가 `docs.stale`인 항목을 본다. 없거나 `detail.stale`이 비었으면 넘어간다.
+        나온 문서마다 이 change가 바꾼 동작을 설명하는 문장을 찾아 이 change에서 고친다. 고칠 문장이 없으면 그대로 둔다. 사용자에게 묻지 않는다.
   triggers:
     - on: change.apply.completed
       action: orai-report
+      mode: auto
+    - on: change.archive.before
+      action: orai-docs
       mode: auto
 ```
 - **기록할 곳**: 스펙은 요구와 동작 계약, change는 설계·기술 결정과 구현 단계, 이슈 트래커는 실검증·재검증·테스트 보강·버그를 담는다. 새 프로젝트의 시작 규칙에 들어 있고, 기존 `config.yaml`에는 직접 적는다.

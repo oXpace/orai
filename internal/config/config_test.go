@@ -475,3 +475,27 @@ func TestOpenSpecTableKeepsTelemetryOffUnlessTurnedOn(t *testing.T) {
 	contains(t, mustFail(t, base+"\n[integrations.openspec]\ntools = \"claude\"\n"), "unknown key(s) tools")
 	contains(t, mustFail(t, base+"\n[roles.openspec]\nprovider = \"codex\"\n"), "openspec")
 }
+
+func TestDocOwnersMapPatternsToDocuments(t *testing.T) {
+	cfg, err := config.Parse([]byte("schema = 2\nname = \"x\"\n[docs.owners]\n\"internal/cli/**\" = [\"docs/operations.md\", \"README.md\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.DocOwners["internal/cli/**"]; len(got) != 2 || got[1] != "README.md" {
+		t.Fatalf("owners = %v", cfg.DocOwners)
+	}
+	for text, want := range map[string]string{
+		"[docs.owners]\n\"a/**\" = \"README.md\"\n":   "must be a list of documents",
+		"[docs.owners]\n\"a/**\" = []\n":              "must be a list of documents",
+		"[docs.owners]\n\"../a\" = [\"README.md\"]\n": "inside the project root",
+		"[docs.owners]\n\"a/**\" = [\"/etc/x.md\"]\n": "relative to the project root",
+		"[docs]\nowner = 1\n":                         "owner",
+	} {
+		if _, err := config.Parse([]byte("schema = 2\nname = \"x\"\n" + text)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %q", text, err, want)
+		}
+	}
+	if _, err := config.Overlay([]byte("schema = 2\nname = \"x\"\n"), []byte("[docs.owners]\n\"a\" = [\"b.md\"]\n")); err == nil {
+		t.Error("orai.local.toml set [docs.owners]")
+	}
+}

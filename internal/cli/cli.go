@@ -20,6 +20,7 @@ import (
 	"github.com/oXpace/orai/internal/channel"
 	"github.com/oXpace/orai/internal/codegraph"
 	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/docowners"
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/migrate"
@@ -150,6 +151,14 @@ shared and local settings:
   setup never writes orai.local.toml except to add a role with --local, and never
   changes what orai.toml already says.
 
+documents that describe code (orai.toml only):
+  [docs.owners]
+  "internal/cli/**" = ["docs/operations.md", "README.md"]
+  Each key is a git path pattern from the project folder, each value the documents
+  that describe what it matches. ` + "`orai doctor`" + ` (docs.stale) names a document whose
+  paths changed, in commits or uncommitted, since the document last did. It is advice
+  only and clears once the document is committed again.
+
 examples:
   orai setup --role lead=codex --role dev=claude --role reviewer=claude
   orai setup --role reviewer=claude        # add one role later
@@ -165,7 +174,8 @@ specs:
   A new orai.toml declares [integrations.openspec]. When OpenSpec 2 or later is
   installed (the tools step installs it), setup writes a starter
   openspec/config.yaml with test-first rules (only when there is none), keeps the Orai
-  lifecycle block at its end (orai-report: a role session reports finished work), and
+  lifecycle block at its end (orai-report: a role session reports finished work;
+  orai-docs: before archiving, update what docs.stale names), and
   runs ` + "`openspec init --tools claude,codex --scope global`" + ` when the project or this
   computer lacks it: OpenSpec's skills go to ~/.claude/skills and ~/.agents/skills. Role
   sessions get OPENSPEC_TELEMETRY=0 unless the table says telemetry = true. Remove the
@@ -235,6 +245,8 @@ hook.codex asks Codex (codex app-server, read-only, up to 5 seconds) whether it
 trusts the Orai hook, only when a Codex role has run on this computer.
 guide.<role> compares each role guide with its upstream branch as of the last
 fetch; orai never fetches.
+docs.stale names documents whose [docs.owners] paths changed after they did (git
+history and uncommitted changes); it never changes the exit code.
 
 What --deep verifies is set in orai.toml:
   [integrations.shelf.smoke]      lex / vec: two queries; expect: the document
@@ -890,6 +902,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	checks = append(checks, codegraph.Diagnose(p, deep)...)
 	checks = append(checks, openspec.Diagnose(p, deep)...)
 	checks = append(checks, roleenv.Check(p)...)
+	checks = append(checks, docowners.Check(p))
 	checks = append(checks, tools.PathCheck(p), upgrade.Check(p, version.String()))
 	checks = append(checks, scaffold.Diagnose(p.Root), scaffold.OverlapCheck(p.Root))
 	found := migrate.Find(p.Root)
