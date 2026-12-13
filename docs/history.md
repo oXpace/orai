@@ -313,7 +313,30 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - `docs.stale`을 이 저장소에 처음 켰을 때 `docs/compatibility.md`가 "Orai는 프로젝트 `mise.toml`에 고정"이라는 낡은 문장을 잡았다.
 - 역할 지침 결정 A(2026-12-13 사용자): Orai는 역할 지침 파일에 쓰지 않는다. 그래서 계획의 R6(역할 worktree 쪽 지침 사본 진단)은 하지 않았다. 역할 세션은 프로젝트 폴더의 지침을 읽으므로 worktree 사본은 진단 대상이 아니다.
 
+## job detach (0.13.1)
+
+#143(Pockets, 0.12.0): mise task가 nohup으로 띄워 재사용하는 Android 에뮬레이터(qemu)가 fd 3으로 물려받은 `.orai/jobs/run.lock`을 쥐어 다음 job이 기다렸다. 프로젝트는 에뮬레이터를 띄울 때만 fd 3을 닫아 피했다. 결정(2026-12-13 사용자): `orai job detach` 명령. 일반 자식의 직렬화는 유지하고, fd 번호 대신 `ORAI_JOB_SLOT`의 dev/inode로 찾는다.
+
+- Go `os/exec`는 close-on-exec가 아닌 상속 fd를 자식에 그대로 넘기므로, detach는 일치하는 fd를 모두 close-on-exec로 바꾼 뒤 띄운다.
+- detach한 프로세스는 `Setsid`로 새 세션(=그룹)이고 detach가 끝나면 init에 넘어가 mise 아래 그룹 목록에서 빠진다. 그래도 취소·제한 시간은 `detached.json`의 pid 그룹을 건너뛴다.
+- 자리를 쥔 프로세스는 `lsof -t`와 `ps -o comm=`로 찾고, 자리 파일을 열고 기다리는 다른 job의 Orai(job ID의 pid)는 뺀다.
+
+#140: `TestSettleSupersededBy`가 CI에서 가끔 실패했다. 같은 밀리초에 보낸 메시지 ID가 임의 16진수로 정렬돼 보낸 순서와 달랐다. `NewID`가 프로세스 안에서 단조 증가하게 했다(같거나 이른 밀리초는 마지막+1ms). 후속 알림 ID는 기한 시각을 찍으므로 `IDAt`을 쓴다.
+
 ## 검증 기록
+
+### 2026-12-14, 0.13.1 (macOS)
+
+PR 154(#140), PR 155(#143). change `detach-long-lived-job-children`은 릴리스 준비에서 보관했다.
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check`(gofmt, go vet, `go test -race`, 종단 테스트) | fake mise, 테스트 바이너리를 task 안에서 `orai job detach`로 다시 실행(실제 fd 상속 경로) | 통과(macOS, CI macos-15·ubuntu-24.04) |
+| #140 | `go test -race -count=200 -run 'TestSettleSupersededBy|TestOpenWhyShowsDirectEvidenceOnly' ./internal/cli` | 200회 실패 0 |
+| detach | 실제 mise 2026.12.6, 빌드한 `dist/orai`, 임시 프로젝트 | `orai job detach -- sleep 300` 뒤 다음 job 즉시 진입, `job show`가 pid·생존 표시. `sleep 300 &`는 자리를 쥐고 대기 메시지가 `pid … (sleep)`과 detach·cancel 안내를 보임. `orai job cancel`로 정리 |
+| 스펙 | `openspec validate --strict` | 통과 후 보관 |
+
+미검증: Pockets 기기 레인의 실제 Android 에뮬레이터 재사용.
 
 ### 2026-12-13, 0.11.0 (macOS)
 
