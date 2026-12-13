@@ -729,9 +729,25 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if errors.As(err, &early) {
 			return exitUsage, usagef("%v", err)
 		}
+		announceRules(root, err)
 		return code, err
 	}
-	return setup.Run(root, opts, o.flag("dry-run"), !o.flag("no-tools"), stdout, steps, diagnose)
+	code, err := setup.Run(root, opts, o.flag("dry-run"), !o.flag("no-tools"), stdout, steps, diagnose)
+	if !o.flag("dry-run") {
+		announceRules(root, err)
+	}
+	return code, err
+}
+
+// announceRules tells the running roles once that the skill or guides they work by
+// changed (#126). It never fails setup.
+func announceRules(root string, setupErr error) {
+	if setupErr != nil {
+		return
+	}
+	if p, err := project.Load(root); err == nil {
+		_ = runtime.AnnounceRules(p)
+	}
 }
 
 // terminalIn and terminalOut report whether setup talks to a person: a character

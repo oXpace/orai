@@ -436,6 +436,8 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 	if str(current, "nonce") != nonce || (str(current, "status") != "starting" && str(current, "status") != "running") {
 		return errors.New("stale launch hook; refusing identity capture")
 	}
+	// The hook runs the orai on PATH, so an upgrade shows here first (#126).
+	_ = AnnounceRules(p)
 	saved := str(current, "session_id")
 	// The hook's cwd follows the session's `cd`; once the ID is recorded, nonce and ID
 	// identify compact and resume, so only a first or replacing capture checks the folder.
@@ -687,6 +689,14 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	if err := mail.Init(root, p.Config.Handles()); err != nil {
 		return 1, err
 	}
+	// A reopened conversation may predate the rules it now runs under; a new one reads
+	// them. Running roles hear about a newer Orai from this launch too (#126).
+	if fresh || savedID == "" {
+		_ = startRules(p, role)
+	} else {
+		_ = noteRules(p, role, false)
+	}
+	_ = AnnounceRules(p)
 	previous, err := state.ReadJSON(files.State())
 	if err != nil {
 		return 1, err

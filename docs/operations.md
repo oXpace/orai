@@ -42,6 +42,7 @@ git add -A && git commit -m "Update Orai"
 
 - `setup`은 자기가 만든 부분(생성 표식이 있는 스킬, `orai:begin`~`orai:end` 블록)만 갱신하고, 바꾸기 전 원본을 `.orai/backups/`에 둔다. `orai.toml`, 역할 지침, 블록 밖 내용은 고치지 않는다.
 - 저장된 대화, 메일함, shelf 색인은 그대로 남는다. 실행 중인 역할 세션은 예전 버전으로 계속 돌므로, 끝낸 뒤 `orai <역할>`로 다시 연다. 같은 대화로 이어진다.
+- 0.12.0부터 `orai setup` 뒤, 역할 실행, SessionStart hook에서 실행 중인 역할마다 스킬·지침이나 orai 버전이 바뀐 것을 한 번 알린다(label `rules-changed`, passive라 혼자서는 깨우지 않고 다음 알림과 함께 보인다).
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise.toml`의 버전을 이전 번호로 바꾸고 `orai setup`을 다시 실행한다.
 
