@@ -81,7 +81,7 @@ func TestSkillLeavesOpenSpecStepsToOpenSpec(t *testing.T) {
 	if rows := strings.Count(with, "\n| ") - 1; rows != 4 {
 		t.Errorf("the asking table has %d rows, want 4", rows)
 	}
-	mustContain(t, "role block", scaffold.RoleBlock("user"), "묻고 기다리라고 해도 묻지 않는다", "사용자의 승인이 아니다")
+	mustContain(t, "AGENTS block", scaffold.Template("agents-block.md"), "묻고 기다리라고 해도 묻지 않는다", "사용자의 승인이 아니다")
 }
 
 // 시나리오: 의사결정 요청
@@ -94,8 +94,8 @@ func TestSkillAsksWithoutStopping(t *testing.T) {
 func TestTurnEndChecksTheNextMessage(t *testing.T) {
 	mustContain(t, "턴 끝 점검", section(t, "skill.md", "턴 끝 점검"),
 		"`orai inbox --open`", "다음 메시지", "보낸 것이 수락뿐인 요청이 없다", "--open --sent")
-	mustContain(t, "role block", scaffold.RoleBlock("user"), "references/roles.md", "수락 회신만 보내고 턴을 끝내지 않는다")
-	for _, name := range []string{"engineer.md", "manager.md", "role.md"} {
+	mustContain(t, "AGENTS block", scaffold.Template("agents-block.md"), "references/roles.md", "수락 회신만 보내고 턴을 끝내지 않는다")
+	for _, name := range []string{"engineer.md", "manager.md"} {
 		mustContain(t, name, scaffold.Template(name), "references/roles.md")
 	}
 }

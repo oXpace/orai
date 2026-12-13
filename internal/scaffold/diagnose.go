@@ -61,7 +61,7 @@ func leaderHint(root string) string {
 			continue
 		}
 		if text, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(guide))); err == nil && strings.Contains(string(text), "리더(`") {
-			return "add `leader = \"<role or user>\"` to " + project.ConfigName + " so `orai setup` keeps the leader in every role guide's Orai block (" + guide + " names it in its own text)"
+			return "add `leader = \"<role or user>\"` to " + project.ConfigName + " so every role session is told who the leader is (" + guide + " names it in its own text)"
 		}
 	}
 	return ""

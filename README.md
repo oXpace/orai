@@ -16,7 +16,7 @@ Orai는 Codex와 Claude Code 같은 코딩 에이전트 CLI를 **역할 세션**
 - **한 번에 준비**: 빈 폴더에서 `orai setup` 한 번으로 저장소, 설정, 에이전트 지침, 메일함, shelf, 코드 그래프까지 준비한다.
 - **역할은 프로젝트가 정한다**: 이름·개수·provider를 `orai setup --role lead=codex --role dev=claude`처럼 고르고, 나중에도 같은 명령으로 추가한다.
 - **기본 역할 흐름**: `--preset manager-engineer`는 리더(기본은 사용자), 매니저, 엔지니어의 흐름을 지침으로 넣는다. 리더가 스펙을 정하고, 매니저가 `todo`로 배정하고, 엔지니어가 설계·테스트를 `review_request`로 검토받아 구현하고, 매니저가 검수한다. 정하기 어려운 것은 리더에게 `decision`으로 올린다.
-- **지침을 최신으로**: 버전을 올린 뒤 `orai doctor`가 낡은 지침(`guidance`)을 알리고, `orai setup`이 스킬과 AGENTS.md·역할 지침의 Orai 블록만 갱신한다.
+- **지침을 최신으로**: 버전을 올린 뒤 `orai doctor`가 낡은 지침(`guidance`)을 알리고, `orai setup`이 스킬과 AGENTS.md의 Orai 블록만 갱신한다. 역할 지침은 프로젝트가 쓰고 Orai는 고치지 않는다.
 - **진단**: `orai doctor`가 구성요소별 상태와, 남은 조치를 실행할 명령으로 순서대로 보여준다(`--json`은 기계용). 지운 역할이 남긴 메일함과 받지 않은 메시지도 알린다.
 - **플랫폼**: macOS(Apple Silicon)가 우선이고 그다음 Linux다. Windows는 예정이고 Intel Mac은 지원하지 않는다.
 
@@ -47,7 +47,7 @@ orai setup --dry-run --role lead=codex --role dev=claude   # 바뀔 내용만 �
 orai setup --role lead=codex --role dev=claude
 ```
 
-기존 파일은 덮어쓰지 않는다. Orai가 생성한 스킬 파일과 AGENTS.md·역할 지침 안의 Orai 블록만 최신으로 바꾸고 원본을 `.orai/backups/`에 남긴다. Git 저장소와 커밋은 건드리지 않는다. 충돌이 하나라도 있으면 아무것도 바꾸지 않고 목록을 보여준다. 터미널에서 실행하면 Orai 고정, 역할, 검색 엔진, 겹치는 외부 지침 정리, 예전 버전이 남긴 흔적 정리를 하나씩 묻는다(기본은 모두 그대로, 진행 전 요약 확인). 바꾼 실행은 `orai setup --backups`로 보고 `orai setup --restore <시각>`으로 되돌린다.
+기존 파일은 덮어쓰지 않는다. Orai가 생성한 스킬 파일과 AGENTS.md 안의 Orai 블록만 최신으로 바꾸고 원본을 `.orai/backups/`에 남긴다. Git 저장소와 커밋은 건드리지 않는다. 충돌이 하나라도 있으면 아무것도 바꾸지 않고 목록을 보여준다. 터미널에서 실행하면 Orai 고정, 역할, 검색 엔진, 겹치는 외부 지침 정리, 예전 버전이 남긴 흔적 정리를 하나씩 묻는다(기본은 모두 그대로, 진행 전 요약 확인). 바꾼 실행은 `orai setup --backups`로 보고 `orai setup --restore <시각>`으로 되돌린다.
 
 **setup이 프로젝트에 넣는 것** (새 프로젝트와 기존 프로젝트 모두)
 
@@ -62,7 +62,7 @@ orai setup --role lead=codex --role dev=claude
 | `openspec/` | OpenSpec이 설치돼 있을 때 `setup`이 실행하는 `openspec init --tools claude,codex --scope global`의 결과(스펙과 변경 폴더). OpenSpec 스킬은 프로젝트가 아니라 `~/.claude/skills`·`~/.agents/skills`에 깔린다 | 한다 |
 | `.gitignore` | Orai 블록: `/.orai/`, `/orai.local.toml`, `/.agent-mail/`, `/.codegraph/`, 역할 작업 폴더 | 한다 |
 | `.agents/.gitignore` | 0.9 이전 버전이 역할 지침을 빼려고 쓴 블록. 있으면 빈 블록으로 줄인다 | 한다 |
-| `.agents/roles/<역할>.md` | 역할 지침. 팀이 함께 고쳐 쓰고 커밋한다(`orai.local.toml`에만 있는 역할의 지침은 `.git/info/exclude`로 뺀다). 끝의 Orai 블록(협업 수칙)만 `setup`이 갱신하고, 커밋하지 않은 지침이 있으면 `git add` 명령을 알린다 | 한다 |
+| `.agents/roles/<역할>.md` | 역할 지침(선택). `--preset`이 예시를 한 번 만들고, 그 뒤로는 프로젝트가 쓴다. Orai는 고치지 않는다(이전 버전이 넣은 Orai 블록은 `setup`이 백업한 뒤 걷어낸다). 역할 이름·다른 역할·리더는 세션 시작 문구가 알린다 | 한다 |
 | `.orai/`, `.agent-mail/` | 로컬 상태(세션, QMD를 켰을 때의 색인, 백업)와 메일함 | 안 한다 |
 | `docs/README.md` | shelf에 등록한 폴더가 없을 때만 만드는 시작 페이지 | 한다 |
 
@@ -80,7 +80,7 @@ orai doctor                                 # Status: healthy 확인
 
 Codex CLI, Claude Code, CodeGraph, OpenSpec이 없으면 설치 명령이 함께 나온다(QMD는 켠 프로젝트에서만). 역할마다 다른 환경 변수·도구·task는 mise 환경 파일 `mise.<역할>.toml`에 둔다(`mise set --env <역할> KEY=VALUE`). 역할 worktree의 셸, `orai job`, 역할 세션(Claude Bash 도구, Codex 셸 명령)이 같은 값을 받는다([운영 안내](docs/operations.md#역할-mise-환경)). shelf, 코드 그래프, OpenSpec은 선택 기능이라, 쓰지 않으려면 `orai.toml`에서 해당 `[integrations.*]` 표를 지운다.
 
-**같은 저장소를 받은 사람**은 `mise install` 뒤 `orai setup`을 한 번 실행한다. 버전은 `mise.toml`에, 역할과 설정은 `orai.toml`에 이미 있으므로 그 컴퓨터의 로컬 상태(메일함, 역할 지침의 틀, 코드 그래프)만 만들어진다. 역할 작업 폴더(worktree, 브랜치 `orai/<역할>`)도 이때 `setup`이 만든다. 역할을 쓰지 않아도 문서 검색과 진단은 그대로 쓴다. 모델이나 포트처럼 컴퓨터마다 달라야 하는 값은 `orai.local.toml`에 적는다([운영 안내](docs/operations.md#공유-설정과-로컬-설정)).
+**같은 저장소를 받은 사람**은 `mise install` 뒤 `orai setup`을 한 번 실행한다. 버전은 `mise.toml`에, 역할과 설정은 `orai.toml`에 이미 있으므로 그 컴퓨터의 로컬 상태(메일함, 코드 그래프)만 만들어진다. 역할 작업 폴더(worktree, 브랜치 `orai/<역할>`)도 이때 `setup`이 만든다. 역할을 쓰지 않아도 문서 검색과 진단은 그대로 쓴다. 모델이나 포트처럼 컴퓨터마다 달라야 하는 값은 `orai.local.toml`에 적는다([운영 안내](docs/operations.md#공유-설정과-로컬-설정)).
 
 ## 사용
 
@@ -165,7 +165,7 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 ```sh
 mise use --pin github:oXpace/orai    # 최신 릴리스로 고정을 바꾼다
 orai doctor                          # guidance 항목이 갱신할 지침을 알려 준다
-orai setup                           # 스킬과 AGENTS.md·역할 지침·.gitignore의 Orai 블록을 새 버전에 맞게 갱신, 터미널이면 예전 버전의 흔적도 묻는다
+orai setup                           # 스킬과 AGENTS.md·.gitignore의 Orai 블록을 새 버전에 맞게 갱신, 터미널이면 예전 버전의 흔적도 묻는다
 orai doctor
 ```
 

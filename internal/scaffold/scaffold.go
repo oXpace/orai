@@ -148,7 +148,10 @@ func OraiPin(root string) (version string, pinned, source bool) {
 // RoleSpec is one role `orai setup` should declare: `--role NAME=PROVIDER[:WORKTREE]`.
 // An empty Worktree means the default: the project root for the project's first role,
 // `.worktrees/<name>` for every later one.
-type RoleSpec struct{ Name, Provider, Worktree string }
+type RoleSpec struct {
+	Name, Provider, Worktree string
+	Guide                    string // the example guide a preset writes; "" for none
+}
 
 // ParseRole reads a `--role` value. Names and providers are checked here so a typo is
 // reported as a usage error before anything is planned.
@@ -186,7 +189,7 @@ type Preset struct {
 var Presets = map[string]Preset{
 	"minimal": {},
 	"manager-engineer": {
-		Roles:  []RoleSpec{{"manager", "codex", ""}, {"engineer", "claude", ""}},
+		Roles:  []RoleSpec{{Name: "manager", Provider: "codex"}, {Name: "engineer", Provider: "claude"}},
 		Guides: map[string]string{"manager": "manager.md", "engineer": "engineer.md"},
 		// The leader sets specs and makes the calls the two cannot: the user by default,
 		// or a role given as `manager-engineer:leader=<role>`.
@@ -314,8 +317,11 @@ func roleTable(role RoleSpec) string {
 	if role.Worktree != "." {
 		hint = "   # orai setup adds it as a git worktree on branch " + RoleBranch(role.Name)
 	}
-	return fmt.Sprintf("[roles.%s]\nprovider = %q\nworktree = %q%s\nguide = %q\n",
-		role.Name, role.Provider, role.Worktree, hint, guidePath(role.Name))
+	text := fmt.Sprintf("[roles.%s]\nprovider = %q\nworktree = %q%s\n", role.Name, role.Provider, role.Worktree, hint)
+	if role.Guide != "" {
+		text += fmt.Sprintf("guide = %q\n", role.Guide)
+	}
+	return text
 }
 
 // newConfig is the orai.toml of a project that has none yet. leader, when set, is
@@ -338,55 +344,48 @@ func newConfig(roles []RoleSpec, leader string) string {
 
 // leaderLine is the `leader` key of a new orai.toml.
 func leaderLine(leader string) string {
-	return fmt.Sprintf("leader = %q   # who sets specs and takes the decisions roles cannot: a role or \"user\". Role guides show it\n", leader)
+	return fmt.Sprintf("leader = %q   # who sets specs and takes the decisions roles cannot: a role or \"user\". Role sessions are told\n", leader)
 }
 
-// RoleBlock is the Orai block of a role guide. With a leader it names the leader, so
-// changing `leader` in orai.toml and running `orai setup` updates every guide.
-func RoleBlock(leader string) string {
-	text := Template(GuideBlock)
-	if leader == "" {
-		return text
-	}
-	return strings.TrimRight(text, "\n") + "\n- 리더는 `" + leader + "`다(`orai.toml`의 `leader`). 정하기 어려운 것은 리더에게 `decision`(thread `decision/<주제>`)으로 보낸다.\n"
-}
-
-// StartHeading opens the section of a role guide that holds what this role must do
-// every time its session opens, beyond the steps every role shares. The session's
-// prompt lists the shared steps and points at this section (see runtime.Kickoff).
-const StartHeading = "## 세션 시작"
-
-// startSection is the provider-specific part of a session's start, written into a new
-// role's guide followed by a blank line; empty when the provider needs nothing beyond
-// the shared steps (Codex).
-func startSection(provider string) string {
-	if provider != "claude" {
-		return ""
-	}
-	return StartHeading + "\n\n세션을 새로 시작하거나 다시 열 때마다 한다.\n\n" +
-		"1. orai MCP의 `channel_ready` 도구를 호출해 수신 준비를 알린다. 호출하기 전에는 새 메시지 알림이 오지 않는다.\n\n"
-}
-
-// roleGuide renders the guide file for a role from the preset's template, or the
-// generic one, with the start routine of the role's provider and the block naming
-// leader.
-func roleGuide(preset Preset, role RoleSpec, leader string) string {
-	name, ok := preset.Guides[role.Name]
-	if !ok {
-		name = "role.md"
-	}
-	pairs := []string{"{{name}}", role.Name, "{{worktree}}", role.Worktree, "{{start}}", startSection(role.Provider)}
+// roleGuide renders a preset's example guide for a role, written once when the role is
+// added: the guide is the project's from then on, and Orai never writes to it again.
+func roleGuide(preset Preset, role RoleSpec) string {
+	pairs := []string{"{{name}}", role.Name, "{{worktree}}", role.Worktree}
 	for slot, given := range preset.Names {
 		pairs = append(pairs, "{{"+slot+"}}", given)
 	}
-	text := strings.NewReplacer(pairs...).Replace(Template(name))
-	text, _ = ManagedBlock(&text, RoleBlock(leader), "md")
-	return text
+	return strings.NewReplacer(pairs...).Replace(Template(preset.Guides[role.Name]))
 }
 
-// GuideBlock is the template of the block setup keeps current in every role guide; the
-// rest of a guide is the project's.
-const GuideBlock = "role-block.md"
+// withoutBlock is text with its Orai block (and the blank lines just before it) taken
+// out; found is false when text has none.
+func withoutBlock(text, style string) (string, bool) {
+	m := Markers[style]
+	prefix := strings.SplitN(m.Begin, " (", 2)[0]
+	lines := splitLinesKeepEnds(text)
+	start, end := -1, -1
+	for i, line := range lines {
+		if start < 0 && strings.HasPrefix(line, prefix) {
+			start = i
+		}
+		if start >= 0 && strings.TrimRight(line, "\r\n") == m.End {
+			end = i
+			break
+		}
+	}
+	if start < 0 || end < 0 {
+		return text, false
+	}
+	head := strings.TrimRight(strings.Join(lines[:start], ""), " \t\r\n")
+	tail := strings.Join(lines[end+1:], "")
+	if head == "" {
+		return strings.TrimLeft(tail, "\r\n"), true
+	}
+	if strings.TrimSpace(tail) == "" {
+		return head + "\n", true
+	}
+	return head + "\n\n" + strings.TrimLeft(tail, "\r\n"), true
+}
 
 // marker is one style's begin/end pair.
 type marker struct{ Begin, End string }
@@ -848,6 +847,9 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 			}
 		}
 		rootTaken = rootTaken || role.Worktree == "."
+		if _, ok := preset.Guides[role.Name]; ok {
+			role.Guide = guidePath(role.Name)
+		}
 		added = append(added, role)
 	}
 
@@ -868,7 +870,7 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 			}
 			if !declared {
 				leader = ""
-				notes = append(notes, fmt.Sprintf("the leader %s is not declared yet: declare it, then add `leader = %q` to %s so role guides name it", given, given, project.ConfigName))
+				notes = append(notes, fmt.Sprintf("the leader %s is not declared yet: declare it, then add `leader = %q` to %s so role sessions are told", given, given, project.ConfigName))
 			}
 		}
 		configText = newConfig(shared, leader)
@@ -969,13 +971,15 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 	// applied is what this computer runs with and decides what is prepared here.
 	applied := inEffect(configText, cfg)
 
-	// A guide for every declared role that names one and lacks the file: the roles just
-	// added, and any the user declared or renamed by hand. In an existing guide only the
-	// Orai block is added or refreshed; the rest is the project's.
+	// Role guides are the project's (2026-12-13 decision A): Orai writes a preset's example
+	// guide once, when the role is added, and never writes to a guide again. The Orai
+	// block earlier versions kept in every guide is taken out, with a backup.
 	if applied != nil {
-		fromPreset := map[string]bool{}
+		addedGuide := map[string]bool{}
 		for _, role := range added {
-			fromPreset[role.Name] = true
+			if role.Guide != "" {
+				addedGuide[role.Name] = true
+			}
 		}
 		guides := map[string]bool{}
 		generated := map[string]bool{"AGENTS.md": true, "CLAUDE.md": true}
@@ -997,25 +1001,14 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 				continue
 			}
 			if data, err := os.ReadFile(p); err == nil {
-				current := string(data)
-				updated, valid := ManagedBlock(&current, RoleBlock(applied.Leader), "md")
-				switch {
-				case !valid:
-					conflicts = append(conflicts, role.Guide+" has an unbalanced or duplicated orai block; fix it by hand")
-				case updated != current:
-					verb := "Add the Orai block to "
-					if hasBlock(current, "md") {
-						verb = "Update the Orai block in "
-					}
-					actions = append(actions, Action{Description: verb + role.Guide, Path: p, Data: []byte(updated), Mode: 0o644, Backup: true, Guidance: true})
+				if cleaned, found := withoutBlock(string(data), "md"); found {
+					actions = append(actions, Action{Description: "Remove the Orai block from " + role.Guide + " (role guides are the project's; the shared rules are in AGENTS.md and the skill)",
+						Path: p, Data: []byte(cleaned), Mode: 0o644, Backup: true, Guidance: true})
 				}
-			} else if _, err := os.Stat(p); err != nil {
-				chosen := Preset{}
-				if fromPreset[name] {
-					chosen = preset
-				}
+			} else if _, err := os.Stat(p); err != nil && addedGuide[name] {
 				spec := RoleSpec{Name: name, Provider: role.Provider, Worktree: role.Worktree}
-				actions = append(actions, Action{Description: "Create " + role.Guide, Path: p, Data: []byte(roleGuide(chosen, spec, applied.Leader)), Mode: 0o644, Guidance: true})
+				actions = append(actions, Action{Description: "Create " + role.Guide + " (an example to rewrite; Orai does not write to it again)",
+					Path: p, Data: []byte(roleGuide(preset, spec)), Mode: 0o644})
 			}
 		}
 	}

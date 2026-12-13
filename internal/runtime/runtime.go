@@ -112,7 +112,7 @@ func sessionText(p *project.Project, role config.Role, title string, fresh bool)
 		if role.Guide != "" {
 			where += " · 역할 지침 " + role.Guide
 		}
-		lines = append(lines, where)
+		lines = append(lines, where, roleFacts(p, role))
 	}
 	lines = append(lines, inboxLine(p, role.Name, fresh))
 	if note := guideNote(p, role); note != "" {
@@ -120,6 +120,25 @@ func sessionText(p *project.Project, role config.Role, title string, fresh bool)
 	}
 	lines = append(lines, "`$orai` 스킬의 \"세션 시작\"을 따른다.")
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// roleFacts is what a role must know about the project's roles; Orai writes it here
+// instead of into role guides, which are the project's (2026-12-13 decision A).
+func roleFacts(p *project.Project, role config.Role) string {
+	line := "역할 " + role.Name + "(" + role.Provider + ")"
+	var others []string
+	for _, name := range p.Config.RoleNames() {
+		if name != role.Name {
+			others = append(others, name+"("+p.Config.Roles[name].Provider+")")
+		}
+	}
+	if len(others) > 0 {
+		line += " · 다른 역할 " + strings.Join(others, ", ")
+	}
+	if p.Config.Leader != "" {
+		line += " · 리더 " + p.Config.Leader + " (정하기 어려운 것은 `decision`)"
+	}
+	return line
 }
 
 // inboxLine is the role's inbox at a glance: unread messages, owed requests (and how

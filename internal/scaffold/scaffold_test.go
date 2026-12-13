@@ -403,12 +403,8 @@ func TestExistingGuideTextOutsideTheBlockIsNeverOverwritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(data), custom+"\n"+scaffold.Markers["md"].Begin+"\n") ||
-		!strings.HasSuffix(string(data), scaffold.Markers["md"].End+"\n") {
-		t.Fatalf("manager.md = %q, want %q followed by the Orai block", data, custom)
-	}
-	if saved, err := os.ReadFile(filepath.Join(backupFiles(t, root), ".agents/roles/manager.md")); err != nil || string(saved) != custom {
-		t.Fatalf("backup of the existing guide: %v %q", err, saved)
+	if string(data) != custom {
+		t.Fatalf("manager.md = %q, want it untouched", data)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".agents/roles/engineer.md")); err != nil {
 		t.Fatalf("engineer.md not created: %v", err)
@@ -655,7 +651,7 @@ func TestPlanRebindActionAndNoteWhenProjectMoved(t *testing.T) {
 // --- template/loader drift -------------------------------------------------------------
 
 func TestTemplateFilesExistAsEmbeddedResources(t *testing.T) {
-	names := map[string]bool{"skill.md": true, "skill-search.md": true, "skill-diagnosis.md": true, "agents-block.md": true, "config.toml": true, "role.md": true, "docs-readme.md": true}
+	names := map[string]bool{"skill.md": true, "skill-search.md": true, "skill-diagnosis.md": true, "agents-block.md": true, "config.toml": true, "docs-readme.md": true}
 	for _, preset := range scaffold.Presets {
 		for _, name := range preset.Guides {
 			names[name] = true
@@ -736,16 +732,15 @@ func TestRolesAreDeclaredInANewProject(t *testing.T) {
 	want := map[string][2]string{"lead": {"codex", "."}, "dev": {"claude", ".worktrees/dev"}, "reviewer": {"claude", "."}}
 	for name, w := range want {
 		role, ok := cfg.Roles[name]
-		if !ok || role.Provider != w[0] || role.Worktree != w[1] || role.Guide != ".agents/roles/"+name+".md" {
+		if !ok || role.Provider != w[0] || role.Worktree != w[1] || role.Guide != "" {
 			t.Errorf("role %s = %+v, want provider %s worktree %s", name, role, w[0], w[1])
 		}
 	}
 	if len(cfg.Roles) != 3 {
 		t.Fatalf("roles %v", cfg.RoleNames())
 	}
-	guide, err := os.ReadFile(filepath.Join(root, ".agents/roles/dev.md"))
-	if err != nil || !strings.Contains(string(guide), "`dev` 역할") || !strings.Contains(string(guide), ".worktrees/dev") {
-		t.Fatalf("dev guide: %v\n%s", err, guide)
+	if _, err := os.Stat(filepath.Join(root, ".agents/roles/dev.md")); err == nil {
+		t.Fatal("a plain role got a guide; guides are the project's to write")
 	}
 	for _, handle := range []string{"lead", "dev", "reviewer", "user"} {
 		if _, err := os.Stat(filepath.Join(root, project.MailName, "orai", "agents", handle, "inbox", "new")); err != nil {
@@ -838,10 +833,7 @@ func TestRoleGuidesAreSharedThroughGit(t *testing.T) {
 	if err := os.WriteFile(ignorePath, []byte("scratch/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	actions, err := planRoles(t, root, "lead=codex", "dev=claude")
-	if err != nil {
-		t.Fatal(err)
-	}
+	actions, _ := mustPlan(t, root, "manager-engineer", scaffold.DefaultBranch)
 	mustApply(t, root, actions)
 	if data, _ := os.ReadFile(ignorePath); string(data) != "scratch/\n" {
 		t.Fatalf("%s:\n%s", scaffold.AgentsIgnore, data)
@@ -852,7 +844,7 @@ func TestRoleGuidesAreSharedThroughGit(t *testing.T) {
 		return cmd.Run() == nil
 	}
 	for rel, want := range map[string]bool{
-		".agents/roles/lead.md": false, ".agents/roles/dev.md": false, ".orai/project.json": true,
+		".agents/roles/manager.md": false, ".agents/roles/engineer.md": false, ".orai/project.json": true,
 		scaffold.Skill: false, scaffold.AgentsIgnore: false, "orai.toml": false, "AGENTS.md": false,
 	} {
 		if ignored(rel) != want {
@@ -860,7 +852,7 @@ func TestRoleGuidesAreSharedThroughGit(t *testing.T) {
 		}
 	}
 	_, notes := mustPlan(t, root, "", scaffold.DefaultBranch)
-	if !containsNote(notes, "git add .agents/roles/dev.md .agents/roles/lead.md") {
+	if !containsNote(notes, "git add .agents/roles/engineer.md .agents/roles/manager.md") {
 		t.Fatalf("notes = %q", notes)
 	}
 	add := exec.Command("git", "add", ".agents/roles")
@@ -905,7 +897,7 @@ func TestTheOldRoleGuideIgnoreBlockIsEmptied(t *testing.T) {
 
 // Renaming a role by hand leaves its guide file behind; the next setup writes a starter
 // guide for the new name and never touches an existing one.
-func TestMissingGuideOfAHandDeclaredRoleIsCreated(t *testing.T) {
+func TestMissingGuideOfAHandDeclaredRoleIsNotWritten(t *testing.T) {
 	root := resolvePath(t, t.TempDir())
 	actions, _ := mustPlan(t, root, "manager-engineer", scaffold.DefaultBranch)
 	mustApply(t, root, actions)
@@ -919,9 +911,8 @@ func TestMissingGuideOfAHandDeclaredRoleIsCreated(t *testing.T) {
 
 	actions, _ = mustPlan(t, root, "minimal", scaffold.DefaultBranch)
 	mustApply(t, root, actions)
-	guide, err := os.ReadFile(filepath.Join(root, ".agents/roles/lead.md"))
-	if err != nil || !strings.Contains(string(guide), "`lead` 역할") {
-		t.Fatalf("lead guide: %v\n%s", err, guide)
+	if _, err := os.Stat(filepath.Join(root, ".agents/roles/lead.md")); err == nil {
+		t.Fatal("setup wrote a guide the project declared")
 	}
 	staffAfter, _ := os.ReadFile(filepath.Join(root, ".agents/roles/engineer.md"))
 	if string(staffBefore) != string(staffAfter) {
@@ -946,40 +937,6 @@ func TestPresetAddsRolesToAnExistingProject(t *testing.T) {
 	guide, _ := os.ReadFile(filepath.Join(root, ".agents/roles/manager.md"))
 	if !strings.HasPrefix(string(guide), "# manager 역할") || strings.Contains(string(guide), "{{") {
 		t.Fatalf("manager guide is not the preset's:\n%s", guide)
-	}
-}
-
-// Only what differs by provider goes into a guide's start section: a Claude role must
-// call channel_ready. A Codex role needs nothing beyond the shared steps the prompt
-// lists, so its guide has no such section.
-func TestRoleGuideCarriesOnlyTheProviderSpecificStart(t *testing.T) {
-	root := resolvePath(t, t.TempDir())
-	actions, err := planRoles(t, root, "lead=codex", "dev=claude")
-	if err != nil {
-		t.Fatal(err)
-	}
-	mustApply(t, root, actions)
-	preset := resolvePath(t, t.TempDir())
-	actions, _ = mustPlan(t, preset, "manager-engineer", scaffold.DefaultBranch)
-	mustApply(t, preset, actions)
-	for file, claude := range map[string]bool{
-		filepath.Join(root, ".agents/roles/lead.md"):       false,
-		filepath.Join(root, ".agents/roles/dev.md"):        true,
-		filepath.Join(preset, ".agents/roles/manager.md"):  false,
-		filepath.Join(preset, ".agents/roles/engineer.md"): true,
-	} {
-		data, err := os.ReadFile(file)
-		text := string(data)
-		if err != nil || strings.Contains(text, "{{") || strings.Contains(text, "\n\n\n") || !strings.Contains(text, "\n\n## 책임\n") {
-			t.Fatalf("%s: %v\n%s", file, err, text)
-		}
-		if strings.Contains(text, scaffold.StartHeading+"\n") != claude || strings.Contains(text, "channel_ready") != claude {
-			t.Errorf("%s: start section present = %v, want %v\n%s", file, !claude, claude, text)
-		}
-		// Shared steps are the prompt's, not repeated per role.
-		if strings.Contains(text, "orai inbox") || strings.Contains(text, "orai msg inbox") {
-			t.Errorf("%s repeats a shared step", file)
-		}
 	}
 }
 
@@ -1073,7 +1030,7 @@ func TestGeneratedGuidancePointsOnlyAtFilesSetupWrites(t *testing.T) {
 	for _, file := range scaffold.SkillFiles {
 		texts[file.Rel] = scaffold.Template(file.Template)
 	}
-	for _, name := range []string{"role.md", "manager.md", "engineer.md"} {
+	for _, name := range []string{"manager.md", "engineer.md"} {
 		texts[".agents/roles/"+name] = scaffold.Template(name)
 	}
 	for from, text := range texts {
@@ -1093,7 +1050,7 @@ func TestGeneratedGuidancePointsOnlyAtFilesSetupWrites(t *testing.T) {
 // A preset's roles are slots. Given names take their place everywhere: orai.toml, the
 // guide files, and what one guide calls the other.
 func TestPresetRolesTakeTheGivenNames(t *testing.T) {
-	for _, file := range []string{"role.md", "manager.md", "engineer.md"} {
+	for _, file := range []string{"manager.md", "engineer.md"} {
 		text := regexp.MustCompile(`\{\{[a-z]+\}\}`).ReplaceAllString(scaffold.Template(file), "")
 		for _, word := range regexp.MustCompile(`[A-Za-z]+`).FindAllString(text, -1) {
 			if word == "manager" || word == "engineer" {
@@ -1418,12 +1375,12 @@ func TestLocalRolesStayOutOfEverythingThatIsCommitted(t *testing.T) {
 		t.Fatalf("orai.local.toml:\n%s", local)
 	}
 	exclude := readFile(t, root, scaffold.LocalExclude)
-	for _, want := range []string{"/" + project.MailName + "/", "/.worktrees/scratch/", "/.agents/roles/scratch.md"} {
+	for _, want := range []string{"/" + project.MailName + "/", "/.worktrees/scratch/"} {
 		if !strings.Contains(exclude, want+"\n") {
 			t.Fatalf("%s lacks %s:\n%s", scaffold.LocalExclude, want, exclude)
 		}
 	}
-	for _, rel := range []string{".agents/roles/scratch.md", project.MailName + "/orai/agents/scratch", project.MailName + "/orai/agents/lead"} {
+	for _, rel := range []string{project.MailName + "/orai/agents/scratch", project.MailName + "/orai/agents/lead"} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
 			t.Fatalf("not prepared: %v", err)
 		}
