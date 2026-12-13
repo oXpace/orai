@@ -47,6 +47,7 @@ setting up and operating:
   setup [--role NAME=PROVIDER[:WORKTREE] ... [--local]] [--preset NAME[:SLOT=ROLE,...]] [--branch NAME] [--dry-run] [--no-tools] [--interactive | --no-interactive]
   setup --backups | --restore STAMP [--dry-run]
   setup --apply ID[,ID...] [--user-scope] [--dry-run]
+  setup --uninstall [--purge] [--dry-run]
                         Set up this project, or add roles to it (safe to re-run)
   upgrade [--now] [--tools] [--check | --dry-run]
                         Move Orai (and with --tools its tools) to the latest release, then set the project up
@@ -345,6 +346,7 @@ usage: orai setup [--role NAME=PROVIDER[:WORKTREE] ... [--local]] [--preset NAME
                   [--project PATH]
        orai setup --backups | --restore STAMP [--dry-run]
        orai setup --apply ID[,ID...] [--user-scope] [--dry-run]
+       orai setup --uninstall [--purge] [--dry-run]
 
 Set up the project in this folder: Git repository, orai.toml, agent instructions,
 mailboxes, OpenSpec, project shelf and code graph, then a diagnosis. Safe to re-run: existing
@@ -377,6 +379,17 @@ non-interactive clean-up:
   --user-scope          also allow items in your own folders (~/.agents, ~/.claude),
                         which affect every project; without it they are refused
   --dry-run             with --apply: show what would be applied, change nothing
+
+uninstall:
+  --uninstall           take out what setup put in: the Orai skill and its Claude link,
+                        the Orai blocks of AGENTS.md, .gitignore, .git/info/exclude,
+                        openspec/config.yaml and .codex/config.toml, a CLAUDE.md that only
+                        imports AGENTS.md, and each role worktree's .miserc.local.toml.
+                        Everything goes into one backup run (--restore brings it back).
+                        orai.toml, role guides, role worktrees and the tools in the global
+                        mise config stay (other projects use them)
+  --purge               with --uninstall: also the mailboxes and Orai's local state
+                        (saved conversations, logs, the QMD index), into the same run
 
 backups:
   Every run that changes something keeps what it replaced in .orai/backups/<stamp>/

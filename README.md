@@ -159,6 +159,7 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 의미 검색 켜기 | `[integrations.shelf]`의 `engine`을 `"qmd"`로, `orai shelf init` |
 | 문제 확인 | `orai doctor`의 "Next steps"를 순서대로 실행한다 |
 | setup이 바꾼 것 되돌리기 | `orai setup --backups` → `orai setup --restore <시각>` |
+| Orai 걷어내기 | `orai setup --uninstall` (`--purge`면 메일함과 로컬 상태까지, `--restore`로 되돌림) |
 
 ## 버전 올리기
 

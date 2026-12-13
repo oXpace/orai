@@ -146,3 +146,6 @@ func tomlKey(key string) string {
 	}
 	return jsonString(key)
 }
+
+// StripCodexBlocks is text without Orai's blocks (`orai setup --uninstall`).
+func StripCodexBlocks(text string) string { return stripBlocks(text) }
