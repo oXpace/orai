@@ -312,6 +312,8 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 | 데스크톱 알림 명령 | 실제 `osascript -e 'display notification …'` | 종료 코드 0. 화면 표시는 보지 않음 |
 | OpenSpec lifecycle 필드 | 설치본 OpenSpec 2.4.0의 `instructions apply|archive --json` | `lifecycle.before`·`completed`·`handling` 확인(2.3.0 자체는 실행 안 함) |
 
+2026-12-13 trunk `0cd7b82`(CI 통과)에서 Release `0.11.0`을 게시했고 바이너리 세 개가 첨부됐다. 빈 폴더에서 격리한 mise로 `mise use --pin github:oXpace/orai@0.11.0` → `orai 0.11.0` → `orai setup --no-tools`를 확인했다.
+
 미검증(이슈 #119): 실제 역할 세션이 남기는 알린 기록과 데스크톱 알림의 화면 표시·macOS 알림 허용, Linux `notify-send`, Codex의 untrusted·modified 응답(AMQ 소스 기준), 실제 `amq`가 쓴 닫는 label·`settled-through` 표식·follow-up 타이머와의 교차, 실제 역할 세션이 새 작업 흐름대로 턴을 끝내는지, #82의 원인.
 
 ### 2026-11-30, `orai job`과 `orai todo`·`orai review` (macOS, 0.8.0 개발 중)
