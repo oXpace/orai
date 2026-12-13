@@ -36,7 +36,7 @@ type Guide struct {
 	In      *bufio.Reader
 	Out     io.Writer
 	Version string
-	// LookPath finds mise; MiseUse runs `mise use --pin <spec>` in root.
+	// LookPath finds mise; MiseUse runs `mise use <spec>` in root (written as latest).
 	LookPath func(string) (string, error)
 	MiseUse  func(root, spec string) error
 	// UsesQMD reports the engine in effect; StopShelf stops the project's QMD server.
@@ -104,7 +104,7 @@ type fileEdit struct {
 // answers are the choices of one round of questions.
 type answers struct {
 	opts     scaffold.Options
-	pin      string // the spec for `mise use --pin`, "" for no pin
+	pin      string // the spec for `mise use`, "" for none
 	edits    []fileEdit
 	stop     bool     // stop the project's QMD server
 	remove   []string // overlap items picked for removal (paths)
@@ -138,15 +138,15 @@ func (g *Guide) ask(root string, base scaffold.Options) (*answers, error) {
 	if version, pinned, source := scaffold.OraiPin(root); !source && releaseVersion.MatchString(g.Version) {
 		_, miseErr := g.LookPath("mise")
 		switch {
-		case pinned && version != g.Version && version != "latest" && version != "":
-			a.notes = append(a.notes, fmt.Sprintf("mise pins Orai %s and this is %s; `mise install` in the project gets the pinned one", version, g.Version))
+		case pinned && version != "latest" && version != "":
+			a.notes = append(a.notes, fmt.Sprintf("mise pins Orai %s, so `orai upgrade` leaves it; to follow the latest: `mise use %s`", version, scaffold.InstallSpec))
 		case pinned:
 		case miseErr != nil:
-			a.notes = append(a.notes, "mise is not installed, so Orai is not pinned for this project: https://mise.jdx.dev, then `mise use --pin "+scaffold.InstallSpec+"`")
+			a.notes = append(a.notes, "mise is not installed, so Orai is not in this project's mise.toml: https://mise.jdx.dev, then `mise use "+scaffold.InstallSpec+"`")
 		default:
-			spec := scaffold.InstallSpec + "@" + g.Version
-			pick, err := g.choose("This project does not pin Orai. Pin it, so everyone on it runs the same version?",
-				[]string{"Leave it unpinned", "Pin " + g.Version + " (`mise use --pin " + spec + "`)"}, 0)
+			spec := scaffold.InstallSpec
+			pick, err := g.choose("This project's mise.toml does not list Orai. Add it (latest), so everyone on it installs Orai with `mise install`?",
+				[]string{"Leave it out", "Add it (`mise use " + spec + "`)"}, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -358,7 +358,7 @@ func (g *Guide) summary(root string, a *answers, actions []scaffold.Action) {
 		count++
 	}
 	if a.pin != "" {
-		fmt.Fprintf(g.Out, "  · Run `mise use --pin %s` (mise writes its own file; it is backed up first)\n", a.pin)
+		fmt.Fprintf(g.Out, "  · Run `mise use %s` (mise writes its own file; it is backed up first)\n", a.pin)
 		count++
 	}
 	if count == 0 {
@@ -464,17 +464,17 @@ func RunGuided(root string, opts scaffold.Options, tools bool, g *Guide,
 		pinned := false
 		if a.pin != "" {
 			if err := pin(root, run, g, a.pin); err != nil {
-				mark(out, "✗", style.Red, "mise use --pin "+a.pin+": "+err.Error())
+				mark(out, "✗", style.Red, "mise use "+a.pin+": "+err.Error())
 				failed = true
 			} else {
 				pinned = true
-				mark(out, "✓", style.Green, "Pinned Orai: mise use --pin "+a.pin)
+				mark(out, "✓", style.Green, "Added Orai to mise.toml: mise use "+a.pin)
 			}
 		}
 		for _, note := range notes {
 			// Setup's own pin advice: said better by the guided note when mise is missing,
 			// and no longer true once the pin was made.
-			if strings.Contains(note, "does not pin Orai") && (hasNote(a.notes, "mise is not installed") || pinned) {
+			if strings.Contains(note, "does not list Orai") && (hasNote(a.notes, "mise is not installed") || pinned) {
 				continue
 			}
 			a.notes = append(a.notes, note)
@@ -575,7 +575,7 @@ func rewrite(run *backup.Run, path string, data []byte) error {
 	return run.Changed(path, backup.OpEdit, kept, data)
 }
 
-// pin runs `mise use --pin` with the project's mise files kept first, and records what
+// pin runs `mise use` with the project's mise files kept first, and records what
 // mise wrote, so --restore can take the pin back.
 func pin(root string, run *backup.Run, g *Guide, spec string) error {
 	before := map[string]string{}
@@ -592,7 +592,7 @@ func pin(root string, run *backup.Run, g *Guide, spec string) error {
 	if err := g.MiseUse(root, spec); err != nil {
 		return err
 	}
-	if err := run.Ran("mise use --pin "+spec, "--restore puts the mise files back; run `mise install` after"); err != nil {
+	if err := run.Ran("mise use "+spec, "--restore puts the mise files back; run `mise install` after"); err != nil {
 		return err
 	}
 	for _, name := range scaffold.MiseFiles() {

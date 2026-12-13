@@ -22,7 +22,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
 | 대화 내용, transcript, 모델 실행 | Codex / Claude | 정확한 세션 ID로 시작·재개 |
 | 역할 조직, 업무 규칙, 승인, 이슈 트래커 정책 | 소비 프로젝트 | `orai.toml`과 역할 지침 경로를 읽어 전달만 함 |
 | 문서 검색, 코드 그래프 | Orai(내장 키워드 검색), 선택 시 QMD / CodeGraph | 프로젝트별 격리 설정, 상태 진단, 명시적 복구, 통합 검색(`orai search`), 세션 중 갱신 |
-| Orai·Go·외부 도구의 설치와 버전 고정, 개발 작업(task) | mise | 프로젝트 `mise.toml`에 `github:oXpace/orai`를 고정(대화형 setup이 `mise use --pin`을 묻는다), `orai job run`이 `mise run`으로 task를 실행 |
+| Orai·Go·외부 도구의 설치와 올리기, 역할 환경, 개발 작업(task) | mise | 프로젝트 `mise.toml`에 `github:oXpace/orai = "latest"`(고정하지 않음), `orai upgrade`가 `mise upgrade`, setup이 `mise use -g`로 도구 설치, 역할 = mise 환경, `orai job run`이 `mise run`으로 task를 실행 |
 | 스펙 형식, 변경의 검증·보관 CLI | OpenSpec | 스킬 없는 init 한 번, 작업 흐름 안내(Orai 스킬), 시작 규칙(`openspec/config.yaml`) 한 번, 텔레메트리 기본값, 상태 진단 |
 
 범위 밖: 자체 범용 MCP 서버, GUI, 클라우드 스케줄러, 플러그인 프레임워크. CLI와 진단이 완성되기 전에는 추가하지 않는다.

@@ -100,6 +100,7 @@ func finish(root string, tools bool, out io.Writer, steps []func(*project.Projec
 	for _, line := range lines {
 		stepLine(out, line)
 	}
+	notes = append(notes, pendingNotes(proj)...)
 	for _, note := range notes {
 		mark(out, "!", style.Yellow, "Note: "+note)
 	}

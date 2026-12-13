@@ -1015,3 +1015,6 @@ func pendingCount(root mail.Root, name string) (*int, error) {
 	}
 	return &count, nil
 }
+
+// Running reports whether the role's session runs now (its lock is held by a run).
+func Running(p *project.Project, name string) bool { return state.Locked(p.RoleFiles(name)) }

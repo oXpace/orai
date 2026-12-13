@@ -56,16 +56,16 @@
 - **THEN** 역할 구성 질문이 나오지 않고 요약에 `dev`가 나온다
 
 ### Requirement: Orai 고정을 묻는다
-프로젝트의 mise 설정에 Orai 고정이 없으면 대화형 setup은 지금 실행 중인 버전으로 고정할지 물어야 한다(SHALL). 고르면 `mise use --pin github:oXpace/orai@<실행 중인 버전>`을 실행하고, mise가 없으면 묻지 않고 설치 안내를 남겨야 한다(MUST). 고정이 있는데 실행 중인 버전과 다르면 묻지 않고 두 버전과 `mise install`을 알려야 한다(SHALL). 개발 빌드(버전에 `dev`가 든 것)와 Orai 소스 checkout에서는 묻지 않는다.
+프로젝트의 mise 설정에 Orai가 없으면 대화형 setup은 `mise.toml`에 latest로 더할지 물어야 한다(SHALL). 고르면 `mise use github:oXpace/orai`(번호 없음)를 실행하고, mise가 없으면 묻지 않고 설치 안내를 남겨야 한다(MUST). mise 파일이 Orai를 정확한 번호로 고정했으면 묻지 않고 `orai upgrade`가 그 프로젝트를 올리지 않는다는 것과 푸는 명령을 알려야 한다(SHALL). 개발 빌드(버전에 `dev`가 든 것)와 Orai 소스 checkout에서는 묻지 않는다.
 
 #### Scenario: 고정이 없다
 - **GIVEN** `mise.toml`에 Orai가 없고 mise가 설치돼 있다
-- **WHEN** 대화형 setup에서 고정을 고르고 진행한다
-- **THEN** `mise use --pin github:oXpace/orai@<버전>`이 한 번 실행된다
+- **WHEN** 대화형 setup에서 더하기를 고르고 진행한다
+- **THEN** `mise use github:oXpace/orai`가 한 번 실행된다
 
 #### Scenario: 고정을 고르지 않는다
-- **WHEN** 고정 질문에 Enter를 누른다
-- **THEN** `mise`를 실행하지 않고 지금처럼 고정 안내 참고가 남는다
+- **WHEN** 그 질문에 Enter를 누른다
+- **THEN** `mise`를 실행하지 않고 안내 참고가 남는다
 
 ### Requirement: 문서 검색 엔진을 묻는다
 대화형 setup은 지금 쓰이는 엔진(내장 검색 또는 QMD)을 보여 주고 바꿀지 물어야 한다(SHALL). 바꾸면 이 컴퓨터만(`orai.local.toml`)인지 프로젝트 전체(`orai.toml`)인지 묻고, 고른 파일의 `[integrations.shelf]`에 `engine`을 써야 한다(SHALL). QMD로 바꾸면 기존 shelf 단계가 색인과 서버를 준비하고, QMD가 없으면 설치 안내를 남겨야 한다(SHALL). 내장 검색으로 바꾸면 이 프로젝트의 QMD 서버를 멈춰야 하고(SHALL), 색인(`.orai/shelf`)은 남겨 둬야 한다(MUST).

@@ -36,7 +36,7 @@ Orai는 `orai.toml`의 `schema`가 현재 값(2)일 때만 설정을 읽어야 �
 - **THEN** 표 하나가 끝에 더해졌고 나머지 바이트와 주석은 같으며, 원본이 `.orai/backups/`에 있다
 
 ### Requirement: setup은 mise 설정을 고치지 않는다
-`orai setup`은 프로젝트의 `mise.toml`, `.mise.toml`, `mise.local.toml`을 직접 쓰지 않아야 한다(MUST). 대화형 setup에서 사용자가 Orai 고정을 고르고 진행을 확인했을 때만 `mise use --pin`을 실행해 mise가 자기 파일을 고치게 할 수 있다(MAY).
+`orai setup`은 프로젝트의 `mise.toml`, `.mise.toml`, `mise.local.toml`을 직접 쓰지 않아야 한다(MUST). 대화형 setup에서 사용자가 Orai 더하기를 고르고 진행을 확인했을 때만 `mise use github:oXpace/orai`를 실행해 mise가 자기 파일을 고치게 할 수 있다(MAY). 번호를 박는 `--pin`은 쓰지 않는다(MUST NOT).
 
 #### Scenario: 도구가 적힌 mise.toml
 - **GIVEN** `[tools]`가 있는 `mise.toml`
@@ -44,6 +44,6 @@ Orai는 `orai.toml`의 `schema`가 현재 값(2)일 때만 설정을 읽어야 �
 - **THEN** `mise.toml`의 내용은 바이트 단위로 같다
 
 #### Scenario: 대화형에서 고정을 고른다
-- **GIVEN** Orai 고정이 없는 `mise.toml`
-- **WHEN** 대화형 setup에서 고정을 고르고 진행한다
-- **THEN** Orai는 `mise.toml`을 쓰지 않고 `mise use --pin`을 한 번 실행한다
+- **GIVEN** Orai가 없는 `mise.toml`
+- **WHEN** 대화형 setup에서 더하기를 고르고 진행한다
+- **THEN** Orai는 `mise.toml`을 쓰지 않고 `mise use github:oXpace/orai`를 한 번 실행한다

@@ -34,7 +34,7 @@ Orai는 프로젝트마다 설치하고 버전을 고정한다. 준비물은 [mi
 
 ```sh
 mkdir my-app && cd my-app
-mise use --pin github:oXpace/orai    # 이 프로젝트에 Orai 설치·고정 (mise.toml에 기록)
+mise use github:oXpace/orai          # 이 프로젝트에 Orai 설치 (mise.toml에 latest로 기록)
 orai setup --role lead=codex --role dev=claude
 ```
 
@@ -42,7 +42,7 @@ orai setup --role lead=codex --role dev=claude
 
 ```sh
 cd my-app                            # 저장소 루트
-mise use --pin github:oXpace/orai
+mise use github:oXpace/orai
 orai setup --dry-run --role lead=codex --role dev=claude   # 바뀔 내용만 먼저 확인
 orai setup --role lead=codex --role dev=claude
 ```
@@ -163,11 +163,12 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 ## 버전 올리기
 
 ```sh
-mise use --pin github:oXpace/orai    # 최신 릴리스로 고정을 바꾼다
-orai doctor                          # guidance 항목이 갱신할 지침을 알려 준다
-orai setup                           # 스킬과 AGENTS.md·.gitignore의 Orai 블록을 새 버전에 맞게 갱신, 터미널이면 예전 버전의 흔적도 묻는다
-orai doctor
+orai upgrade                         # mise upgrade → 새 orai로 setup(스킬·AGENTS.md·.gitignore 블록 갱신) → 진단
+orai upgrade --now                   # mise가 24시간 숨기는 막 나온 Release를 바로
+orai upgrade --tools                 # OpenSpec·CodeGraph·QMD도 최신으로
 ```
+
+버전은 고정하지 않는다. `mise.toml`에는 `latest`가 있고, `orai doctor`가 새 Release를 알린다(하루 한 번 확인, `ORAI_NO_UPDATE_CHECK`로 끔).
 
 저장된 대화와 메일함은 그대로 남고, 역할 세션은 다시 열면 된다. 버전마다 따로 해야 할 일은 [운영 안내의 마이그레이션](docs/operations.md#버전-올리기와-마이그레이션)에, 바뀐 내용은 [릴리스 노트](https://github.com/oXpace/orai/releases)에 있다.
 

@@ -4,27 +4,27 @@
 
 ## 설치
 
-Orai는 **프로젝트 단위**로 설치한다. 프로젝트마다 `mise.toml`에 버전을 고정하므로, 프로젝트별로 다른 Orai 버전을 쓸 수 있고 같은 저장소를 받은 사람은 같은 버전을 쓴다.
+Orai는 **프로젝트 단위**로 설치하고 버전은 고정하지 않는다. `mise.toml`에는 `latest`가 적히고, 올리기는 `orai upgrade`가 맡는다.
 
 ```sh
 mkdir my-app && cd my-app
-mise use --pin github:oXpace/orai  # 최신 GitHub Release의 바이너리를 받아 그 버전을 mise.toml에 고정
+mise use github:oXpace/orai        # mise.toml에 "latest"로 적고 받는다
 orai setup                         # 기본 세팅
 ```
 
-특정 버전을 쓰려면 `mise use github:oXpace/orai@0.7.0`처럼 번호를 붙인다. Release 태그에 `v`가 없으므로 `@v0.7.0`이 아니라 `@0.7.0`이다.
+mise는 막 나온 Release를 24시간 숨긴다(`minimum_release_age`, 공급망 방어 기본값). 그동안 `mise use`는 이전 버전을 받는다. 바로 받으려면 `orai upgrade --now`. 늘 바로 받으려면 mise 설정에 `minimum_release_age_excludes = ["github:oXpace/orai"]`를 둔다. 특정 버전이 필요하면 `mise use github:oXpace/orai@0.13.0`처럼 번호를 붙인다(태그에 `v`가 없다). 번호를 박은 프로젝트는 `orai upgrade`가 올리지 않고 알린다.
 
 - mise github backend는 `oXpace/orai`의 GitHub Release에서 현재 플랫폼(darwin/arm64, linux/amd64, linux/arm64)의 `orai_<버전>_<os>_<arch>.tar.gz`를 받는다. 실행에 Go나 다른 런타임은 필요 없다. 게시 전 변경은 Orai checkout에서 `go run ./cmd/orai --project <경로> setup`으로 시험한다.
-- `setup`은 프로젝트에 Orai 고정이 없으면 `mise use` 안내를 출력한다.
-- mise는 나온 지 얼마 안 된 Release를 버전 목록(`mise ls-remote github:oXpace/orai`)에서 숨긴다. 이때 `--pin`은 이전 버전을 고르므로 `@0.7.0`처럼 번호를 명시한다. 번호를 명시한 설치는 배포 직후에도 된다. mise 2026.10.0에서 `minimum_release_age`를 설정하지 않았는데도 숨겨졌고, `mise ls-remote`가 "newer releases hidden by minimum_release_age"라고 알린다. 숨기는 기간의 기본값은 확인하지 못했다. 제외 설정 `minimum_release_age_excludes`가 있다.
-- PATH에 다른 `orai`(예: 예전 전역 링크)가 있어도, mise가 활성화된 셸에서는 프로젝트에 고정한 버전이 먼저 선택된다.
+- `setup`은 프로젝트 `mise.toml`에 Orai가 없으면 `mise use github:oXpace/orai` 안내를 출력한다.
+- Release에는 `SHA256SUMS`와 build provenance가 붙고, mise github backend가 받을 때 확인한다.
+- PATH에 다른 `orai`(예: 예전 전역 링크)가 있으면 doctor `install.path`가 알린다.
 
-Codex, Claude Code, CodeGraph와 선택형인 QMD는 사용자가 설치한다. Orai는 이 도구들을 설치하거나 업그레이드하지 않는다. AMQ는 필요 없다(메일함은 Orai가 관리하며 형식만 AMQ와 호환된다). 필요한 버전은 [호환성](compatibility.md)에 있다.
+Codex와 Claude Code는 사용자가 설치한다. OpenSpec, CodeGraph와 선택형인 QMD는 없으면 `orai setup`이 mise 전역으로 설치하고(`mise use -g`), `orai upgrade --tools`가 올린다. AMQ는 필요 없다(메일함은 Orai가 관리하며 형식만 AMQ와 호환된다). 필요한 버전은 [호환성](compatibility.md)에 있다.
 
 Orai 자체를 개발하는 checkout에서는 다음과 같이 준비한다.
 
 ```sh
-mise install && mise run setup    # Go pin, go mod download
+mise install && mise run setup    # Go latest, go mod download
 mise run build                    # dist/orai
 ```
 
@@ -33,23 +33,27 @@ mise run build                    # dist/orai
 모든 버전에 공통인 절차는 다음과 같다. 무엇이 바뀌었는지는 [릴리스 노트](https://github.com/oXpace/orai/releases)에 있고, 이 절은 올릴 때 **해야 할 일**만 적는다. 0.10.0부터 예전 버전이 남긴 것(schema 1 설정, 내장 검색인데 남은 shelf 등록·서버·색인, 0.8.0이 복사한 코드 그래프 PID 파일 등)은 `orai doctor`가 알리고 터미널의 `orai setup`이 항목마다 물어 정리한다. 아래 버전별 절에서 그런 항목은 그렇게 처리하면 되고, 여기에는 감지할 수 없는 일만 남긴다.
 
 ```sh
-mise use --pin github:oXpace/orai   # 고정 버전을 최신 릴리스로 바꾼다 (또는 @<버전>)
-orai setup --dry-run                # 바뀔 파일 확인
-orai setup                          # 스킬, AGENTS.md 블록, .gitignore 블록을 새 버전에 맞게 갱신
-orai doctor                         # 남은 조치 확인
+orai upgrade --dry-run              # mise가 올릴 것 확인
+orai upgrade                        # mise upgrade github:oXpace/orai → 새 orai로 orai setup → 진단
+orai upgrade --now                  # 24시간 숨김 중인 Release를 바로 받을 때 (--minimum-release-age 0s)
+orai upgrade --tools                # OpenSpec·CodeGraph·QMD도 올리고 openspec update
+orai upgrade --check                # 올릴 것이 있으면 종료 코드 1
 git add -A && git commit -m "Update Orai"
 ```
+
+`orai doctor`의 `orai.version`이 새 Release를 알린다. GitHub에 하루 한 번만 묻고, 역할 세션 안에서는 묻지 않으며, `ORAI_NO_UPDATE_CHECK`가 있으면 묻지 않는다.
 
 - `setup`은 자기가 만든 부분(생성 표식이 있는 스킬, `orai:begin`~`orai:end` 블록)만 갱신하고, 바꾸기 전 원본을 `.orai/backups/`에 둔다. `orai.toml`, 역할 지침, 블록 밖 내용은 고치지 않는다.
 - 저장된 대화, 메일함, shelf 색인은 그대로 남는다. 실행 중인 역할 세션은 예전 버전으로 계속 돌므로, 끝낸 뒤 `orai <역할>`로 다시 연다. 같은 대화로 이어진다.
 - 0.12.0부터 `orai setup` 뒤, 역할 실행, SessionStart hook에서 실행 중인 역할마다 스킬·지침이나 orai 버전이 바뀐 것을 한 번 알린다(label `rules-changed`, passive라 혼자서는 깨우지 않고 다음 알림과 함께 보인다).
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
-- 되돌리려면 `mise.toml`의 버전을 이전 번호로 바꾸고 `orai setup`을 다시 실행한다.
+- 되돌리려면 `mise use github:oXpace/orai@<이전 번호>`와 `orai setup`. `mise upgrade`는 이전 버전을 24시간 남겨 두므로 바로 돌아간다. 문제가 풀리면 `mise use github:oXpace/orai`로 다시 latest를 따른다.
 
 ### 0.12.0 → 0.13.0
 
 | 대상 | 해야 할 일 |
 |---|---|
+| Orai 버전 | 고정하지 않는다. `mise use github:oXpace/orai`로 `mise.toml`을 `latest`로 바꾼다. 이후 올리기는 `orai upgrade` |
 | 역할 지침 | `orai setup`이 지침 끝의 Orai 블록을 백업한 뒤 걷어낸다. 역할 지침은 이제 프로젝트 소유이고, 공통 규칙은 AGENTS.md 블록과 스킬, 역할 사실은 세션 시작 문구에 있다. 바뀐 지침을 커밋한다 |
 | 역할 작업 폴더 | 자기 worktree가 없는 역할은 `orai setup`이 브랜치 `orai/<역할>`로 만든다. 이미 손으로 만든 worktree는 그대로 쓴다 |
 | Orai 스킬 | `orai setup`이 스킬을 새 구성(`SKILL.md`, `references/messages.md`·`roles.md`·`search.md`·`diagnosis.md`, `agents/openai.yaml`)으로 바꾸고, 예전 `references/workflow.md`와 `openspec-license.txt`를 백업으로 옮긴다. 바뀐 파일을 커밋한다 |
@@ -189,7 +193,7 @@ collections = { docs = "docs", specs = "openspec/specs" }   # 기존 묶음에 s
 | `orai.toml`의 `schema = 1`, `[integrations.wiki]` | 모든 명령이 읽기를 거부하고 고칠 두 줄을 알려 준다(`orai doctor`는 `project` blocked). Orai는 본문을 대신 고치지 않는다 |
 | 색인 폴더 `.orai/wiki/` | 옮기지 않는다. shelf는 처음 준비하는 것처럼 보이고 `orai shelf init`이 색인을 새로 만든다. 예전 서버가 같은 포트를 쓰고 있으면 0.6.0의 `orai shelf recover`로 먼저 옮긴다 |
 | 예전 명령 이름(`orai wiki`, `orai qmd`, `orai init`) | 새 이름을 안내하지 않고 역할 이름으로 해석돼 종료 코드 2로 끝난다. 이 이름들은 계속 예약어라 역할 이름으로 쓸 수 없다 |
-| `mise.toml`의 `pypi:oXpace/orai`(0.1.0) | Orai 고정으로 보지 않는다. `mise use --pin github:oXpace/orai`로 바꾼다 |
+| `mise.toml`의 `pypi:oXpace/orai`(0.1.0) | Orai 설치로 보지 않는다. `mise use github:oXpace/orai`로 바꾼다 |
 
 ## 프로젝트 준비 (`orai setup`)
 
@@ -778,7 +782,7 @@ mise run test            # race 검사기, 빌드한 바이너리를 checkout �
 
 macOS에서는 실사용으로 확인했다([이력](history.md#2026-11-22-060-실사용-확인-macos)). provider나 Orai 버전을 바꿀 때, 그리고 아직 확인하지 않은 Linux에서 이 절차를 쓴다. 격리된 작은 파일럿 저장소에서 수행한다. Orai 저장소와 Pockets에서는 하지 않는다.
 
-1. 빈 폴더에서 `mise use --pin github:oXpace/orai`, `orai setup --role pm=codex --role staff=claude`, 첫 커밋, `orai setup`(worktree `.worktrees/staff`), `orai doctor`.
+1. 빈 폴더에서 `mise use github:oXpace/orai`, `orai setup --role pm=codex --role staff=claude`, 첫 커밋, `orai setup`(worktree `.worktrees/staff`), `orai doctor`.
 2. 두 터미널에서 `orai pm`, `orai staff`를 실행한다. Codex `/hooks` 신뢰와 Claude channel에 동의한다.
 3. 요청과 회신을 주고받는다(`send` → 알림 → `inbox <ID>` → `reply`). 작업 중 알림, 유휴 알림, 수신자가 꺼져 있을 때의 적재, 재접속 후 알림을 각각 확인한다.
 4. 역할을 종료한 뒤 다시 실행해 같은 UUID로 재개되고 메시지를 받는지 확인한다. 중복 실행이 거부되는지 확인한다.

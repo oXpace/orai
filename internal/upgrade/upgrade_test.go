@@ -1,0 +1,117 @@
+package upgrade
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oXpace/orai/internal/doctor"
+	"github.com/oXpace/orai/internal/project"
+)
+
+func testProject(t *testing.T) *project.Project {
+	t.Helper()
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, project.ConfigName), []byte("schema = 2\nsession = \"t\"\n"), 0o644)
+	p, err := project.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestNewer(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"0.13.0", "0.12.0", true}, {"0.12.10", "0.12.9", true}, {"0.12.0", "0.12.0", false}, {"v1.0.0", "0.99.0", true}, {"dev", "0.1.0", false}} {
+		if Newer(c.a, c.b) != c.want {
+			t.Errorf("Newer(%s, %s) != %v", c.a, c.b, c.want)
+		}
+	}
+}
+
+// 시나리오: 새 버전 알림 / 숨김 기간 / 하루 한 번 / 역할 세션과 끄기
+func TestCheckAsksOnceADayAndNamesTheHold(t *testing.T) {
+	p := testProject(t)
+	t.Setenv("ORAI_ROLE", "")
+	t.Setenv("ORAI_NO_UPDATE_CHECK", "")
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	oldNow, oldLatest := Now, Latest
+	t.Cleanup(func() { Now, Latest = oldNow, oldLatest })
+	Now = func() time.Time { return now }
+	asked := 0
+	published := now.Add(-2 * time.Hour)
+	Latest = func() (Release, error) {
+		asked++
+		return Release{Tag: "0.14.0", Published: published}, nil
+	}
+	c := Check(p, "0.13.0")
+	if c.Status != doctor.Healthy || !strings.Contains(c.Reason, "0.14.0 is out") || !strings.Contains(c.NextAction, "orai upgrade --now") {
+		t.Fatalf("%+v", c)
+	}
+	Check(p, "0.13.0")
+	if asked != 1 {
+		t.Fatalf("asked %d times within a day", asked)
+	}
+	now = now.Add(25 * time.Hour)
+	if c := Check(p, "0.13.0"); asked != 2 || c.NextAction != "`orai upgrade`" {
+		t.Fatalf("asked %d, %+v", asked, c)
+	}
+	if c := Check(p, "0.14.0"); !strings.Contains(c.Reason, "latest release") || c.NextAction != "" {
+		t.Fatalf("current: %+v", c)
+	}
+	t.Setenv("ORAI_ROLE", "dev")
+	if c := Check(p, "0.13.0"); c.Status != doctor.NotChecked {
+		t.Fatalf("role session: %+v", c)
+	}
+	t.Setenv("ORAI_ROLE", "")
+	t.Setenv("ORAI_NO_UPDATE_CHECK", "1")
+	if c := Check(p, "0.13.0"); c.Status != doctor.NotChecked {
+		t.Fatalf("off: %+v", c)
+	}
+	t.Setenv("ORAI_NO_UPDATE_CHECK", "")
+	os.Remove(filepath.Join(p.StateDir(), "update-check.json"))
+	Latest = func() (Release, error) { return Release{}, errors.New("offline") }
+	if c := Check(p, "0.13.0"); c.Status != doctor.NotChecked {
+		t.Fatalf("offline: %+v", c)
+	}
+}
+
+// 시나리오: orai upgrade / --now / 고정된 버전 / --check
+func TestRunUpgradesWithMiseThenSetsUp(t *testing.T) {
+	p := testProject(t)
+	oldMise, oldOrai := Mise, Orai
+	t.Cleanup(func() { Mise, Orai = oldMise, oldOrai })
+	var calls []string
+	code := 0
+	Mise = func(dir string, out io.Writer, args ...string) (int, error) {
+		calls = append(calls, "mise "+strings.Join(args, " "))
+		return code, nil
+	}
+	Orai = func(dir string, out io.Writer, args ...string) (int, error) {
+		calls = append(calls, "orai "+strings.Join(args, " "))
+		return 0, nil
+	}
+	var out bytes.Buffer
+	if c, err := Run(p, Options{Now: true}, "latest", nil, []string{"dev"}, &out); err != nil || c != 0 {
+		t.Fatal(c, err)
+	}
+	if strings.Join(calls, "|") != "mise upgrade --minimum-release-age 0s github:oXpace/orai|orai setup" || !strings.Contains(out.String(), "keep the old orai until they reopen") {
+		t.Fatalf("calls %v\n%s", calls, out.String())
+	}
+	calls = nil
+	out.Reset()
+	if c, _ := Run(p, Options{}, "0.12.0", nil, nil, &out); c != 1 || len(calls) != 0 || !strings.Contains(out.String(), "pins Orai 0.12.0") {
+		t.Fatalf("pinned: %d %v %s", c, calls, out.String())
+	}
+	code = 1
+	if c, _ := Run(p, Options{Check: true}, "", nil, nil, &out); c != 1 || calls[0] != "mise upgrade --dry-run-code github:oXpace/orai" || len(calls) != 1 {
+		t.Fatalf("check: %d %v", c, calls)
+	}
+}
