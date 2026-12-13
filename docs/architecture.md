@@ -4,14 +4,15 @@
 
 ## 정의와 경계
 
-Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 세션**으로 실행하는 프로젝트 하네스다. 세션끼리는 프로젝트 메일함으로 메시지를 주고받으며 협업한다. Go로 작성한 단일 실행 파일이며, Orai가 제공하는 것은 여섯 가지다.
+Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 세션**으로 실행하는 프로젝트 하네스다. 세션끼리는 프로젝트 메일함으로 메시지를 주고받으며 협업한다. 하네스는 Go와 mise 두 축 위에 짓는다. Orai 자체는 런타임 의존이 없는 Go 단일 실행 파일이고, 설치·버전 고정·작업 실행은 mise에 맡긴다. Orai가 제공하는 것은 다음과 같다.
 
 1. 역할 세션 실행과 **정확한 대화 복구**
 2. 프로젝트 **메일함**(AMQ와 같은 디스크 형식)
 3. 새 메시지 **알림** 전달 (알림만 하고 메시지를 대신 소비하지 않는다)
-4. 공통 **메시지 액션** (`orai msg inbox|send|reply`)
-5. 프로젝트 탐색 도구(shelf, CodeGraph)와 스펙 도구(OpenSpec)의 설정·진단·복구
-6. 위 항목의 **진단** (`doctor`)
+4. 에이전트용 **메시지와 작업 액션** (`orai inbox|send|reply`, `orai todo`, `orai review`, `orai handoff`)
+5. 테스트·빌드를 프로젝트에 하나씩 돌리고 결과를 나누는 **job** (`orai job run <mise task>`)
+6. 프로젝트 탐색 도구(shelf, CodeGraph)와 스펙 도구(OpenSpec)의 설정·진단·복구
+7. 위 항목의 **진단** (`doctor`, 메시지 하나를 따라가는 `trace`)
 
 소유권은 아래처럼 나뉜다. Orai는 다른 쪽의 책임을 다시 구현하지 않는다.
 
@@ -21,6 +22,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
 | 대화 내용, transcript, 모델 실행 | Codex / Claude | 정확한 세션 ID로 시작·재개 |
 | 역할 조직, 업무 규칙, 승인, 이슈 트래커 정책 | 소비 프로젝트 | `orai.toml`과 역할 지침 경로를 읽어 전달만 함 |
 | 문서 검색, 코드 그래프 | Orai(내장 키워드 검색), 선택 시 QMD / CodeGraph | 프로젝트별 격리 설정, 상태 진단, 명시적 복구, 통합 검색(`orai search`), 세션 중 갱신 |
+| Orai·Go·외부 도구의 설치와 버전 고정, 개발 작업(task) | mise | 프로젝트 `mise.toml`에 `github:oXpace/orai`를 고정(대화형 setup이 `mise use --pin`을 묻는다), `orai job run`이 `mise run`으로 task를 실행 |
 | 스펙 형식, 변경의 검증·보관 CLI | OpenSpec | 스킬 없는 init 한 번, 작업 흐름 안내(Orai 스킬), 시작 규칙(`openspec/config.yaml`) 한 번, 텔레메트리 기본값, 상태 진단 |
 
 범위 밖: 자체 범용 MCP 서버, GUI, 클라우드 스케줄러, 플러그인 프레임워크. CLI와 진단이 완성되기 전에는 추가하지 않는다.

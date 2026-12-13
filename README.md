@@ -4,14 +4,15 @@
 [![ci](https://github.com/oXpace/orai/actions/workflows/ci.yml/badge.svg?branch=trunk)](https://github.com/oXpace/orai/actions/workflows/ci.yml)
 [![license](https://img.shields.io/github/license/oXpace/orai)](LICENSE)
 
-Orai는 Codex와 Claude Code 같은 코딩 에이전트 CLI를 **역할 세션**으로 실행하고, 역할끼리 메시지로 협업하게 하는 프로젝트 하네스다. Go 단일 실행 파일이며 프로젝트마다 설치한다.
+Orai는 Codex와 Claude Code 같은 코딩 에이전트 CLI를 **역할 세션**으로 실행하고, 역할끼리 메시지로 협업하게 하는 프로젝트 하네스다. 하네스는 **Go와 mise** 위에 짓는다. Orai는 런타임 의존이 없는 Go 단일 실행 파일이고, 설치와 버전 고정, 테스트·빌드 같은 작업은 [mise](https://mise.jdx.dev)에 맡긴다. 프로젝트의 `mise.toml`에 Orai 버전을 고정하므로 같은 저장소를 받은 사람은 `mise install` 한 번으로 같은 버전을 쓴다.
 
 - **정확한 재개**: 역할마다 캡처한 대화 UUID로만 재개한다. "가장 최근 대화"를 추측하지 않는다.
 - **프로젝트 메일함**: 역할 사이의 메시지를 프로젝트 안의 메일함으로 주고받는다. 디스크 형식이 [AMQ](https://github.com/avivsinai/agent-message-queue)와 같아 `amq`로도 읽을 수 있지만, AMQ 설치는 필요 없다.
 - **알림만 전달**: 새 메시지를 파일 변경 이벤트로 즉시 감지해 ID만 Codex queue나 Claude 로컬 MCP channel로 알린다. 메시지를 대신 소비하지 않는다.
-- **에이전트용 명령 다섯 개**: `orai search`(문서·내 메일함·코드를 한 번에 찾아 글로 출력), `orai read`(찾은 파일 줄이나 메시지 원문), `orai inbox`, `orai send`, `orai reply`. 출력이 글이라 어느 provider든 모델이 결과를 그대로 본다. `orai msg inbox|send|reply`도 같은 명령이다.
+- **에이전트용 명령**: `orai search`(문서·내 메일함·코드를 한 번에 찾아 글로 출력), `orai read`(찾은 파일 줄이나 메시지 원문), `orai inbox`·`send`·`reply`(메시지), `orai todo`·`review`(작업 맡기기와 검토), `orai handoff`(다음 세션에 인계). 출력이 글이라 어느 provider든 모델이 결과를 그대로 본다.
+- **작업은 mise task로**: `orai job run <task>`가 프로젝트의 mise task를 모든 worktree를 통틀어 하나씩 실행하고, 결과와 그때의 코드 상태를 job ID로 남겨 역할끼리 나눈다.
 - **문서 검색(shelf)과 코드 그래프**: 프로젝트 문서 폴더를 내장 키워드 검색으로 찾는다. 설치, 서버, 색인이 없고 고친 문서가 바로 검색된다. 의미 검색이 필요한 프로젝트는 QMD를 선택해 켤 수 있다. 코드 그래프(엔진 CodeGraph)는 프로젝트별로 격리해 설정·진단·복구하며, 역할의 작업 폴더에서 MCP 서버 `codegraph`로 연결돼 스스로 따라간다.
-- **스펙과 테스트 우선**: 새 프로젝트는 [OpenSpec](https://github.com/Fission-AI/OpenSpec)을 스펙 계층으로 쓴다. `setup`이 OpenSpec을 스킬 없이 준비하고 테스트 우선 시작 규칙을 넣으며, Orai 스킬 하나가 OpenSpec의 제안부터 보관까지와 스펙 확인 → 실패 테스트 먼저 → 검증 범위를 나눈 보고와 역할 사이 인계를 안내한다.
+- **스펙과 테스트 우선**: 새 프로젝트는 [OpenSpec](https://github.com/Fission-AI/OpenSpec)을 스펙 계층으로 쓴다. `setup`이 OpenSpec을 스킬 없이 준비하고 테스트 우선 시작 규칙을 넣으며, Orai 스킬이 스펙 확인 → 실패 테스트 먼저 → 검증 범위를 나눈 보고와 역할 사이 인계를 안내하고, OpenSpec 스킬이 없어도 제안부터 보관까지 할 수 있게 한다. OpenSpec 스킬을 따로 설치했다면 단계 요청은 그 스킬이 받는다.
 - **한 번에 준비**: 빈 폴더에서 `orai setup` 한 번으로 저장소, 설정, 에이전트 지침, 메일함, shelf, 코드 그래프까지 준비한다.
 - **역할은 프로젝트가 정한다**: 이름·개수·provider를 `orai setup --role lead=codex --role dev=claude`처럼 고르고, 나중에도 같은 명령으로 추가한다.
 - **기본 역할 흐름**: `--preset manager-engineer`는 리더(기본은 사용자), 매니저, 엔지니어의 흐름을 지침으로 넣는다. 리더가 스펙을 정하고, 매니저가 `todo`로 배정하고, 엔지니어가 설계·테스트를 `review_request`로 검토받아 구현하고, 매니저가 검수한다. 정하기 어려운 것은 리더에게 `decision`으로 올린다.
@@ -191,9 +192,9 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | 0.10.0: 대화형 setup·백업 되돌리기·버전 흔적, 역할마다 알림 채널 하나·알린 기록, passive 수락 회신, `inbox --open`, `todo --batch`, status 작업 항목, 고정 hook 명령 | fake·fixture 테스트 통과. 대화형 setup은 맥의 실제 pty·임시 HOME에서 한 번 확인, passive는 실제 amq 0.209.0과 교차 확인. 실제 Claude 두 대화의 채널 대기·이어받기, Codex hook 신뢰가 한 번만 묻는지, 실제 `mise use --pin`은 **미검증** |
 | 0.10.1: 열린 요청 판정(형식 없는 todo의 상태 줄, 진행 상태 표시, 수신자별 닫힘), `inbox --close` 일괄·조건 정리, 일시정지 역할 표시, status 작업 요약, 보낼 때 크기 검사 | fake·fixture 테스트 통과(Linux 컨테이너, CI). 실제 SIGSTOP 프로세스 판정은 Linux에서 확인. 실제 역할 메일함의 지난 요청 정리, 실제 Ctrl+Z 역할의 표시, macOS 실행은 **미검증** |
 | 0.11.0: 여러 수신자 todo와 수신자별 판정·부분 배달 결과, AMQ 닫는 label, 열린 요청의 머문 시간·`--stale`·`--settle`·`--follow-up`, 세션 문맥의 답할 요청 수, 다음 단계로 잇는 작업 흐름, `orai trace`, doctor의 `hook.codex`·`guide.<역할>`, user 메일함 데스크톱 알림 | fake·fixture 테스트 통과(macOS·Ubuntu CI). macOS에서 실제 Codex 0.177.3의 `hooks/list`가 Orai hook을 trusted로 답하는 것, 임시 프로젝트에서 빌드한 `orai doctor`·`status`·`trace`를 확인. 실제 역할 세션의 알린 기록·데스크톱 알림 표시, untrusted·modified 응답, 실제 `amq`와의 label·표식·타이머 교차, Linux `notify-send`는 **미검증**(#119) |
-| 0.12.0: Codex 역할을 `-c` 없이 `.codex/config.toml`로 실행(hook 이름), 받지 않은 알림 한 번 더 울리기, 규칙 변경 알림, `setup --apply`, `orai handoff`, 세션 문구 재구성(사실 줄과 명령), 답할 요청 ID·시한, 고정 지시 보존, `--why`·`--superseded-by`·`--deviation`, inbox `닫기:` 줄, `job run -- args`, trace가 찾아본 메일함, OpenSpec 스킬을 겹침에서 제외 | fake·fixture 테스트 통과. macOS 격리 `CODEX_HOME`에서 실제 Codex 0.177.4로 `.codex/config.toml`의 hook·MCP·추론 강도·`codex queue` 알림(공유 데몬·linked worktree 포함)과 `hooks/list`의 이름·신뢰를 확인. 실제 역할 세션의 새 문구·인계·다시 울림·규칙 변경 알림, Desktop 상태 표시, 실제 `amq`와의 대체 표식 교차는 **미검증** |
+| 0.12.0: Codex 역할을 `-c` 없이 `.codex/config.toml`로 실행(hook 이름), 받지 않은 알림 한 번 더 울리기, 규칙 변경 알림, `setup --apply`, `orai handoff`, 짧은 세션 문구와 `$orai` 스킬의 "세션 시작", 답할 요청 ID·시한, 고정 지시 보존, `--why`·`--superseded-by`·`--deviation`, inbox `닫기:` 줄, `job run -- args`, trace가 찾아본 메일함, OpenSpec 스킬을 겹침에서 제외 | fake·fixture 테스트 통과. macOS 격리 `CODEX_HOME`에서 실제 Codex 0.177.4로 `.codex/config.toml`의 hook·MCP·추론 강도·`codex queue` 알림(공유 데몬·linked worktree 포함)과 `hooks/list`의 이름·신뢰를 확인. 실제 역할 세션의 새 문구·인계·다시 울림·규칙 변경 알림, Desktop 상태 표시, 실제 `amq`와의 대체 표식 교차는 **미검증** |
 | Codex↔Claude 실제 요청·회신, 종료 후 동일 대화 복구 | macOS에서 확인 (실제 업무에 사용 중, 여러 Mac) |
-| Linux | 프리뷰. 코어 테스트는 CI(Ubuntu)에서 돌고, 정식 지원은 1.0에서 한다 |
+| Linux | 프리뷰. 코어 테스트는 CI(Ubuntu)에서 돈다 |
 
 확인한 도구 버전은 [호환성](docs/compatibility.md)에, 날짜별 검증 기록은 [이력](docs/history.md#검증-기록)에 있다.
 
