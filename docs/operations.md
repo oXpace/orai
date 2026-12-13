@@ -58,8 +58,10 @@ git add -A && git commit -m "Update Orai"
 | 역할 작업 폴더 | 자기 worktree가 없는 역할은 `orai setup`이 브랜치 `orai/<역할>`로 만든다. 이미 손으로 만든 worktree는 그대로 쓴다 |
 | Orai 스킬 | `orai setup`이 스킬을 새 구성(`SKILL.md`, `references/messages.md`·`roles.md`·`search.md`·`diagnosis.md`, `agents/openai.yaml`)으로 바꾸고, 예전 `references/workflow.md`와 `openspec-license.txt`를 백업으로 옮긴다. 바뀐 파일을 커밋한다 |
 | OpenSpec 스킬 | `orai setup`이 이 컴퓨터에 OpenSpec 스킬이 없으면 `openspec init --tools claude,codex --scope global`을 실행한다(`~/.claude/skills`, `~/.agents/skills`). 스펙 단계는 이제 OpenSpec 스킬이 안내한다. OpenSpec을 올린 뒤에는 프로젝트 밖에서 `openspec update`로 스킬을 갱신한다 |
-| `openspec/config.yaml` | `orai setup`이 끝에 Orai lifecycle 블록(`orai-report`)을 더한다. 파일에 자기 `lifecycle:`이 있으면 더하지 않고 알린다. 아래 "OpenSpec" 절의 동작을 그 아래에 직접 옮겨 적는다 |
+| `openspec/config.yaml` | `orai setup`이 끝에 Orai lifecycle 블록(`orai-report`, 보관 전 문서 확인 `orai-docs`)을 더한다. 파일에 자기 `lifecycle:`이 있으면 더하지 않고 알린다. 아래 "OpenSpec" 절의 동작을 그 아래에 직접 옮겨 적는다 |
 | 역할 세션 | 수락 회신은 이제 선택이다. 다시 연 세션부터 새 스킬을 따른다 |
+| 문서 낡음 (선택) | 코드와 문서의 대응을 `orai.toml`의 `[docs.owners]`에 적으면 doctor와 OpenSpec 보관 전에 낡았을 수 있는 문서를 알린다(아래 "문서 낡음") |
+| job (선택) | 레인·요약은 `orai.toml`의 `[jobs]`(`orai job --help`). 적지 않으면 예전처럼 프로젝트에 하나씩 돈다. 프로젝트 자체 실행 큐를 쓰고 있었다면 레인·`orai job cancel`로 옮길 수 있다 |
 
 ### 0.11.0 → 0.12.0
 

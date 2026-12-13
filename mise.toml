@@ -37,3 +37,24 @@ run = "go run ./cmd/orai doctor"
 [tasks.gen]
 description = "Regenerate docs/cli.md from the command table"
 run = "ORAI_UPDATE_DOCS=1 go test ./internal/cli -run TestCLIReferenceIsCurrent -count=1"
+
+[tasks.release-check]
+description = "Before tagging X.Y.Z: generated docs, archived changes, and the release's lines in the docs"
+usage = 'arg "<version>" help="the release, such as 0.13.0"'
+run = '''
+#!/usr/bin/env bash
+set -u
+v="$usage_version"; fail=0
+bad() { echo "✗ $*"; fail=1; }
+ok() { echo "✓ $*"; }
+[[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must be X.Y.Z (no v)"; exit 2; }
+go test ./internal/cli -run 'TestCLIReferenceIsCurrent|TestHelpOptionsAreInTheUsageBlock' -count=1 >/dev/null && ok "docs/cli.md and --help are current" || bad "docs/cli.md or --help is stale: mise run gen"
+OPENSPEC_TELEMETRY=0 openspec list --json | grep -q '"changes": \[\]' && ok "no open OpenSpec change" || bad "OpenSpec changes are not archived: openspec list"
+grep -q "^| $v:" README.md && ok "README status row" || bad "README.md has no status row '| $v: ...'"
+grep -q "$v)" docs/release.md && ok "docs/release.md stage table" || bad "docs/release.md stage 1 does not list $v"
+grep -q "→ $v" docs/operations.md && ok "docs/operations.md migration section" || bad "docs/operations.md has no '### ... → $v' section"
+grep -q "$v" docs/history.md && ok "docs/history.md" || bad "docs/history.md does not mention $v"
+stale=$(go run ./cmd/orai doctor --json 2>/dev/null | grep -A2 '"component": "docs.stale"' | grep -c 'may be out of date')
+[ "$stale" = 0 ] && ok "docs.stale" || echo "! docs.stale names documents: orai doctor (advice)"
+exit $fail
+'''

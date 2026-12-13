@@ -24,6 +24,7 @@
 | 빌드 | `mise run build` → `dist/orai` |
 | 생성 문서 | `mise run gen` (명령 표 → `docs/cli.md`) |
 | 이 checkout 진단 | `mise run doctor` |
+| 태그 전 릴리스 점검 | `mise run release-check X.Y.Z` |
 
 외부 의존성을 늘리지 않는다(현재 `BurntSushi/toml`, `fsnotify`). 테스트에서 바꿔 끼워야 하는 동작은 패키지 수준 함수 변수로 노출한다.
 

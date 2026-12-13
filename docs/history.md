@@ -297,6 +297,22 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - **데스크톱 알림**: `internal/desktopnotice/desktopnotice.go`(osascript, notify-send, 2초, 제어 문자·U+2028·U+2029 제거, 240자).
 - **지침 사본**: AMQ doctor의 낡은 hook 명령 표시(0.210.0)와 git ahead/behind 관행. 비교는 공통 조상 기준.
 
+## 하네스 골격 (0.13.0)
+
+목표: 기능이 바뀌어도 설치·업데이트·지침·문서가 낡지 않게 한다. 계획과 결정은 프로젝트 라이브러리의 `0.13.0-plan.md`(2026-12-13 사용자 결정)를 따랐다.
+
+맥 실험(2026-12-13, mise 2026.12.6, 격리 HOME):
+- `mise use github:oXpace/orai`는 `latest`를 적고, 24시간 숨김 기간에는 이전 Release를 고른다. `mise upgrade --minimum-release-age 0s`로 바로 받는다. `mise outdated`는 숨김 중인 버전을 보이지 않는다. → 버전을 고정하지 않고 `orai upgrade`(`--now`)로 올린다.
+- `github:Fission-AI/OpenSpec` 2.4.0은 attestation 태그 불일치로 설치에 실패하고 2.4.1은 통과한다. attestation 검증은 끄지 않고 `npm:@fission-ai/openspec`을 대체 출처로 둔다. `codegraph`(aqua)는 정상, `npm:@tobilu/qmd[node=24]`는 전역 Node를 바꿔도 실행된다.
+- 역할 환경: main checkout에서 `mise trust` 한 번이면 linked worktree가 신뢰를 잇고, `.miserc.local.toml`의 `env`가 역할 환경을 고르며, `hook-env`가 cd를 따라간다. `MISE_YES=1`은 신뢰를 자동 승인하므로 Orai가 부르는 mise에서는 뺀다.
+- `openspec init --scope global`은 `~/.claude/skills`·`~/.agents/skills`에만 깔고 다시 실행해도 안전하다. Claude `CLAUDE_ENV_FILE`의 `mise hook-env`는 `-p`에서도 적용되고, Codex 0.177.4는 셸 명령에 부모 환경을 넘긴다.
+
+구현 중 확인:
+- mise 2026.12.6은 task마다 프로세스 그룹을 따로 만든다. mise의 그룹에만 신호를 보내면 TERM을 무시하는 task 자식이 남아 job 자리를 쥔다. 그래서 mise 아래 모든 프로세스의 그룹에 보내고, Orai가 없는 job은 자리 파일을 쥔 프로세스(`lsof`)의 그룹을 끝낸다.
+- #114의 원천 스크립트 `tools/build_queue.py`는 Pockets 저장소 어느 커밋에도 없다(`git log --all -S build_queue`, 2026-12-13). 레인·취소·요약은 이슈 본문을 기준으로 했다.
+- `docs.stale`을 이 저장소에 처음 켰을 때 `docs/compatibility.md`가 "Orai는 프로젝트 `mise.toml`에 고정"이라는 낡은 문장을 잡았다.
+- 역할 지침 결정 A(2026-12-13 사용자): Orai는 역할 지침 파일에 쓰지 않는다. 그래서 계획의 R6(역할 worktree 쪽 지침 사본 진단)은 하지 않았다. 역할 세션은 프로젝트 폴더의 지침을 읽으므로 worktree 사본은 진단 대상이 아니다.
+
 ## 검증 기록
 
 ### 2026-12-13, 0.11.0 (macOS)
