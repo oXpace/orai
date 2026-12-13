@@ -841,3 +841,22 @@ func TestBulkCloseLeavesStandingOrders(t *testing.T) {
 		t.Fatalf("after closing by ID: %+v", r)
 	}
 }
+
+// setup --apply runs alone and refuses what it cannot take (#100).
+func TestSetupApplyUsage(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	for _, args := range [][]string{
+		{"setup", "--apply", "nope", "--project", p.Root},
+		{"setup", "--user-scope", "--project", p.Root},
+		{"setup", "--apply", "x", "--role", "a=codex", "--project", p.Root},
+	} {
+		if r := run("", args...); r.code != 2 {
+			t.Fatalf("%v: %+v", args, r)
+		}
+	}
+	asRole(t, p, "dev") // a role session may apply what it names
+	if r := run("", "setup", "--apply", "nope", "--project", p.Root); r.code != 2 || !strings.Contains(r.errOut, "nothing to apply") {
+		t.Fatalf("role session: %+v", r)
+	}
+}

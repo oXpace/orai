@@ -91,6 +91,7 @@ const setupHelp = `usage: orai setup [--role NAME=PROVIDER[:WORKTREE] ... [--loc
                   [--branch NAME] [--dry-run] [--no-tools] [--interactive | --no-interactive]
                   [--project PATH]
        orai setup --backups | --restore STAMP [--dry-run]
+       orai setup --apply ID[,ID...] [--user-scope] [--dry-run]
 
 Set up the project in this folder: Git repository, orai.toml, agent instructions,
 mailboxes, OpenSpec, project shelf and code graph, then a diagnosis. Safe to re-run: existing
@@ -109,6 +110,17 @@ in a terminal:
   --interactive         ask even when setup cannot tell a person is there (stdin must be
                         a terminal; otherwise exit 2 before reading anything)
   --no-interactive      never ask
+
+non-interactive clean-up:
+  --apply ID,...        apply exactly these of what ` + "`orai doctor`" + ` reports, without asking
+                        (for a role session, an agent or CI): an older Orai's leftover by
+                        its ID (setup.migrations), or another tool's guidance as
+                        overlap:<path> (guidance.overlap). Only that; the rest of setup
+                        does not run. Originals go to a backup run as below. One that
+                        needs an answer (a choice) is refused: run setup in a terminal
+  --user-scope          also allow items in your own folders (~/.agents, ~/.claude),
+                        which affect every project; without it they are refused
+  --dry-run             with --apply: show what would be applied, change nothing
 
 backups:
   Every run that changes something keeps what it replaced in .orai/backups/<stamp>/
@@ -656,7 +668,7 @@ func withProject(argv []string, spec map[string]bool, fn func(*project.Project, 
 func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	o, err := parse(argv, map[string]bool{"project": true, "preset": true, "branch": true, "role": true,
 		"dry-run": false, "no-tools": false, "local": false, "backups": false, "restore": true,
-		"interactive": false, "no-interactive": false})
+		"interactive": false, "no-interactive": false, "apply": true, "user-scope": false})
 	if err != nil {
 		return exitUsage, err
 	}
@@ -665,6 +677,12 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	}
 	if o.flag("backups") || o.has("restore") {
 		return runBackups(o, stdout)
+	}
+	if o.has("apply") {
+		return runApply(o, stdout)
+	}
+	if o.flag("user-scope") {
+		return exitUsage, usagef("--user-scope goes with --apply")
 	}
 	if o.flag("interactive") && o.flag("no-interactive") {
 		return exitUsage, usagef("--interactive and --no-interactive contradict each other")
@@ -1229,4 +1247,34 @@ func hasFlag(argv []string, name string) bool {
 		}
 	}
 	return false
+}
+
+// runApply is `orai setup --apply`: the named doctor items only, without asking (#100).
+func runApply(o options, stdout io.Writer) (int, error) {
+	for _, other := range []string{"role", "preset", "branch", "local", "no-tools", "interactive", "no-interactive"} {
+		if o.has(other) {
+			return exitUsage, usagef("--apply runs alone: drop --%s", other)
+		}
+	}
+	root := o.get("project")
+	if root == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return 1, err
+		}
+		root = project.SetupTarget(cwd)
+	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return 1, err
+	}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+	code, err := setup.ApplyIDs(root, version.String(), strings.Split(o.get("apply"), ","), migrate.Find(root),
+		o.flag("dry-run"), o.flag("user-scope"), stdout)
+	if code == exitUsage && err != nil {
+		return exitUsage, usagef("%v", err)
+	}
+	return code, err
 }

@@ -131,9 +131,18 @@ func OverlapCheck(root string) doctor.Check {
 	if len(found) == 0 {
 		return doctor.New(component, doctor.Healthy, "no other tool's guidance repeats Orai's", "")
 	}
-	var what, how []string
+	var what, how, ids []string
+	user := false
 	seen := map[string]bool{}
 	for _, o := range found {
+		items := []string{o.Path}
+		if o.Kind == OverlapSkills {
+			items = o.Items
+		}
+		for _, item := range items {
+			ids = append(ids, OverlapID(root, item))
+		}
+		user = user || o.User
 		what = append(what, o.Path+": "+o.What)
 		if !seen[o.Remove] {
 			seen[o.Remove] = true
@@ -142,5 +151,23 @@ func OverlapCheck(root string) doctor.Check {
 	}
 	return doctor.New(component, doctor.Degraded,
 		"guidance repeated in every session (extra tokens): "+strings.Join(what, "; "),
-		strings.Join(how, "; ")+". `orai setup` in a terminal asks about each one and removes the ones you pick, keeping a backup; nothing else changes these files").WithDetail(map[string]any{"overlaps": found})
+		strings.Join(how, "; ")+". `orai setup` in a terminal asks about each one and removes the ones you pick, keeping a backup; nothing else changes these files. Without asking: `orai setup --apply "+strings.Join(ids, ",")+"`"+
+			map[bool]string{true: " (items in your own folders also need --user-scope)", false: ""}[user]).WithDetail(map[string]any{"overlaps": found, "apply_ids": ids})
+}
+
+// OverlapPrefix starts the `orai setup --apply` ID of another tool's guidance.
+const OverlapPrefix = "overlap:"
+
+// OverlapID is the --apply ID of one overlap item: overlap:<path>, the path relative to
+// the project for its own files, with ~ for the user's home, absolute otherwise.
+func OverlapID(root, item string) string {
+	if rel, err := filepath.Rel(root, item); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return OverlapPrefix + filepath.ToSlash(rel)
+	}
+	if home, err := Home(); err == nil && home != "" {
+		if rel, err := filepath.Rel(home, item); err == nil && !strings.HasPrefix(rel, "..") {
+			return OverlapPrefix + "~/" + filepath.ToSlash(rel)
+		}
+	}
+	return OverlapPrefix + item
 }
