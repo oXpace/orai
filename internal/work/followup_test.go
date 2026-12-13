@@ -206,3 +206,38 @@ func TestSentTodosIndexesATodoToOneself(t *testing.T) {
 		t.Fatalf("index %v", index)
 	}
 }
+
+// 시나리오: 보낸 쪽 정리 표식 (고정 지시)
+func TestSettleLeavesStandingOrdersOpen(t *testing.T) {
+	root := mail.Root(filepath.Join(t.TempDir(), "mail", "s"))
+	if err := mail.Init(root, []string{"manager", "engineer"}); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-20 * 24 * time.Hour)
+	pinned, _ := root.Send("manager", []string{"engineer"}, "항상 지킬 것", mail.SendOptions{Kind: "todo", Thread: "rules", Labels: []string{"pinned"}})
+	plain, _ := root.Send("manager", []string{"engineer"}, "이번 일", mail.SendOptions{Kind: "todo", Thread: "rules"})
+	backdate(t, root, pinned.ID, old)
+	backdate(t, root, plain.ID, old.Add(time.Minute))
+	before := time.Now().Add(-14 * 24 * time.Hour)
+
+	plan, kept, err := SettlePlanKept(root, "manager", before, "", "", Marks{})
+	if err != nil || len(plan) != 1 || strings.Join(plan[0].IDs, ",") != plain.ID || strings.Join(kept, ",") != pinned.ID {
+		t.Fatalf("plan %+v kept %v %v", plan, kept, err)
+	}
+	if _, err := Settle(root, "manager", plan[0]); err != nil {
+		t.Fatal(err)
+	}
+	for _, side := range []struct {
+		me   string
+		sent bool
+	}{{"manager", true}, {"engineer", false}} {
+		got := openIDs(t, root, side.me, side.sent, nil)
+		if len(got) != 1 || got[pinned.ID] == "" {
+			t.Fatalf("%s after settling: %v (the pinned todo must stay open)", side.me, got)
+		}
+	}
+	open, _ := Open(root, "engineer", false, Marks{})
+	if len(open) != 1 || strings.Join(open[0].Labels, ",") != "pinned" {
+		t.Fatalf("labels not carried: %+v", open)
+	}
+}

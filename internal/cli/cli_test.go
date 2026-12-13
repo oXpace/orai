@@ -814,3 +814,30 @@ func TestStaleSettleAndFollowUp(t *testing.T) {
 		t.Fatalf("dev after settling: %+v", r)
 	}
 }
+
+// 시나리오: 오래된 요청 일괄 정리 / ID로 직접 닫기 (고정 지시)
+func TestBulkCloseLeavesStandingOrders(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	root := mail.Root(p.MailRoot())
+	order, _ := root.Send("lead", []string{"dev"}, "늘 지킬 것", mail.SendOptions{Kind: "todo", Thread: "rules", Labels: []string{"standing-order"}})
+	root.Send("lead", []string{"dev"}, "이번 일", mail.SendOptions{Kind: "todo", Thread: "task/a"})
+	asRole(t, p, "dev")
+	r := run("", "inbox", "--close", "--before", "2999-01-01", "--dry-run")
+	if r.code != 0 || !strings.Contains(r.out, "would close 1 request(s)") || !strings.Contains(r.out, "left 1 pinned, standing-order or handoff") {
+		t.Fatalf("dry run: %+v", r)
+	}
+	if r := run("", "inbox", "--close", "--before", "2999-01-01"); r.code != 0 || !strings.Contains(r.out, mail.ShortID(order.ID)) {
+		t.Fatalf("close: %+v", r)
+	}
+	if r := run("", "inbox", "--open"); !strings.Contains(r.out, "rules") || strings.Contains(r.out, "task/a") {
+		t.Fatalf("the standing order must stay open: %+v", r)
+	}
+	if r := run("", "inbox", "--close", mail.ShortID(order.ID)); r.code != 0 {
+		t.Fatalf("close by ID: %+v", r)
+	}
+	if r := run("", "inbox", "--open"); !strings.Contains(r.out, "no received request is open") {
+		t.Fatalf("after closing by ID: %+v", r)
+	}
+}

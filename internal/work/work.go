@@ -347,6 +347,24 @@ type Request struct {
 	Since string `json:"since"`
 	// Recipients judges a sent request for each recipient; received requests have none.
 	Recipients []Recipient `json:"recipients,omitempty"`
+	Labels     []string    `json:"labels,omitempty"`
+}
+
+// KeptLabels mark what bulk clean-up leaves alone: standing instructions, their
+// withdrawal, and handoff notes (AMQ #1984). Closing one by its ID still works.
+var KeptLabels = []string{"pinned", "standing-order", "standing-order-withdrawn", HandoffLabel}
+
+// HandoffLabel marks a role's handoff note to its next session.
+const HandoffLabel = "handoff"
+
+// Kept reports whether labels hold one of KeptLabels.
+func Kept(labels []string) bool {
+	for _, l := range labels {
+		if contains(KeptLabels, l) {
+			return true
+		}
+	}
+	return false
 }
 
 // Recipient is one recipient of a sent request: its state (the closing answer's state
@@ -429,11 +447,15 @@ func Open(root mail.Root, me string, sent bool, marks Marks) ([]Request, error) 
 		var status, at string
 		var done bool
 		var recipients []Recipient
+		settled := through
+		if Kept(h.Labels) {
+			settled = nil // a settle marker does not close a standing instruction
+		}
 		if sent {
-			status, done, recipients = sentStatus(m, byRef[h.ID], me, marks.Undelivered[h.ID], through)
+			status, done, recipients = sentStatus(m, byRef[h.ID], me, marks.Undelivered[h.ID], settled)
 			_, _, at = requestStatus(m, byRef[h.ID])
 		} else {
-			if isSettled(through, h.From, me, h.Thread, h.ID) {
+			if isSettled(settled, h.From, me, h.Thread, h.ID) {
 				continue // the requester settled it
 			}
 			status, done, at = requestStatus(m, byRef[h.ID])
@@ -445,7 +467,7 @@ func Open(root mail.Root, me string, sent bool, marks Marks) ([]Request, error) 
 			at = h.Created
 		}
 		r := Request{ID: h.ID, Direction: direction, Kind: h.Kind, Thread: h.Thread, Subject: h.Subject,
-			Created: h.Created, Status: status, Since: at, With: h.From, Recipients: recipients}
+			Created: h.Created, Status: status, Since: at, With: h.From, Recipients: recipients, Labels: h.Labels}
 		if sent {
 			r.With = strings.Join(h.To, ", ")
 		}

@@ -767,9 +767,12 @@ func runSettle(p *project.Project, root mail.Root, me string, o options, stdout 
 	if err != nil {
 		return 1, err
 	}
-	plan, err := work.SettlePlan(root, me, before, o.get("to"), o.get("thread"), work.Marks{Closed: closed, Undelivered: undelivered})
+	plan, kept, err := work.SettlePlanKept(root, me, before, o.get("to"), o.get("thread"), work.Marks{Closed: closed, Undelivered: undelivered})
 	if err != nil {
 		return 1, err
+	}
+	if len(kept) > 0 && !o.flag("json") {
+		defer fmt.Fprintf(stdout, "left %d pinned, standing-order or handoff request(s) open: %s\n", len(kept), shortIDs(kept))
 	}
 	requests := 0
 	for _, g := range plan {
@@ -853,8 +856,14 @@ func runOpen(p *project.Project, root mail.Root, me string, o options, stdout io
 
 // closeRequests marks requests handled on this computer only; no message is sent.
 func closeRequests(root mail.Root, me string, sent bool, filter requestFilter, marks work.Marks, path string, o options, stdout io.Writer) (int, error) {
-	var ids []string
+	var ids, kept []string
 	var lines []string
+	defer func() {
+		if len(kept) > 0 {
+			fmt.Fprintf(stdout, "left %d pinned, standing-order or handoff request(s) open: %s (close one by its ID if it is really done)\n",
+				len(kept), shortIDs(kept))
+		}
+	}()
 	switch {
 	case len(o.args) > 0 && (filter.any || filter.limit > 0):
 		return exitUsage, usagef("--close takes IDs or conditions (--before, --since, --kind, --thread), not both")
@@ -872,6 +881,10 @@ func closeRequests(root mail.Root, me string, sent bool, filter requestFilter, m
 			return 1, err
 		}
 		for _, r := range filter.apply(open) {
+			if work.Kept(r.Labels) {
+				kept = append(kept, r.ID)
+				continue
+			}
 			ids = append(ids, r.ID)
 			lines = append(lines, requestLine(r))
 		}
@@ -980,4 +993,12 @@ func runRoleCommand(argv []string, stdout io.Writer) (int, error) {
 		}
 		return exitUsage, usagef("usage: orai role rename <old> <new> | orai role remove <name> [--dry-run]")
 	})
+}
+
+func shortIDs(ids []string) string {
+	short := make([]string, len(ids))
+	for i, id := range ids {
+		short[i] = mail.ShortID(id)
+	}
+	return strings.Join(short, ", ")
 }
