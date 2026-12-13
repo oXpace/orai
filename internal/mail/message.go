@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -70,9 +71,29 @@ func defaultPriority(kind string) string {
 	}
 }
 
+var (
+	idMu   sync.Mutex
+	lastID time.Time
+)
+
 // NewID follows AMQ: <UTC stamp>_pid<pid>_<8 hex>, sortable and collision-resistant.
+// Within a process the stamp only moves forward (a call in the same or an earlier
+// millisecond takes the last stamp plus 1ms), so IDs sort in the order they were made.
 func NewID(now time.Time) string {
-	return fmt.Sprintf("%s_pid%d_%s", now.UTC().Format("2006-01-02T15-04-05.000Z"), os.Getpid(), randomHex(4))
+	idMu.Lock()
+	t := now.UTC().Truncate(time.Millisecond)
+	if !t.After(lastID) {
+		t = lastID.Add(time.Millisecond)
+	}
+	lastID = t
+	idMu.Unlock()
+	return IDAt(t)
+}
+
+// IDAt is an ID stamped exactly at t, outside the in-process order (for a time that is
+// not now, such as a follow-up notice's due time).
+func IDAt(t time.Time) string {
+	return fmt.Sprintf("%s_pid%d_%s", t.UTC().Format("2006-01-02T15-04-05.000Z"), os.Getpid(), randomHex(4))
 }
 
 func randomHex(n int) string {
