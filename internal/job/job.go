@@ -390,10 +390,14 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	default:
 		r.Status = Passed
 	}
-	if err := write(p, r); err != nil {
-		return r, err
-	}
+	// Let go of the slot before the slow steps (recording, the summary task): a waiter
+	// that sees this job ended while the slot is still held counts it as abandoned.
+	// What the task left running keeps the slot through the handle it inherited.
+	slot.Close()
 	if summary := p.Config.Jobs; summary != nil && summary.Summary != "" && !res.cancelled {
+		if err := write(p, r); err != nil {
+			return r, err
+		}
 		r.Summary, r.SummaryError = summarize(p, r, summary.Summary)
 		for _, line := range r.Summary {
 			fmt.Fprintln(out, "summary: "+line)
