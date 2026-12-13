@@ -37,6 +37,7 @@ what agents use (inside role sessions or not):
   job list [--json]
   job show <ID> [--json]
   job cancel <ID> [--json]
+  job detach [--log FILE] [--json] -- COMMAND [ARGS...]
                         Run a mise task as a job, one at a time per lane, and keep its result
   handoff [--work NAME] [BODY | --body TEXT | --file PATH]
   handoff --show [--work NAME] [--json]
@@ -289,6 +290,7 @@ usage: orai job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--req
        orai job list [--json]
        orai job show <ID> [--json]
        orai job cancel <ID> [--json]
+       orai job detach [--log FILE] [--json] -- COMMAND [ARGS...]
 
 Run a mise task of this worktree as a job: one job at a time for the whole project
 (every worktree) unless orai.toml declares lanes, so tests and builds of different roles
@@ -313,6 +315,14 @@ it.
                         worktree still holds the same code
   cancel <ID>           end a waiting or running job: the task's whole process group
                         gets TERM, then KILL after 10s. Waits for the job to end
+  detach -- COMMAND     inside a job's task only: start COMMAND without the job's slot,
+                        for what must outlive the job (an emulator, a server). It runs
+                        in a session of its own without input, cancel and the limit
+                        leave it running, and the command returns at once with its
+                        pid. Anything else the task leaves running keeps the slot,
+                        and the next job waits for it
+  --log FILE            where the detached command's output goes (default
+                        .orai/jobs/<ID>/detached.log)
 
 results: passed (exit 0), failed, changed (the code changed while it ran), timeout,
 wait_timeout, interrupted, cancelled, source_mismatch, error (exit 1). A long job outlives a tool's time limit: run

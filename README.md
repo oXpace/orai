@@ -152,6 +152,7 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | task에 인자 넘기기 | `orai job run test -- --device pixel` |
 | 빌드와 기기 테스트를 따로 돌리기(레인), 잘못 띄운 job 끝내기 | `orai.toml`의 `[jobs.lanes.*]`(`orai job --help`), `orai job cancel <job-ID>` |
 | 요청한 코드로만 돌리기 | `orai job run test --require-same-source` |
+| job 뒤에도 에뮬레이터·서버를 남겨 재사용하기 | task에서 `orai job detach -- <명령>` (그냥 띄우면 다음 job이 기다린다) |
 | 역할마다 진행 중인 change와 task 진행률 | `orai status` |
 | 역할을 더하기 | `orai setup --role reviewer=claude` |
 | 역할 이름 바꾸기·지우기 | `orai.toml`의 표를 고친 뒤 `orai role rename <옛> <새>`(메일함·대화·지침을 옮긴다) 또는 `orai role remove <이름>`(`.orai/archive`에 보관) |

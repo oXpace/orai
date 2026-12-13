@@ -17,7 +17,7 @@ Orai는 Go 단일 실행 파일이다. 릴리스는 darwin/arm64, linux/amd64, l
 
 | 도구 | 버전 | 출처 |
 |---|---|---|
-| mise | 2026.10.0에서 확인 (`min_version` 2026.9.0). 역할 환경은 2026.12.6에서 `.miserc.local.toml`의 `env`, `MISE_ENV`가 그보다 위, `mise env --json`, `hook-env -s bash`, main checkout 신뢰가 linked worktree로 이어짐, `MISE_PARANOID`·신뢰 없음은 오류, `MISE_YES`는 신뢰를 자동 승인함을 확인. `orai job`은 2026.11.14에서 `tasks ls --local --json`, `run --timeout`(SIGTERM 뒤 5초에 SIGKILL), task 종료 코드 전달, 실행 자리 fd 상속을 확인. 2026.12.6에서 task마다 프로세스 그룹을 따로 만드는 것(`orai job cancel`이 그 그룹들까지 끝낸다)을 확인 | 사용자 설치 |
+| mise | 2026.10.0에서 확인 (`min_version` 2026.9.0). 역할 환경은 2026.12.6에서 `.miserc.local.toml`의 `env`, `MISE_ENV`가 그보다 위, `mise env --json`, `hook-env -s bash`, main checkout 신뢰가 linked worktree로 이어짐, `MISE_PARANOID`·신뢰 없음은 오류, `MISE_YES`는 신뢰를 자동 승인함을 확인. `orai job`은 2026.11.14에서 `tasks ls --local --json`, `run --timeout`(SIGTERM 뒤 5초에 SIGKILL), task 종료 코드 전달, 실행 자리 fd 상속을 확인. 2026.12.6에서 task마다 프로세스 그룹을 따로 만드는 것(`orai job cancel`이 그 그룹들까지 끝낸다)을 확인. 2026.12.6에서 task의 `orai job detach`로 띄운 프로세스가 실행 자리를 쥐지 않고 그냥 띄운 자식은 쥐는 것을 확인 | 사용자 설치 |
 | Go | 1.27.1에서 확인(`mise.toml`은 latest, 언어 버전은 `go.mod`) | `core:go` |
 | Orai (소비 프로젝트) | 고정하지 않음(`latest`). `orai upgrade`가 `mise upgrade`로 올리고 mise의 24시간 숨김 기간을 따른다(`--now`는 바로). 새 Release 확인은 GitHub API(`api.github.com`, 3초 제한)를 하루 한 번 부른다 | `github:oXpace/orai` (mise github backend, GitHub Release의 바이너리, attestation·SHA256SUMS) |
 

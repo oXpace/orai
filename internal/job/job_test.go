@@ -45,7 +45,7 @@ func git(t *testing.T, dir string, args ...string) {
 
 func newLab(t *testing.T, withGit bool) lab {
 	t.Helper()
-	for _, key := range []string{EnvJob, "ORAI_ROLE", "ORAI_PROJECT"} {
+	for _, key := range []string{EnvJob, EnvJobID, EnvJobSlot, "ORAI_ROLE", "ORAI_PROJECT"} {
 		t.Setenv(key, "")
 		os.Unsetenv(key)
 	}
@@ -270,8 +270,8 @@ func TestChildHoldingTheSlotKeepsTheNextJobWaiting(t *testing.T) {
 	if r.Status == Passed && time.Since(start) < 100*time.Millisecond {
 		t.Fatal("the next job started while the child held the slot")
 	}
-	if r.Status == WaitTimeout && !strings.Contains(out, "lsof") {
-		t.Fatalf("wait_timeout must say how to find the process: %q", out)
+	if r.Status == WaitTimeout && (!strings.Contains(out, "held by pid") || !strings.Contains(out, "sleep")) {
+		t.Fatalf("wait_timeout must name the process holding the slot: %q", out)
 	}
 }
 
