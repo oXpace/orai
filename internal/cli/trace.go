@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -26,7 +27,8 @@ nothing and infers nothing it has no record of (AMQ ` + "`amq trace`" + `).
 
 Only headers of other mailboxes are read; no body is shown. Each step says evidence,
 no_evidence or error, and what to do next when there is none. A message with no
-evidence at all still prints the result, then exits 3.
+evidence at all still prints the result and where it looked (mailbox root, mailboxes,
+folders), then exits 3: not found there is not the same as never sent.
 
   --json   schema orai/trace/v1
 `
@@ -47,6 +49,14 @@ type traceReport struct {
 	MessageID string         `json:"message_id"`
 	Status    string         `json:"status"` // found, partial, not_found
 	Legs      map[string]Leg `json:"legs"`
+	// Searched is where the message was looked for; only when it was not (all) found.
+	Searched *traceSearched `json:"searched,omitempty"`
+}
+
+type traceSearched struct {
+	Root      string   `json:"root"`
+	Mailboxes []string `json:"mailboxes"`
+	Folders   []string `json:"folders"`
 }
 
 var legOrder = []struct{ key, title string }{
@@ -89,6 +99,15 @@ func runTrace(argv []string, stdout io.Writer) (int, error) {
 		return exitNotFound, nil
 	}
 	return 0, nil
+}
+
+func searched(p *project.Project, t mail.Traced) *traceSearched {
+	handles := t.Handles
+	if handles == nil {
+		handles = []string{}
+	}
+	return &traceSearched{Root: filepath.Join(p.MailRoot(), "agents"), Mailboxes: handles,
+		Folders: append(append([]string{}, mail.TraceLeaves...), "receipts")}
 }
 
 func leg(evidence []any, detail, next string) Leg {
@@ -160,6 +179,7 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 		if len(t.Errors) > 0 {
 			report.Status = "partial"
 		}
+		report.Searched = searched(p, t)
 		return report
 	}
 	recipients := header.To
@@ -262,6 +282,9 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 			report.Status = "partial"
 		}
 	}
+	if report.Status == "partial" {
+		report.Searched = searched(p, t)
+	}
 	return report
 }
 
@@ -291,6 +314,18 @@ func printTrace(out io.Writer, r traceReport) {
 			fmt.Fprintf(out, "          → %s\n", g.NextStep)
 		}
 	}
+	if s := r.Searched; s != nil {
+		fmt.Fprintf(out, "  찾아본 곳  %s\n", s.Root)
+		fmt.Fprintf(out, "          메일함: %s\n", orNone(strings.Join(s.Mailboxes, ", ")))
+		fmt.Fprintf(out, "          폴더:   %s\n", strings.Join(s.Folders, ", "))
+	}
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "(없음)"
+	}
+	return s
 }
 
 func evidenceLine(key string, e map[string]any) string {

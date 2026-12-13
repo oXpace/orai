@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -75,8 +76,19 @@ func TestTraceFollowsOneMessage(t *testing.T) {
 
 	// 시나리오: 없는 메시지 — the whole result, then exit 3.
 	r = run("", "trace", "2026-01-01T00-00-00.000Z_pid1_deadbeef")
-	if r.code != 3 || !strings.Contains(r.out, "찾지 못함") || !strings.Contains(r.out, "→ ID를 확인한다") {
+	if r.code != 3 || !strings.Contains(r.out, "찾지 못함") || !strings.Contains(r.out, "→ ID를 확인한다") ||
+		!strings.Contains(r.out, "찾아본 곳  "+filepath.Join(p.MailRoot(), "agents")) ||
+		!strings.Contains(r.out, "메일함: dev, lead, user") || !strings.Contains(r.out, "outbox/sent, inbox/new, inbox/cur, dlq/new, dlq/cur, receipts") {
 		t.Fatalf("not found: %+v", r)
+	}
+	r = run("", "trace", "2026-01-01T00-00-00.000Z_pid1_deadbeef", "--json")
+	report = traceReport{}
+	if r.code != 3 || json.Unmarshal([]byte(r.out), &report) != nil || report.Searched == nil ||
+		strings.Join(report.Searched.Mailboxes, ",") != "dev,lead,user" || len(report.Searched.Folders) != 6 {
+		t.Fatalf("not found json: %+v %+v", r, report.Searched)
+	}
+	if found := run("", "trace", id, "--json"); strings.Contains(found.out, `"searched"`) {
+		t.Fatalf("a found message lists where it looked: %s", found.out)
 	}
 	if r := run("", "trace"); r.code != 2 {
 		t.Fatalf("usage: %+v", r)
