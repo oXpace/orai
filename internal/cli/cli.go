@@ -57,9 +57,12 @@ in a terminal:
   the whole project), add [integrations.openspec] or [integrations.codegraph], remove
   other tools' guidance that repeats Orai's (AMQ skills, CodeGraph's block
   and prompt hook; items in your own folders affect every project), and apply what an
-  older Orai left behind. Every default keeps things as they are, so Enter throughout
-  does what a non-interactive setup does. It then shows the whole plan once and changes
-  nothing until you pick Proceed; Cancel or Ctrl-D changes nothing (exit 1).
+  older Orai left behind. Every default is the recommended change (add Orai and the
+  integration tables, remove project items, apply leftovers); items in your own folders
+  default to keep. It then shows the whole plan once and changes nothing until you pick
+  Proceed; Cancel or Ctrl-D changes nothing (exit 1).
+  Without a terminal (an agent, CI, a role session) setup takes every default without
+  asking, so both give the same result.
   --interactive         ask even when setup cannot tell a person is there (stdin must be
                         a terminal; otherwise exit 2 before reading anything)
   --no-interactive      never ask
@@ -213,7 +216,7 @@ exit codes: 0 healthy, 1 something needs attention, 2 usage or orai.toml error,
 setup.migrations lists what an older Orai left behind that no other check reports
 (a copied code graph PID file, a QMD index the built-in search no longer uses);
 checks that already report such a leftover (project, shelf.registration,
-shelf.engine) say that ` + "`orai setup`" + ` in a terminal settles it.
+shelf.engine) say that ` + "`orai setup`" + ` settles it.
 
 hook.codex asks Codex (codex app-server, read-only, up to 5 seconds) whether it
 trusts the Orai hook, only when a Codex role has run on this computer.
@@ -702,8 +705,9 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		codegraph.SetupStep,
 	}
 	diagnose := func(p *project.Project) []doctor.Check { return Diagnose(p, false) }
-	if guided {
-		g := &setup.Guide{In: bufio.NewReader(stdin), Out: stdout, Version: version.String(),
+	// Without a person to ask, setup takes every default: the same result (2026-12-13).
+	if !o.flag("dry-run") {
+		g := &setup.Guide{In: bufio.NewReader(stdin), Out: stdout, Version: version.String(), Auto: !guided,
 			LookPath: exec.LookPath, MiseUse: miseUse, UsesQMD: shelf.UsesQMD, Migrations: migrate.Find,
 			StopShelf: func(p *project.Project) error { return shelf.Lifecycle(p, "stop", io.Discard) }}
 		code, err := setup.RunGuided(root, opts, !o.flag("no-tools"), g, steps, diagnose)
@@ -899,7 +903,7 @@ func runDoctor(argv []string, stdout io.Writer) (int, error) {
 		if located, lerr := project.Locate(target); lerr == nil {
 			for _, l := range migrate.Find(located) {
 				if l.Owner == "project" && l.Apply != nil {
-					next += "; or `orai setup` in a terminal converts it (" + l.Plan + "), keeping a backup"
+					next += "; or `orai setup` converts it (" + l.Plan + "), keeping a backup"
 				}
 			}
 		}

@@ -53,7 +53,7 @@ func (h *harness) guide(input string) *setup.Guide {
 		LookPath: func(string) (string, error) { return "/usr/bin/mise", nil },
 		MiseUse: func(root, spec string) error {
 			h.mise = append(h.mise, spec)
-			return os.WriteFile(filepath.Join(root, "mise.toml"), []byte("[tools]\n\"github:oXpace/orai\" = \"9.9.9\"\n"), 0o644)
+			return os.WriteFile(filepath.Join(root, "mise.toml"), []byte("[tools]\n\"github:oXpace/orai\" = \"latest\"\n"), 0o644)
 		},
 		UsesQMD:   func(*project.Project) bool { return h.qmd },
 		StopShelf: func(*project.Project) error { h.stopped++; return nil }}
@@ -140,12 +140,15 @@ func TestEnterThroughoutGivesWhatTheNonInteractiveSetupGives(t *testing.T) {
 	if _, err := setup.RunGuided(guided, scaffold.Options{}, false, h.guide(strings.Repeat("\n", 20)), nil, noDiagnosis); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := setup.Run(plain, scaffold.Options{}, false, false, &bytes.Buffer{}, nil, noDiagnosis); err != nil {
+	auto := &harness{}
+	g := auto.guide("")
+	g.Auto = true
+	if _, err := setup.RunGuided(plain, scaffold.Options{}, false, g, nil, noDiagnosis); err != nil {
 		t.Fatal(err)
 	}
-	sameFiles(t, snapshot(t, guided), snapshot(t, plain), filepath.Join(".orai", "project.json"))
-	if len(h.mise) != 0 || h.stopped != 0 {
-		t.Fatalf("defaults ran something: %+v", h)
+	sameFiles(t, snapshot(t, guided), snapshot(t, plain), filepath.Join(".orai", "project.json"), filepath.Join(".orai", "backups"))
+	if len(h.mise) != 1 || len(auto.mise) != 1 || h.stopped != 0 || strings.Contains(auto.out.String(), "Go ahead?") {
+		t.Fatalf("Enter and the non-interactive setup differ: %+v %+v", h, auto)
 	}
 	for _, q := range []string{"Add it (latest)", "Add some?", "Change the engine?", "[integrations.openspec]", "Go ahead?"} {
 		if !strings.Contains(h.out.String(), q) {
@@ -265,7 +268,8 @@ func TestOverlapsAreRemovedOneByOneWithABackup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Enter for every question: nothing outside the project changes.
+	// Enter for every question: the project's item goes (the default), nothing in the
+	// user's folders changes.
 	h := &harness{}
 	if _, err := setup.RunGuided(root, scaffold.Options{}, false, h.guide(strings.Repeat("\n", 20)), nil, noDiagnosis); err != nil {
 		t.Fatal(err)
@@ -277,10 +281,10 @@ func TestOverlapsAreRemovedOneByOneWithABackup(t *testing.T) {
 		t.Fatal("a default moved the link")
 	}
 
-	// Order: pin, roles, engine; project items (the skill); user items: CLAUDE.md block,
-	// then skills: ~/.claude/skills/amq-coop (remove), ~/.agents/skills/amq-coop (keep).
+	// Order: roles, engine; user items: CLAUDE.md block, then skills:
+	// ~/.claude/skills/amq-coop (remove), ~/.agents/skills/amq-coop (keep).
 	h = &harness{}
-	out := h.guide("\n\n\n2\n2\n2\n\n\n")
+	out := h.guide("\n\n2\n2\n\n\n")
 	if _, err := setup.RunGuided(root, scaffold.Options{}, false, out, nil, noDiagnosis); err != nil {
 		t.Fatalf("%v\n%s", err, h.out.String())
 	}
@@ -299,10 +303,13 @@ func TestOverlapsAreRemovedOneByOneWithABackup(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(target, "SKILL.md")); err != nil || string(data) != "s\n" {
 		t.Fatal("the link's target was touched")
 	}
-	runs := backupRuns(t, root)
-	run := filepath.Join(root, ".orai", "backups", runs[len(runs)-1])
-	if _, err := os.Stat(filepath.Join(run, ".claude", "skills", "amq-cli", "SKILL.md")); err != nil {
-		t.Fatalf("skill not in the backup: %v", err)
+	found := false
+	for _, r := range backupRuns(t, root) {
+		_, err := os.Stat(filepath.Join(root, ".orai", "backups", r, ".claude", "skills", "amq-cli", "SKILL.md"))
+		found = found || err == nil
+	}
+	if !found {
+		t.Fatal("skill not in a backup")
 	}
 }
 
@@ -342,7 +349,7 @@ func TestDecliningAnEarlyLeftoverStopsSetup(t *testing.T) {
 	root := resolvePath(t, t.TempDir())
 	os.WriteFile(filepath.Join(root, project.ConfigName), []byte("schema = 1\n"), 0o644)
 	h := &harness{}
-	g := h.guide("\n" + strings.Repeat("\n", 10))
+	g := h.guide("1\n" + strings.Repeat("\n", 10))
 	g.Migrations = func(string) []setup.Leftover {
 		return []setup.Leftover{{ID: "config-schema-1", Early: true, Summary: "schema 1", Plan: "convert",
 			Apply: func(*backup.Run) error { return nil }}}

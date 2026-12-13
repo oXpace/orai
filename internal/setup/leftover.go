@@ -31,7 +31,7 @@ func (g *Guide) askLeftover(a *answers, l Leftover) error {
 		return nil
 	}
 	pick, err := g.choose(fmt.Sprintf("Left from an older Orai (%s): %s\n  Applying: %s", l.Since, l.Summary, l.Plan),
-		[]string{"Leave it", "Apply (originals are kept in the backup)"}, 0)
+		[]string{"Leave it", "Apply (originals are kept in the backup)"}, 1)
 	if err != nil {
 		return err
 	}

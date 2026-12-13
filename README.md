@@ -204,6 +204,7 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | 문서 | 내용 |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | 책임 경계, 식별·상태 모델, 세션·알림·연동 흐름, 진단 모델 |
+| [install.md](install.md) | 에이전트에게 설치를 맡길 때의 절차(목표, 완료 조건, 멈출 곳, 확인받을 곳) |
 | [docs/cli.md](docs/cli.md) | 모든 명령의 `--help` 원문(명령 표에서 생성) |
 | [docs/operations.md](docs/operations.md) | 설치, 버전 올리기와 마이그레이션, 초기화, 실행·중지, 진단, shelf·OpenSpec·CodeGraph 운영, 복구, 검증 |
 | [docs/compatibility.md](docs/compatibility.md) | 지원 플랫폼, 도구 버전·capability·설치 출처, 라이선스 |

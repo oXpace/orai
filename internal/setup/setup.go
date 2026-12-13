@@ -48,7 +48,7 @@ func Run(
 	// Left from older versions: told, never applied without a person at a terminal.
 	if Leftovers != nil {
 		for _, l := range Leftovers(root) {
-			notes = append(notes, fmt.Sprintf("left from an older Orai (%s, since %s): %s; `orai setup` in a terminal can apply it", l.ID, l.Since, l.Summary))
+			notes = append(notes, fmt.Sprintf("left from an older Orai (%s, since %s): %s; `orai setup` applies it", l.ID, l.Since, l.Summary))
 		}
 	}
 
