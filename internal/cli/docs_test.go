@@ -34,6 +34,48 @@ func publicCommands() []string {
 	return out
 }
 
+// Every option a command help defines on an option line is in its usage block, which
+// is what `orai --help` shows: a flag added to the body alone would not reach it.
+func TestHelpOptionsAreInTheUsageBlock(t *testing.T) {
+	defined := regexp.MustCompile(`(?m)^ {2,4}(?:-[a-z], )?(--[a-z][a-z-]*[a-z])`)
+	for _, c := range commandTable {
+		block := usageBlock(c.help)
+		body := strings.TrimPrefix(c.help, block)
+		for _, m := range defined.FindAllStringSubmatch(body, -1) {
+			if !strings.Contains(block, m[1]) {
+				t.Errorf("`orai %s --help` defines %s but its usage block (and so `orai --help`) does not show it", c.name, m[1])
+			}
+		}
+		for _, line := range usageLines(c.help) {
+			if !strings.Contains(help, "  "+line+"\n") {
+				t.Errorf("orai --help lacks the usage line %q of %s", line, c.name)
+			}
+		}
+	}
+}
+
+func TestSetupApplyIsInTopLevelHelp(t *testing.T) {
+	if !strings.Contains(help, "setup --apply ID[,ID...]") {
+		t.Errorf("orai --help does not show setup --apply:\n%s", help)
+	}
+}
+
+// docs/cli.md is generated from the command table; ORAI_UPDATE_DOCS=1 rewrites it.
+func TestCLIReferenceIsCurrent(t *testing.T) {
+	path := filepath.Join("..", "..", "docs", "cli.md")
+	want := cliReference()
+	if os.Getenv("ORAI_UPDATE_DOCS") == "1" {
+		if err := os.WriteFile(path, []byte(want), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != want {
+		t.Errorf("docs/cli.md is not what the command table generates; run `mise run gen`")
+	}
+}
+
 func TestEveryCommandIsInHelpAndOperations(t *testing.T) {
 	ops := readRepoFile(t, "docs/operations.md")
 	for _, c := range publicCommands() {
@@ -48,11 +90,9 @@ func TestEveryCommandIsInHelpAndOperations(t *testing.T) {
 
 func TestEveryHelpFlagIsInOperations(t *testing.T) {
 	ops := readRepoFile(t, "docs/operations.md")
-	helps := map[string]string{"setup": setupHelp, "run": runHelp, "status": statusHelp, "doctor": doctorHelp,
-		"msg": msgHelp, "shelf": shelfHelp, "handoff": handoffHelp, "search": searchHelp, "read": readHelp,
-		"code": codeHelp, "job": jobHelp, "trace": traceHelp, "todo": todoHelp, "review": reviewHelp, "role": roleHelp}
 	flag := regexp.MustCompile(`--[a-z][a-z-]*[a-z]`)
-	for cmd, text := range helps {
+	for _, c := range commandTable {
+		cmd, text := c.name, c.help
 		seen := map[string]bool{}
 		for _, f := range flag.FindAllString(text, -1) {
 			if seen[f] || f == "--help" || f == "--project" {

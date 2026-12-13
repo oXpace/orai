@@ -112,7 +112,7 @@ orai status && orai doctor
 - shelf는 `orai.toml`의 `[integrations.shelf]`에 등록한 폴더를 검색한다. `adr = "docs/adr"`처럼 묶음을 나눠 등록할 수 있고, 폴더마다 한 줄 설명(`context`)을 달아 검색 결과에 붙일 수 있다. 의미 검색은 `engine`을 `"qmd"`로 바꾸고 `orai shelf init`으로 켠다. 이때만 역할 세션에 `shelf`라는 MCP 서버가 연결된다. Desktop처럼 역할 세션 밖에서 쓰는 방법은 [운영 안내](docs/operations.md#역할-세션-밖에서-쓰기)에 있다.
 - 코드 그래프는 `orai code init`이 프로젝트 폴더와 역할 worktree마다 만든다(`orai setup`도 한다). 역할 세션에는 그 역할의 작업 폴더에 그래프가 있을 때만 `codegraph` MCP 서버가 연결된다.
 - `orai job run <task>`는 현재 폴더의 mise task 하나를 끝날 때까지 실행하고, 결과와 그때의 코드(HEAD와 작업 내용 해시)를 `.orai/jobs/`에 남긴다. 다른 job이 돌고 있으면 기다린다. 실행 제한은 기본 60분이다.
-- 명령마다 `--help`가 있다. 검색은 `orai search --help`, shelf 설정은 `orai shelf --help`, 진단 표시와 종료 코드는 `orai doctor --help`에 정리돼 있다.
+- 모든 명령과 옵션은 [docs/cli.md](docs/cli.md)(`orai --help`와 명령별 `--help` 원문, 생성 문서)에 있다. 검색은 `orai search --help`, shelf 설정은 `orai shelf --help`, 진단 표시와 종료 코드는 `orai doctor --help`에 정리돼 있다.
 
 자세한 절차는 [운영 안내](docs/operations.md)에, 필요한 외부 도구와 확인된 버전은 [호환성](docs/compatibility.md)에 정리돼 있다.
 
@@ -203,6 +203,7 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | 문서 | 내용 |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | 책임 경계, 식별·상태 모델, 세션·알림·연동 흐름, 진단 모델 |
+| [docs/cli.md](docs/cli.md) | 모든 명령의 `--help` 원문(명령 표에서 생성) |
 | [docs/operations.md](docs/operations.md) | 설치, 버전 올리기와 마이그레이션, 초기화, 실행·중지, 진단, shelf·OpenSpec·CodeGraph 운영, 복구, 검증 |
 | [docs/compatibility.md](docs/compatibility.md) | 지원 플랫폼, 도구 버전·capability·설치 출처, 라이선스 |
 | [docs/history.md](docs/history.md) | Pockets 추출 원천, 알려진 장애, 변환 내역, 검증 기록 |

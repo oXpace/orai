@@ -37,3 +37,7 @@ depends = ["lint", "test"]
 [tasks.doctor]
 description = "Read-only diagnosis of this checkout as an Orai project"
 run = "go run ./cmd/orai doctor"
+
+[tasks.gen]
+description = "Regenerate docs/cli.md from the command table"
+run = "ORAI_UPDATE_DOCS=1 go test ./internal/cli -run TestCLIReferenceIsCurrent -count=1"
