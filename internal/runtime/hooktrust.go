@@ -13,7 +13,6 @@ import (
 
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/project"
-	"github.com/oXpace/orai/internal/providers"
 	"github.com/oXpace/orai/internal/state"
 	"github.com/oXpace/orai/internal/version"
 )
@@ -76,8 +75,8 @@ var CodexHookTrust = func(dir string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), hookProbeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "-c", "hooks.SessionStart="+providers.TOML(providers.SessionStartHook(hookCommand)),
-		"-s", "read-only", "-a", "never", "app-server")
+	// The hook comes from the project's .codex/config.toml, as the role's Codex reads it.
+	cmd := exec.CommandContext(ctx, binary, "-s", "read-only", "-a", "never", "app-server")
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -170,7 +169,7 @@ func oraiHookStatus(result []byte, dir string) (string, error) {
 			return "", fmt.Errorf("unknown trustStatus %q", hook.TrustStatus)
 		}
 	}
-	return "", errors.New("hooks/list does not list Orai's hook")
+	return "", errors.New("hooks/list does not list Orai's hook (has a Codex role run since 0.12.0, which writes it to .codex/config.toml? is the project trusted in Codex?)")
 }
 
 // hookTrustCheck is doctor's view of Codex's trust in Orai's hook. The hook command is

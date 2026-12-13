@@ -26,7 +26,8 @@ if [ "$1" = tasks ]; then
   printf ']\n'; exit 0
 fi
 [ "$1" = run ] && [ "$2" = --timeout ] || { echo "unexpected: $*" >&2; exit 99; }
-exec sh "$dir/$4"
+task=$4; shift 4; [ "$1" = -- ] && shift
+exec sh "$dir/$task" "$@"
 `
 
 type lab struct {
@@ -97,6 +98,23 @@ func (l lab) run(t *testing.T, task string, opt Options) (*Record, string, error
 	var out bytes.Buffer
 	r, err := Run(l.p, l.p.Root, opt, &out)
 	return r, out.String(), err
+}
+
+func TestPassesTaskArgumentsUnchanged(t *testing.T) {
+	l := newLab(t, true)
+	l.task(t, "test", `for a in "$@"; do printf '<%s>' "$a"; done; echo`)
+	args := []string{"--device", "Pixel 9", "--verbose", "te*"}
+	r, out, err := l.run(t, "test", Options{Args: args})
+	if err != nil || r.Status != Passed {
+		t.Fatalf("got %+v %v", r, err)
+	}
+	if !strings.Contains(out, "<--device><Pixel 9><--verbose><te*>") {
+		t.Fatalf("the task did not get the arguments as given: %q", out)
+	}
+	loaded, err := Load(l.p, r.ID)
+	if err != nil || strings.Join(loaded.Args, "|") != strings.Join(args, "|") {
+		t.Fatalf("the record does not keep the arguments: %+v %v", loaded, err)
+	}
 }
 
 func TestRunsExactlyOneDeclaredTask(t *testing.T) {

@@ -8,8 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/oXpace/orai/internal/state"
 )
 
 func newRoot(t *testing.T, handles ...string) Root {
@@ -485,5 +488,27 @@ func TestSendReportsAPartialDelivery(t *testing.T) {
 	deliverTo = func(Root, string, string, []byte) error { return errors.New("no") }
 	if result, err := root.Send("lead", []string{"a", "c"}, "hi", SendOptions{Thread: "t"}); err == nil || errors.As(err, &partial) || result.ID != "" {
 		t.Fatalf("first failed: %+v %v", result, err)
+	}
+}
+
+// 시나리오: 배달 / 디렉터리 fsync를 지원하지 않는 마운트 (이슈 12)
+func TestDeliveryReportsOnlyAfterTheDirectoryFlush(t *testing.T) {
+	root := newRoot(t, "dev", "lead", "user")
+	saved := state.DirSync
+	t.Cleanup(func() { state.DirSync = saved })
+
+	state.DirSync = func(*os.File) error { return syscall.EIO }
+	if _, err := root.Send("lead", []string{"dev"}, "본문", SendOptions{Kind: "question"}); err == nil {
+		t.Fatal("a delivery whose directory flush failed reported success")
+	}
+
+	for _, errno := range []syscall.Errno{syscall.EINVAL, syscall.ENOTSUP} {
+		state.DirSync = func(*os.File) error { return errno }
+		if _, err := root.Send("lead", []string{"dev"}, "본문", SendOptions{Kind: "question"}); err != nil {
+			t.Fatalf("%v: a mount without directory fsync failed the delivery: %v", errno, err)
+		}
+		if err := state.WriteJSON(filepath.Join(t.TempDir(), "state.json"), map[string]any{"a": 1}); err != nil {
+			t.Fatalf("%v: replacing a state file failed: %v", errno, err)
+		}
 	}
 }

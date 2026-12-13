@@ -274,6 +274,8 @@ func TestJobUsageErrorsExitTwo(t *testing.T) {
 	}{
 		{[]string{"job", "run", "--project", p.Root}, "exactly one task"},
 		{[]string{"job", "run", "a", "b", "--project", p.Root}, "exactly one task"},
+		{[]string{"job", "run", "a", "b", "--project", p.Root}, "go after --"},
+		{[]string{"job", "run", "--project", p.Root, "--", "a"}, "exactly one task"},
 		{[]string{"job", "run", "a", "--timeout", "soon", "--project", p.Root}, "--timeout"},
 		{[]string{"job", "show", "../../orai.toml", "--project", p.Root}, "not a job ID"},
 		{[]string{"job", "list", "--wait-timeout", "1m", "--project", p.Root}, "orai job run"},
@@ -810,5 +812,51 @@ func TestStaleSettleAndFollowUp(t *testing.T) {
 	asRole(t, p, "dev")
 	if r := run("", "inbox", "--open"); r.code != 0 || !strings.Contains(r.out, "no received request is open") {
 		t.Fatalf("dev after settling: %+v", r)
+	}
+}
+
+// 시나리오: 오래된 요청 일괄 정리 / ID로 직접 닫기 (고정 지시)
+func TestBulkCloseLeavesStandingOrders(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	root := mail.Root(p.MailRoot())
+	order, _ := root.Send("lead", []string{"dev"}, "늘 지킬 것", mail.SendOptions{Kind: "todo", Thread: "rules", Labels: []string{"standing-order"}})
+	root.Send("lead", []string{"dev"}, "이번 일", mail.SendOptions{Kind: "todo", Thread: "task/a"})
+	asRole(t, p, "dev")
+	r := run("", "inbox", "--close", "--before", "2999-01-01", "--dry-run")
+	if r.code != 0 || !strings.Contains(r.out, "would close 1 request(s)") || !strings.Contains(r.out, "left 1 pinned, standing-order or handoff") {
+		t.Fatalf("dry run: %+v", r)
+	}
+	if r := run("", "inbox", "--close", "--before", "2999-01-01"); r.code != 0 || !strings.Contains(r.out, mail.ShortID(order.ID)) {
+		t.Fatalf("close: %+v", r)
+	}
+	if r := run("", "inbox", "--open"); !strings.Contains(r.out, "rules") || strings.Contains(r.out, "task/a") {
+		t.Fatalf("the standing order must stay open: %+v", r)
+	}
+	if r := run("", "inbox", "--close", mail.ShortID(order.ID)); r.code != 0 {
+		t.Fatalf("close by ID: %+v", r)
+	}
+	if r := run("", "inbox", "--open"); !strings.Contains(r.out, "no received request is open") {
+		t.Fatalf("after closing by ID: %+v", r)
+	}
+}
+
+// setup --apply runs alone and refuses what it cannot take (#100).
+func TestSetupApplyUsage(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	for _, args := range [][]string{
+		{"setup", "--apply", "nope", "--project", p.Root},
+		{"setup", "--user-scope", "--project", p.Root},
+		{"setup", "--apply", "x", "--role", "a=codex", "--project", p.Root},
+	} {
+		if r := run("", args...); r.code != 2 {
+			t.Fatalf("%v: %+v", args, r)
+		}
+	}
+	asRole(t, p, "dev") // a role session may apply what it names
+	if r := run("", "setup", "--apply", "nope", "--project", p.Root); r.code != 2 || !strings.Contains(r.errOut, "nothing to apply") {
+		t.Fatalf("role session: %+v", r)
 	}
 }

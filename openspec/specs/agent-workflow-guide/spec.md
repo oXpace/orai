@@ -32,21 +32,6 @@ setup이 생성하고 최신으로 유지하는 안내가 어느 역할에게나
 - **WHEN** 생성된 `workflow.md`에서 지난 맥락을 찾는 방법을 읽는다
 - **THEN** thread가 `change/<이름>`인 메시지만 그 작업으로 보라는 지침이 있다
 
-### Requirement: 스킬 하나가 OpenSpec 전 단계를 안내한다
-Orai 스킬은 다른 스킬 없이 OpenSpec의 탐색, 제안, 계획 수정, 구현, 검증, 보관을 수행할 명령과 금지를 담아야 한다(SHALL).
-
-#### Scenario: 단계 요청이 Orai 스킬로 온다
-- **WHEN** 생성된 `SKILL.md`의 description을 읽는다
-- **THEN** propose, apply, verify, sync, archive가 들어 있다
-
-#### Scenario: 단계별 절
-- **WHEN** 생성된 `workflow.md`를 읽는다
-- **THEN** 탐색, 제안, 계획 수정, 구현, 검증, 보관 절이 있고 `openspec-*` 스킬을 읽으라는 지시가 없다
-
-#### Scenario: 안전한 보관
-- **WHEN** 생성된 `workflow.md`의 보관 절을 읽는다
-- **THEN** 현재 스펙과의 diff 확인과 `--yes` 없는 첫 실행이 `--yes` 실행보다 앞에 있다
-
 ### Requirement: 옮겨 온 내용의 고지를 함께 배포한다
 `orai setup`은 OpenSpec에서 옮겨 온 내용의 저작권과 MIT 허가 문구를 Orai 스킬과 함께 생성해야 한다(SHALL).
 
@@ -160,16 +145,21 @@ change를 누가 맡기는지는 Orai 스킬이 아니라 생성되는 역할 �
 - **THEN** 블록에 리더 줄이 생기지 않는다
 
 ### Requirement: 겹치는 외부 지침을 알린다
-`orai doctor`와 `orai setup`의 진단은 프로젝트와 사용자 폴더에서 Orai의 안내와 겹치는 다른 도구의 지침(CodeGraph 지시 블록, CodeGraph를 부르는 UserPromptSubmit 훅, OpenSpec·AMQ 스킬)을 찾아 위치와 지우는 방법을 알려야 한다(SHALL). 그 파일은 대화형 `orai setup`에서 사용자가 항목별로 고르고 진행을 확인했을 때만, 백업한 뒤 바꿔야 한다(MUST). doctor와 비대화형 setup은 바꾸지 않는다. doctor의 안내는 터미널에서 `orai setup`을 실행하면 정리할 수 있다고 알려야 한다(SHALL).
+`orai doctor`와 `orai setup`의 진단은 프로젝트와 사용자 폴더에서 Orai의 안내와 겹치는 다른 도구의 지침(CodeGraph 지시 블록, CodeGraph를 부르는 UserPromptSubmit 훅, AMQ 스킬)을 찾아 위치와 지우는 방법을 알려야 한다(SHALL). OpenSpec 스킬은 OpenSpec의 것이므로 겹침으로 알리지 않아야 한다(MUST NOT). 그 파일은 대화형 `orai setup`에서 사용자가 항목별로 고르고 진행을 확인했을 때, 또는 `orai setup --apply`로 이름 붙여 골랐을 때만 백업한 뒤 바꿔야 한다(MUST). doctor와 `--apply` 없는 비대화형 setup은 바꾸지 않는다. doctor의 안내는 터미널에서 `orai setup`을 실행하면 정리할 수 있다고 알려야 한다(SHALL).
 
 #### Scenario: 전역 CodeGraph 블록
 - **GIVEN** `~/.claude/CLAUDE.md`에 `<!-- CODEGRAPH_START -->` 블록이 있다
 - **WHEN** `orai doctor`를 실행한다
 - **THEN** `guidance.overlap`이 그 파일과 지우는 방법, 대화형 `orai setup`을 알리고 파일은 그대로다
 
-#### Scenario: 비대화형 setup
+#### Scenario: OpenSpec 스킬
 - **GIVEN** `~/.claude/skills/openspec-propose`가 있다
-- **WHEN** 터미널이 아닌 곳에서 `orai setup`을 실행한다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** `guidance.overlap`에 그 폴더가 없다
+
+#### Scenario: 비대화형 setup
+- **GIVEN** `~/.claude/skills/amq-cli`가 있다
+- **WHEN** 터미널이 아닌 곳에서 `--apply` 없이 `orai setup`을 실행한다
 - **THEN** 그 폴더는 그대로다
 
 ### Requirement: 역할 지침은 저장소로 공유한다
@@ -252,3 +242,22 @@ change를 누가 맡기는지는 Orai 스킬이 아니라 생성되는 역할 �
 #### Scenario: 건너뛴 확인
 - **WHEN** 생성된 `workflow.md`의 검증 절을 읽는다
 - **THEN** 건너뛴 확인을 통과로 세지 말고 `미검증(<이유>)`으로 적으라는 지시가 있다
+
+### Requirement: Orai 스킬은 OpenSpec 단계 요청을 가로채지 않는다
+Orai 스킬은 다른 스킬 없이 OpenSpec의 탐색, 제안, 계획 수정, 구현, 검증, 보관을 수행할 명령과 금지를 담아야 한다(SHALL). Orai 스킬의 description은 OpenSpec과 그 단계 이름을 담지 않아야 한다(MUST): OpenSpec 단계 요청은 OpenSpec 스킬이 받는다. 역할 지침의 Orai 블록은 어떤 스킬이 사용자에게 묻고 기다리라고 해도 역할 세션에서는 Orai 메시지(`question`, `decision`)로 보내고 기다리지 않는다고 알려야 한다(SHALL).
+
+#### Scenario: 단계 요청은 OpenSpec 스킬로 간다
+- **WHEN** 생성된 `SKILL.md`의 description을 읽는다
+- **THEN** OpenSpec, propose, apply, verify, sync, archive가 없다
+
+#### Scenario: 묻기는 메시지로
+- **WHEN** `orai setup`이 쓴 역할 지침의 Orai 블록을 읽는다
+- **THEN** 스킬이 묻고 기다리라고 해도 묻지 않고 Orai 메시지로 보낸다는 줄이 있다
+
+#### Scenario: 단계별 절
+- **WHEN** 생성된 `workflow.md`를 읽는다
+- **THEN** 탐색, 제안, 계획 수정, 구현, 검증, 보관 절이 있고 `openspec-*` 스킬을 읽으라는 지시가 없다
+
+#### Scenario: 안전한 보관
+- **WHEN** 생성된 `workflow.md`의 보관 절을 읽는다
+- **THEN** 현재 스펙과의 diff 확인과 `--yes` 없는 첫 실행이 `--yes` 실행보다 앞에 있다

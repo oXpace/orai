@@ -183,6 +183,8 @@ type SendOptions struct {
 	// Notify is "passive" for a message that need not wake the recipient (AMQ's field);
 	// "" wakes.
 	Notify string
+	// Context is AMQ's free-form context object (a settle marker's successor, say).
+	Context map[string]any
 }
 
 func (r Root) Send(from string, to []string, body string, opt SendOptions) (SendResult, error) {
@@ -209,7 +211,7 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 	msg := Message{Header: Header{
 		Schema: schema, ID: NewID(now), From: from, To: to, Thread: thread, Subject: opt.Subject,
 		Created: now.UTC().Format(time.RFC3339Nano), Refs: opt.Refs, Priority: defaultPriority(opt.Kind), Kind: opt.Kind,
-		Notify: opt.Notify, Labels: opt.Labels,
+		Notify: opt.Notify, Labels: opt.Labels, Context: opt.Context,
 	}, Body: body}
 	data, err := msg.Marshal()
 	if err != nil {
@@ -329,6 +331,14 @@ func (r Root) Reply(me, id, body, kind string) (SendResult, error) {
 
 // ReplyNotify is Reply with a notification intent for the answer (see SendOptions).
 func (r Root) ReplyNotify(me, id, body, kind, notify string) (SendResult, error) {
+	return r.ReplyWith(me, id, body, SendOptions{Kind: kind, Notify: notify})
+}
+
+// ReplyWith answers id like Reply; opt sets the kind, notification intent, labels and a
+// subject of its own (the original's subject otherwise). Thread and refs come from the
+// original.
+func (r Root) ReplyWith(me, id, body string, opt SendOptions) (SendResult, error) {
+	kind, notify := opt.Kind, opt.Notify
 	path, box, err := r.find(me, id)
 	if err != nil {
 		return SendResult{}, err
@@ -359,8 +369,12 @@ func (r Root) ReplyNotify(me, id, body, kind, notify string) (SendResult, error)
 			kind = original.Header.Kind
 		}
 	}
+	if opt.Subject != "" {
+		subject = opt.Subject
+	}
 	result, err := r.Send(me, []string{original.Header.From}, body,
-		SendOptions{Kind: kind, Thread: original.Header.Thread, Subject: subject, Refs: []string{original.Header.ID}, Notify: notify})
+		SendOptions{Kind: kind, Thread: original.Header.Thread, Subject: subject, Refs: []string{original.Header.ID}, Notify: notify,
+			Labels: opt.Labels, Context: opt.Context})
 	if err != nil {
 		return SendResult{}, err
 	}

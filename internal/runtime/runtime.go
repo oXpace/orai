@@ -88,96 +88,73 @@ func CanonicalUUID(s string) (string, error) {
 	return hex[0:8] + "-" + hex[8:12] + "-" + hex[12:16] + "-" + hex[16:20] + "-" + hex[20:32], nil
 }
 
-// guideStart reports what the role's guide says about opening a session: whether it has
-// a "세션 시작" section at all, and whether it tells a Claude role to call
-// channel_ready. Without that call no notification arrives, so a guide that lacks it
-// (written by hand, or for another provider) is not relied on for it.
-func guideStart(p *project.Project, role config.Role) (section, channel bool) {
-	if role.Guide == "" {
-		return false, false
-	}
-	data, err := os.ReadFile(filepath.Join(p.Root, role.Guide))
-	if err != nil {
-		return false, false
-	}
-	text := string(data)
-	return strings.Contains(text, scaffold.StartHeading), strings.Contains(text, "channel_ready")
-}
-
-// Kickoff is the prompt a role session starts with. It carries only the basics; working
-// rules live in the documents it points at.
+// Kickoff is the prompt a role session starts with: who it is, the inbox at a glance,
+// and the one instruction to follow the Orai skill's "세션 시작" section. The commands
+// and their options live in the skill, not here (#118, user 2026-12-13). `$orai` names
+// the skill explicitly: Codex loads a mentioned skill's body, and Claude is pointed at it.
 //
-// A new conversation gets who it is, the project's root folder (the one absolute path,
-// so the session knows where the project lives), the documents to read (project instructions, the
-// role's guide from orai.toml, the Orai skill) and the start steps. A reopened one
-// already knows all that, so it gets the steps and one line of pointers.
-//
-// The steps every role shares are written here. What only some roles need (a Claude
-// role calling channel_ready) lives in the role's guide under "세션 시작", and the
-// prompt points at that section when the guide has one.
+// A new conversation also gets the project folder (the one absolute path) and the role
+// guide's path, which the skill cannot know.
 func Kickoff(p *project.Project, role config.Role, resumed bool) string {
-	// Document paths are relative to the project folder, exactly as orai.toml writes
-	// them; the project folder itself is the one absolute path in the prompt.
-	guide := role.Guide
-	agents := "AGENTS.md"
-	section, channel := guideStart(p, role)
-	var own []string
-	if role.Provider == "claude" && !(section && channel) {
-		own = append(own, "orai MCP의 `channel_ready`를 호출해 수신 준비를 알린다.")
-	}
-	if section {
-		own = append(own, "역할 지침의 \"세션 시작\" 절을 따른다.")
-	}
-
 	if resumed {
-		docs := agents
-		if guide != "" {
-			docs += ", " + guide
-		}
-		steps := append(own,
-			"`orai inbox`로 받은 메시지를 확인한다.",
-			"메시지가 없으면 하던 작업을 이어간다. "+turnEnd+" 할 일이 없으면 턴을 끝낸다.")
-		return numbered([]string{fmt.Sprintf("Orai `%s` 역할 세션을 다시 열었다.", role.Name), ""}, steps) +
-			"\n지침은 바뀌었거나 기억나지 않을 때만 다시 본다 (프로젝트 폴더 " + p.Root + " 기준): " + docs + "\n"
+		return sessionText(p, role, "Orai 역할 세션 재개", false)
 	}
-
-	if guide == "" {
-		guide = "없음 (`orai.toml`의 `[roles." + role.Name + "]`에 `guide`를 적으면 연결된다)"
-	}
-	lines := []string{
-		"# Orai 역할 세션",
-		"",
-		"- 프로젝트: " + p.Name(),
-		"- 역할: " + role.Name,
-		"- 프로젝트 폴더: " + p.Root,
-		"",
-		"## 문서 (경로는 프로젝트 폴더 기준)",
-		"",
-		"- 프로젝트 지침: " + agents,
-		"- 역할 지침: " + guide,
-		"- Orai 사용법: .agents/skills/orai/SKILL.md",
-		"",
-		"## 시작",
-		"",
-	}
-	steps := append([]string{"위 문서를 읽는다."}, own...)
-	steps = append(steps,
-		"`orai inbox`로 받은 메시지를 확인한다.",
-		"받은 요청은 수락 회신만 보내고 턴을 끝내지 않는다. 같은 턴에 다음 단계로 이어가 그 단계의 메시지를 보낸다(Orai 사용법의 references/workflow.md \"받은 메시지별 턴 끝\").",
-		turnEnd+" 처리할 것이 없으면 다른 일을 찾지 말고 턴을 끝낸다. 새 메시지는 오라이가 알린다.")
-	return numbered(lines, steps)
+	return sessionText(p, role, "Orai 역할 세션", true)
 }
 
-// turnEnd is the check before a role ends its turn: an accepted todo stays open, so the
-// test is whether each received request got its next message, not whether none is open.
-const turnEnd = "턴을 끝내기 전에 `orai inbox --open`으로 받은 요청마다 다음 메시지(검토 요청, 완료, 반려, 막힘, 질문, 결정 요청)를 보냈는지 확인한다."
-
-// numbered appends steps to lines as a numbered list and joins everything.
-func numbered(lines, steps []string) string {
-	for i, step := range steps {
-		lines = append(lines, fmt.Sprintf("%d. %s", i+1, step))
+// sessionText is a session's opening: the title, (for a new conversation) where things
+// are, the inbox line, a drifted guide, and the pointer at the skill.
+func sessionText(p *project.Project, role config.Role, title string, fresh bool) string {
+	lines := []string{fmt.Sprintf("%s · %s · %s", title, role.Name, p.Name())}
+	if fresh {
+		where := "프로젝트 폴더 " + p.Root
+		if role.Guide != "" {
+			where += " · 역할 지침 " + role.Guide
+		}
+		lines = append(lines, where)
 	}
+	lines = append(lines, inboxLine(p, role.Name, fresh))
+	if note := guideNote(p, role); note != "" {
+		lines = append(lines, note)
+	}
+	lines = append(lines, "`$orai` 스킬의 \"세션 시작\"을 따른다.")
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// inboxLine is the role's inbox at a glance: unread messages, owed requests (and how
+// many are past the requester's deadline), open handoffs (a new conversation only). It
+// never receives anything; a count it cannot tell is said, not read as none.
+func inboxLine(p *project.Project, role string, handoffs bool) string {
+	root := mail.Root(p.MailRoot())
+	if !root.Initialized() {
+		return "받은편지함: 아직 없음"
+	}
+	var parts []string
+	if ids, err := root.Pending(role); err != nil {
+		parts = append(parts, "새 메시지 확인 못 함")
+	} else if len(ids) > 0 {
+		parts = append(parts, fmt.Sprintf("새 메시지 %d", len(ids)))
+	}
+	if owed, late, err := owedCount(p, role); err != nil {
+		parts = append(parts, "답할 요청 확인 못 함")
+	} else if owed > 0 {
+		part := fmt.Sprintf("답할 요청 %d", owed)
+		if late > 0 {
+			part += fmt.Sprintf(" (시한 지남 %d)", late)
+		}
+		parts = append(parts, part)
+	}
+	if handoffs {
+		if open, err := work.OpenHandoffs(root, role); err != nil {
+			parts = append(parts, "인계 확인 못 함")
+		} else if len(open) > 0 {
+			parts = append(parts, fmt.Sprintf("인계 %d", len(open)))
+		}
+	}
+	if len(parts) == 0 {
+		return "받은편지함: 비어 있음"
+	}
+	return "받은편지함: " + strings.Join(parts, " · ")
 }
 
 // GuidanceStale reports whether the generated guidance (AGENTS.md block, skill, role
@@ -188,67 +165,63 @@ var GuidanceStale = func(p *project.Project) bool {
 
 const staleGuidance = "지침이 이 Orai 버전과 다름 → orai setup (생성한 부분만 고친다)"
 
-// RecoveryContext is re-injected by the SessionStart hook (startup, resume, compact): a
-// one-line reminder of identity and where the documents are, never a second bootstrap.
+// RecoveryContext is what the SessionStart hook adds after a compaction, which dropped
+// most of the conversation: who the role is, where, and the inbox at a glance. A start
+// or resume adds nothing: the prompt carries it (sourceContext).
 func RecoveryContext(p *project.Project, role config.Role) string {
-	guide := role.Guide
-	if guide == "" {
-		guide = "없음"
-	}
-	text := fmt.Sprintf("Orai 역할 세션: 역할=%s, 프로젝트 폴더=%s, 프로젝트 지침=AGENTS.md, 역할 지침=%s (프로젝트 폴더 기준 경로). 하던 작업을 이어간다.",
-		role.Name, p.Root, guide)
-	return text + pendingNote(p, role.Name) + owedNote(p, role.Name) + guideNote(p, role)
-}
-
-// owedNote counts the requests the role received and has not closed (orai inbox
-// --open's judgment, this computer's marks included), so a resumed or cleared role does
-// not forget one it already read (AMQ 0.210.0). It says so when it cannot tell instead
-// of reading as none.
-func owedNote(p *project.Project, role string) string {
-	root := mail.Root(p.MailRoot())
-	if !root.Initialized() {
-		return ""
-	}
-	closed, err := work.LoadClosed(filepath.Join(p.StateDir(), "open-requests", role+".json"))
-	var counts map[string]int
-	if err == nil {
-		counts, err = work.Unanswered(root, role, closed)
-	}
-	if err != nil {
-		return fmt.Sprintf(" 답할 요청을 확인하지 못함: %v (orai inbox --open)", err)
-	}
-	total := 0
-	for _, n := range counts {
-		total += n
-	}
-	switch {
-	case total == 0:
-		return ""
-	case total >= 10:
-		return fmt.Sprintf(" 답할 요청 %d건: orai inbox --open (다른 경로로 끝낸 옛 요청은 orai inbox --close --before 14d --dry-run)", total)
-	}
-	return fmt.Sprintf(" 답할 요청 %d건: orai inbox --open", total)
-}
-
-// pendingNote counts unread mail without receiving it, so a resumed role knows whether
-// to run `orai inbox` first.
-func pendingNote(p *project.Project, role string) string {
-	ids, err := mail.Root(p.MailRoot()).Pending(role)
-	if err != nil || len(ids) == 0 {
-		return ""
-	}
-	return fmt.Sprintf(" 받지 않은 메시지 %d건: orai inbox", len(ids))
-}
-
-// ClearContext replaces RecoveryContext after /clear, which dropped the guides from the
-// conversation: it points at them and at the inbox, and carries neither body.
-func ClearContext(p *project.Project, role config.Role) string {
-	guides := "프로젝트 지침=AGENTS.md"
+	where := "프로젝트 폴더 " + p.Root
 	if role.Guide != "" {
-		guides += ", 역할 지침=" + role.Guide
+		where += " · 역할 지침 " + role.Guide
 	}
-	return fmt.Sprintf("Orai 역할 세션(clear 뒤 새 대화): 역할=%s, 프로젝트 폴더=%s. %s(프로젝트 폴더 기준 경로)를 읽고 `orai inbox`로 받은 메시지를 확인한다.",
-		role.Name, p.Root, guides) + owedNote(p, role.Name) + guideNote(p, role)
+	lines := []string{fmt.Sprintf("Orai 역할 세션 · %s · %s", role.Name, p.Name()), where, inboxLine(p, role.Name, false)}
+	if note := guideNote(p, role); note != "" {
+		lines = append(lines, note)
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// sourceContext is the SessionStart context for a hook source: none for startup and
+// resume (the prompt Orai started the session with carries it), the recovery context
+// after compact, a new conversation's after clear.
+func sourceContext(p *project.Project, role config.Role, source string) string {
+	switch source {
+	case "compact":
+		return RecoveryContext(p, role)
+	case "clear":
+		return ClearContext(p, role)
+	}
+	return ""
+}
+
+// owedCount counts the requests the role received and has not closed (orai inbox
+// --open's judgment, this computer's marks included) and how many of them are past the
+// requester's follow-up deadline (AMQ's owed clock, #2077, #2338). It receives nothing.
+func owedCount(p *project.Project, role string) (owed, late int, err error) {
+	root := mail.Root(p.MailRoot())
+	closed, err := work.LoadClosed(filepath.Join(p.StateDir(), "open-requests", role+".json"))
+	if err != nil {
+		return 0, 0, err
+	}
+	open, err := work.Open(root, role, false, work.Marks{Closed: closed})
+	if err != nil {
+		return 0, 0, err
+	}
+	now := Now()
+	for _, r := range open {
+		if due, ok := work.FollowUpDue(root, r.With, r.ID); ok && now.After(due) {
+			late++
+		}
+	}
+	return len(open), late, nil
+}
+
+// Now is the clock of the session contexts; tests replace it.
+var Now = time.Now
+
+// ClearContext is the context after /clear, which dropped the whole conversation: what a
+// new conversation gets.
+func ClearContext(p *project.Project, role config.Role) string {
+	return sessionText(p, role, "Orai 역할 세션 (clear 뒤)", true)
 }
 
 // ShellQuote quotes a word for POSIX shells (hook commands run through a shell).
@@ -310,10 +283,11 @@ func sameFile(a, b string) bool {
 // ProviderArgs returns the provider argv and the session id bound before launch (Claude fresh).
 func ProviderArgs(p *project.Project, role config.Role, savedID string) ([]string, string) {
 	prompt := Kickoff(p, role, savedID != "")
-	servers := MCPServers(p, role)
 	if role.Provider == "codex" {
-		return providers.CodexArgs(role, savedID, prompt, HookCommand(p), p.Root, servers), ""
+		// Effort, hook and MCP servers go into the role's Codex config files.
+		return providers.CodexArgs(role, savedID, prompt, p.Root), ""
 	}
+	servers := MCPServers(p, role)
 	args, bound := providers.ClaudeArgs(role, savedID, NewUUID(), prompt, HookCommand(p), p.Root, servers,
 		p.Name()+"/"+role.Name, []string{Executable(), "_channel"})
 	if savedID != "" {
@@ -362,6 +336,8 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 	if str(current, "nonce") != nonce || (str(current, "status") != "starting" && str(current, "status") != "running") {
 		return errors.New("stale launch hook; refusing identity capture")
 	}
+	// The hook runs the orai on PATH, so an upgrade shows here first (#126).
+	_ = AnnounceRules(p)
 	saved := str(current, "session_id")
 	// The hook's cwd follows the session's `cd`; once the ID is recorded, nonce and ID
 	// identify compact and resume, so only a first or replacing capture checks the folder.
@@ -393,9 +369,9 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 		return err
 	}
 	recordHookRun(files, role.Provider, time.Now())
-	restored := RecoveryContext(p, role)
-	if cleared {
-		restored = ClearContext(p, role)
+	restored := sourceContext(p, role, str(event, "source"))
+	if restored == "" {
+		return nil // the prompt Orai started this session with carries it
 	}
 	data, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{
 		"hookEventName": "SessionStart", "additionalContext": restored}})
@@ -581,8 +557,12 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 		if savedID != "" {
 			sid = savedID
 		}
-		data, _ := json.MarshalIndent(map[string]any{"project": p.Root, "role": role.Name, "cwd": cwd,
-			"resume": savedID != "", "session_id": sid, "mail_root": p.MailRoot(), "command": args}, "", "  ")
+		plan := map[string]any{"project": p.Root, "role": role.Name, "cwd": cwd,
+			"resume": savedID != "", "session_id": sid, "mail_root": p.MailRoot(), "command": args}
+		if role.Provider == "codex" {
+			plan["codex_config"] = CodexConfigPaths(p, role, cwd) // written at launch, not by --dry-run
+		}
+		data, _ := json.MarshalIndent(plan, "", "  ")
 		fmt.Fprintln(out, string(data))
 		return 0, nil
 	}
@@ -613,6 +593,20 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	if err := mail.Init(root, p.Config.Handles()); err != nil {
 		return 1, err
 	}
+	// A reopened conversation may predate the rules it now runs under; a new one reads
+	// them. Running roles hear about a newer Orai from this launch too (#126).
+	if fresh || savedID == "" {
+		_ = startRules(p, role)
+	} else {
+		_ = noteRules(p, role, false)
+	}
+	_ = AnnounceRules(p)
+	var configNotes []string
+	if role.Provider == "codex" {
+		if configNotes, err = WriteCodexConfig(p, role, cwd); err != nil {
+			return 1, err
+		}
+	}
 	previous, err := state.ReadJSON(files.State())
 	if err != nil {
 		return 1, err
@@ -641,6 +635,9 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	screen.started(p, role, savedID, pending, added)
 	if GuidanceStale(p) {
 		screen.warn(staleGuidance)
+	}
+	for _, note := range configNotes {
+		screen.warn(note)
 	}
 	// The orai on PATH may be a version manager's shim (mise links it to mise itself), so
 	// a different path proves nothing: ask it which version it runs.

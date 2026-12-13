@@ -42,8 +42,19 @@ git add -A && git commit -m "Update Orai"
 
 - `setup`은 자기가 만든 부분(생성 표식이 있는 스킬, `orai:begin`~`orai:end` 블록)만 갱신하고, 바꾸기 전 원본을 `.orai/backups/`에 둔다. `orai.toml`, 역할 지침, 블록 밖 내용은 고치지 않는다.
 - 저장된 대화, 메일함, shelf 색인은 그대로 남는다. 실행 중인 역할 세션은 예전 버전으로 계속 돌므로, 끝낸 뒤 `orai <역할>`로 다시 연다. 같은 대화로 이어진다.
+- 0.12.0부터 `orai setup` 뒤, 역할 실행, SessionStart hook에서 실행 중인 역할마다 스킬·지침이나 orai 버전이 바뀐 것을 한 번 알린다(label `rules-changed`, passive라 혼자서는 깨우지 않고 다음 알림과 함께 보인다).
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise.toml`의 버전을 이전 번호로 바꾸고 `orai setup`을 다시 실행한다.
+
+### 0.11.0 → 0.12.0
+
+| 대상 | 해야 할 일 |
+|---|---|
+| Codex 역할 | 이제 `-c` 대신 `.codex/config.toml`의 Orai 블록으로 설정한다. 처음 실행하면 Codex가 `/hooks`에서 "Orai session context" hook 검토를 한 번 묻는다. 신뢰해야 대화가 기록되고 알림이 온다(`orai doctor`의 `hook.codex`). 저장소가 `.codex/config.toml`을 추적하면 실행이 멈추므로 추적을 끊고 무시 목록에 넣는다. 프로젝트를 Codex에서 신뢰하지 않으면 이 파일을 읽지 않는다 |
+| 역할 이름 `handoff` | `orai handoff`가 생겨 예약어가 됐다. 그 이름의 역할이 있으면 새 이름으로 바꾼 뒤 `orai role rename handoff <새 이름>` |
+| 역할 세션 | `orai setup`으로 스킬과 역할 블록을 갱신한다. 실행 중인 역할은 규칙이 바뀌었다는 passive 메시지를 한 번 받는다. 새 시작 문구와 `-c` 없는 Codex 실행은 다시 연 세션부터 적용된다 |
+| OpenSpec 스킬 | 이제 doctor와 setup이 겹침으로 알리지 않는다. OpenSpec 단계는 OpenSpec 스킬이 맡고, 역할 세션은 그 스킬의 질문을 Orai 메시지로 보낸다(역할 블록) |
+| 스크립트 | 형식은 고정하지 않는다. `inbox` 글 출력에 `닫기:` 줄이 생겼고, `orai trace --json`은 못 찾으면 `searched`를 싣는다 |
 
 ### 0.10.1 → 0.11.0
 
@@ -286,6 +297,8 @@ orai status --changes      # 작업 항목에 진행 중인 change를 모두 나
 orai status <role>         # 그 역할의 상태 항목표
 ```
 
+**Codex 역할의 설정 파일.** Codex 역할을 실행하면 Orai가 main checkout의 `.codex/config.toml`에 SessionStart hook(이름 `Orai session context`)을, 역할 작업 폴더의 `.codex/config.toml`에 추론 강도와 MCP 서버를 표식 블록(`# orai:begin …`~`# orai:end`)으로 쓴다. 블록 밖의 줄은 바꾸지 않는다. 처음 한 번 Codex가 `/hooks`에서 이 hook을 검토하라고 묻는다. 신뢰해야 대화가 기록되고 알림이 온다(`orai doctor`의 `hook.codex`가 확인한다). 프로젝트를 Codex에서 신뢰하지 않으면 Codex가 이 파일을 읽지 않는다. 저장소가 `.codex/config.toml`을 추적하면 Orai는 쓰지 않고 실행을 멈춘다. 추적을 끊고(`git rm --cached .codex/config.toml`) 무시 목록에 넣은 뒤 다시 실행한다. 같은 키를 그 파일이 이미 정하면 그 값을 두고 실행 안내에 경고한다. `-c`를 쓰지 않으므로 Codex 공유 app-server가 떠 있으면 역할도 그 서버에서 돈다.
+
 **작업 항목.** `[integrations.openspec]`이 있고 역할 작업 폴더에 `openspec/`가 있으면 `orai status`의 `작업` 항목이 그 폴더에서 진행 중인 change 수와 남은 task 수, 남은 task가 많은 change 셋을 보인다(`변경 5개 · 남은 과제 17개 (b 0/9 · d 2/6 · e 0/3 외 1개) · 전체: orai status --changes`). 앞에서 보인 역할과 같은 폴더를 쓰는 역할은 `<역할> 역할과 같음`으로 줄인다. `orai status --changes`는 change마다 체크한 task 수를 모두 나열한다(`add-x 2/5 · fix-y 0/3`). 병합 전 역할 worktree의 진행도 보인다. 값은 그 폴더에서 `openspec list --json`(5초 제한, `OPENSPEC_TELEMETRY`는 프로젝트 설정을 따름)을 실행해 얻고, 같은 폴더를 쓰는 역할끼리는 한 번만 실행한다. 진행 중인 change가 없으면 `-`, OpenSpec이 없거나 실패하면 `확인 못 함 (<이유>)`이다. `--json`에는 `changes`(`name`, `completed`, `total`)와 실패 시 `changes_error`가 들어간다. 다른 역할의 메일은 읽지 않는다.
 
 실행하면 stderr에 세 줄, 끝나면 이어가는 명령이 나온다. 실행 중에는 provider 화면이 시작 안내를 가릴 수 있어 경고는 끝난 뒤에 낸다.
@@ -352,7 +365,7 @@ orai send <role|user>[,<role>...] [본문] [--kind K] [--thread T]   # 본문: �
 orai reply <받은-ID> [본문] [--kind K]
 ```
 
-알림은 메시지 ID 끝 8자리만 싣는다. `orai inbox`, `read`, `reply`, `todo`·`review`의 회신은 그 8자리를 받아 자기 메일함에서 찾는다(겹치면 후보를 알리고 멈춘다). `orai reply --thread <thread>`는 그 thread에서 받은 마지막 메시지에 답한다. 제목 없는 메시지에 답하면 원본 첫 줄이 제목이 된다. `inbox --headers`(같은 뜻 `--peek`)는 받지 않은 메시지의 머리말(보낸 쪽, kind, thread, 제목)만 보여 주고 받지 않는다. `orai inbox`와 `--headers`는 끝에 받고 아직 닫히지 않은 요청의 kind별 수(`unanswered: 1 question, 2 todo (orai inbox --open)`)를 알린다. `orai inbox --open`은 새 메시지가 0건이어도 그 요청을 하나씩 보인다(짧은 ID, 보낸 사람, kind, thread, 시각, 제목, 상태: `답 없음`, 마지막 진행 상태 `수락`·`막힘`, `답 있음, 상태 미확인`). 본문은 내지 않고 메시지를 받음 처리하지 않는다(`orai inbox <ID> --again`으로 다시 읽는다). `--open --sent`는 내가 보내고 답을 기다리는 요청이다. 요청은 질문이면 답장(kind answer), todo면 형식과 상관없이 마지막 `상태:` 줄이 `완료`·`반려`인 회신(`orai todo done|reject`가 쓴다), `orai review` 형식 검토 요청이면 판정 줄 회신(형식 없는 검토 요청은 review_response)으로 닫힌다. 수락·막힘 회신으로는 닫히지 않고 그 상태가 보인다. 상태 줄 없는 status 답장만 받은 todo는 `답 있음, 상태 미확인`이다. 여럿에게 보낸 todo·검토 요청은 수신자마다 그 수신자가 보낸 답으로 판정해 모두 닫아야 닫히고, 그 전에는 상태 칸에 `2명 중 1명 닫힘 · design 완료 · pm 막힘`처럼 수신자마다의 상태를 보인다(질문은 답 하나로 닫힌다). `--open --sent --json`은 보낸 요청마다 `recipients`(이름, 상태, 닫힘, 최근 회신 시각)를 낸다. AMQ에서 온 답의 닫는 label(todo는 `done`·`merged`·`closed`·`wontfix`, 검토 요청은 `done`·`merged`·`closed`, 질문은 `done`·`closed`)도 닫는 답이다. `orai todo a,b <change>`는 같은 todo 하나를 여럿에게 보낸다. 여러 수신자에게 보낸 메시지가 일부에게만 배달되면 `send`·`todo`는 배달된 수신자와 받지 못한 수신자(`--json`의 `delivery`: `delivered`, `failed`, `pending`, `error`)를 알리고 종료 코드 1로 끝나며 다시 보내지 않는다. 보낸 쪽 사본은 남고, 받지 못한 수신자는 `.orai/open-requests/<역할>.undelivered.json`에 적혀 `--open --sent`에 `배달 안 됨`으로 보이며 닫힘 판정에서 빠진다. `orai todo --batch`를 다시 실행하면 받지 못한 수신자에게만 보낸다. `--open`의 줄 끝에는 마지막 회신(없으면 보낸 때)부터 머문 시간(`수락 · 3일`, JSON `since`)이 붙고, 오래 머문 것부터 나온다. `--open`은 `--kind`, `--thread`, `--before`·`--since`(날짜 `2026-12-01` 또는 나이 `14d`), `--stale <기간>`(`3d`, `12h`, `30m`만큼 넘게 머문 것), `--limit N`(가장 오래 머문 N개)으로 좁힌다. `orai inbox --settle --before <W> [--to <역할>] [--thread T] [--dry-run]`은 내가 W 전에 보낸 열린 요청을 (thread, 받는 사람)마다 label `settled-through`인 decision 표식 하나(깨우지 않는다)로 정리한다. 표식은 양쪽 `--open`에서 그 쌍·thread의 표식 시점까지 요청을 닫는다(AMQ `thread settle`과 같은 표식). `orai todo`·`orai review`의 `--follow-up <기간>`은 받는 사람 하나인 요청에 시한을 걸어 보낸 쪽 메일함 `follow-ups/<요청-ID>.json`(AMQ와 같은 형식)에 타이머를 둔다. 시한이 지나도 열려 있으면 역할의 알림기나 `orai inbox`가 label `follow-up`인 알림을 내 메일함에 한 번 넣어 깨우고, 닫혔으면 타이머만 지운다. 이 컴퓨터의 `--close --sent` 표시는 타이머 판정에 쓰지 않는다. 답 없이 처리한 요청은 `orai inbox --close <ID> [<ID>...]`로 이 컴퓨터의 `.orai/open-requests/<역할>.json`(보낸 요청은 `--sent`, `<역할>.sent.json`)에 적어 목록에서 뺀다. ID 대신 조건(`--before`, `--since`, `--kind`, `--thread`)을 주면 그 조건에 맞는 열린 요청을 모두 닫고, `--dry-run`은 대상과 건수만 보인다. 메시지는 보내지 않는다. 받은 열린 요청이 10건 이상이면 `unanswered:` 줄이 일괄 정리 명령을 함께 알린다. 보내는 메시지가 10MB를 넘으면 배달하지 않고 거부한다. 자기 메일함만 읽는다. 알림은 새 메시지를 찾은 뒤 1초 기다려 잇달아 온 것까지 한 번에 보낸다. 재개 때 받지 않은 메시지가 있으면 재개 문맥이 그 수를 알린다. 재개·compact·clear 문맥은 받고 닫지 않은 요청이 있으면 `답할 요청 N건: orai inbox --open`을 알리고(10건 이상이면 옛 요청 정리 명령도), 판정하지 못하면 0건으로 두지 않고 `답할 요청을 확인하지 못함`을 알린다. `orai inbox <ID> <ID>…`는 알림 하나의 ID를 한 번에 받는다. ID마다 받거나 `already received`라고 하거나 찾지 못했다고 하고, 찾지 못한 것이 있으면 나머지를 받은 뒤 종료 코드 1로 끝난다. `orai send a,b --thread <thread>`는 한 메시지를 여럿에게 보낸다(여럿이면 thread가 필요하다. 하나라도 선언되지 않은 이름이면 아무에게도 보내지 않는다).
+알림은 메시지 ID 끝 8자리만 싣는다. `orai inbox`, `read`, `reply`, `todo`·`review`의 회신은 그 8자리를 받아 자기 메일함에서 찾는다(겹치면 후보를 알리고 멈춘다). `orai reply --thread <thread>`는 그 thread에서 받은 마지막 메시지에 답한다. 제목 없는 메시지에 답하면 원본 첫 줄이 제목이 된다. `inbox --headers`(같은 뜻 `--peek`)는 받지 않은 메시지의 머리말(보낸 쪽, kind, thread, 제목)만 보여 주고 받지 않는다. `orai inbox`와 `--headers`는 끝에 받고 아직 닫히지 않은 요청의 kind별 수(`unanswered: 1 question, 2 todo (orai inbox --open)`)를 알린다. `orai inbox --open`은 새 메시지가 0건이어도 그 요청을 하나씩 보인다(짧은 ID, 보낸 사람, kind, thread, 시각, 제목, 상태: `답 없음`, 마지막 진행 상태 `수락`·`막힘`, `답 있음, 상태 미확인`). 본문은 내지 않고 메시지를 받음 처리하지 않는다(`orai inbox <ID> --again`으로 다시 읽는다). `--open --sent`는 내가 보내고 답을 기다리는 요청이다. 요청은 질문이면 답장(kind answer), todo면 형식과 상관없이 마지막 `상태:` 줄이 `완료`·`반려`인 회신(`orai todo done|reject`가 쓴다), `orai review` 형식 검토 요청이면 판정 줄 회신(형식 없는 검토 요청은 review_response)으로 닫힌다. 수락·막힘 회신으로는 닫히지 않고 그 상태가 보인다. 상태 줄 없는 status 답장만 받은 todo는 `답 있음, 상태 미확인`이다. 여럿에게 보낸 todo·검토 요청은 수신자마다 그 수신자가 보낸 답으로 판정해 모두 닫아야 닫히고, 그 전에는 상태 칸에 `2명 중 1명 닫힘 · design 완료 · pm 막힘`처럼 수신자마다의 상태를 보인다(질문은 답 하나로 닫힌다). `--open --sent --json`은 보낸 요청마다 `recipients`(이름, 상태, 닫힘, 최근 회신 시각)를 낸다. AMQ에서 온 답의 닫는 label(todo는 `done`·`merged`·`closed`·`wontfix`, 검토 요청은 `done`·`merged`·`closed`, 질문은 `done`·`closed`)도 닫는 답이다. `orai todo a,b <change>`는 같은 todo 하나를 여럿에게 보낸다. 여러 수신자에게 보낸 메시지가 일부에게만 배달되면 `send`·`todo`는 배달된 수신자와 받지 못한 수신자(`--json`의 `delivery`: `delivered`, `failed`, `pending`, `error`)를 알리고 종료 코드 1로 끝나며 다시 보내지 않는다. 보낸 쪽 사본은 남고, 받지 못한 수신자는 `.orai/open-requests/<역할>.undelivered.json`에 적혀 `--open --sent`에 `배달 안 됨`으로 보이며 닫힘 판정에서 빠진다. `orai todo --batch`를 다시 실행하면 받지 못한 수신자에게만 보낸다. `--open`의 줄 끝에는 마지막 회신(없으면 보낸 때)부터 머문 시간(`수락 · 3일`, JSON `since`)이 붙고, 오래 머문 것부터 나온다. `--open`은 `--kind`, `--thread`, `--before`·`--since`(날짜 `2026-12-01` 또는 나이 `14d`), `--stale <기간>`(`3d`, `12h`, `30m`만큼 넘게 머문 것), `--limit N`(가장 오래 머문 N개)으로 좁힌다. `orai inbox --settle --before <W> [--to <역할>] [--thread T] [--dry-run]`은 내가 W 전에 보낸 열린 요청을 (thread, 받는 사람)마다 label `settled-through`인 decision 표식 하나(깨우지 않는다)로 정리한다. 표식은 양쪽 `--open`에서 그 쌍·thread의 표식 시점까지 요청을 닫는다(AMQ `thread settle`과 같은 표식). `orai todo`·`orai review`의 `--follow-up <기간>`은 받는 사람 하나인 요청에 시한을 걸어 보낸 쪽 메일함 `follow-ups/<요청-ID>.json`(AMQ와 같은 형식)에 타이머를 둔다. 시한이 지나도 열려 있으면 역할의 알림기나 `orai inbox`가 label `follow-up`인 알림을 내 메일함에 한 번 넣어 깨우고, 닫혔으면 타이머만 지운다. 이 컴퓨터의 `--close --sent` 표시는 타이머 판정에 쓰지 않는다. 라벨 `pinned`, `standing-order`, `standing-order-withdrawn`, `handoff`가 붙은 요청은 조건으로 고르는 `--close`와 `--settle`에서 빠지고(출력이 뺀 건수와 ID를 알린다) `settled-through` 표식으로도 닫히지 않는다. ID를 직접 주면 닫는다. `--open --json`은 요청의 `labels`를 싣는다. `--open --why`(또는 `--close … --dry-run --why`)는 요청마다 그 요청을 refs로 가리키는 메시지를 근거로(ID, 보낸 쪽, kind, 시각, label, 상태 줄, 대체·이탈 이유), 같은 thread에서 요청 뒤에 오간 나머지를 참고로 나눠 보인다(JSON `evidence`, `related`). 본문은 내지 않고 받거나 닫지 않는다. `orai inbox --settle <옛-ID> --superseded-by <새-ID> --reason <이유>`는 내가 보낸 열린 요청을 내가 보낸 더 새 요청으로 대체한다. 옛 요청의 열린 수신자에게 AMQ와 같은 `settled-through` 표식(context `superseded_by`, `settlement_reason`, 깨우지 않음)을 보내 양쪽 목록에서 닫고, `orai trace`가 후속과 이유를 보인다. 같은 thread·수신자에 더 먼저 보낸 열린 요청이 있으면(표식이 함께 닫는다) 거부한다. 받은 쪽은 `orai reply <ID> --deviation '<이유>'`로 label `deviation`인 status 회신을 보내 요청대로 하지 않는 이유를 남긴다. 요청은 열린 채로 남는다. 답 없이 처리한 요청은 `orai inbox --close <ID> [<ID>...]`로 이 컴퓨터의 `.orai/open-requests/<역할>.json`(보낸 요청은 `--sent`, `<역할>.sent.json`)에 적어 목록에서 뺀다. ID 대신 조건(`--before`, `--since`, `--kind`, `--thread`)을 주면 그 조건에 맞는 열린 요청을 모두 닫고, `--dry-run`은 대상과 건수만 보인다. 메시지는 보내지 않는다. 받은 열린 요청이 10건 이상이면 `unanswered:` 줄이 일괄 정리 명령을 함께 알린다. 보내는 메시지가 10MB를 넘으면 배달하지 않고 거부한다. 자기 메일함만 읽는다. 알림은 새 메시지를 찾은 뒤 1초 기다려 잇달아 온 것까지 한 번에 보낸다. 알린 뒤 3분이 지나도 받지 않은 메시지는 같은 연결에서 한 번만 다시 알린다(AMQ `re_ring_after`와 같은 기본값). 다시 알린 것은 알린 기록에 `re_ring: true`로 남고 `orai trace`의 알림 단계에 "받지 않아 다시 알림"으로 보인다. 재개 때 받지 않은 메시지가 있으면 재개 문맥이 그 수를 알린다. 재개·compact·clear 문맥은 받고 닫지 않은 요청이 있으면 받은편지함 줄에 `답할 요청 N (시한 지남 M)`을 알리고(시한은 맡긴 쪽 `--follow-up` 타이머), 판정하지 못하면 0건으로 두지 않고 `답할 요청을 확인하지 못함`을 알린다. `orai inbox <ID> <ID>…`는 알림 하나의 ID를 한 번에 받는다. ID마다 받거나 `already received`라고 하거나 찾지 못했다고 하고, 찾지 못한 것이 있으면 나머지를 받은 뒤 종료 코드 1로 끝난다. `orai send a,b --thread <thread>`는 한 메시지를 여럿에게 보낸다(여럿이면 thread가 필요하다. 하나라도 선언되지 않은 이름이면 아무에게도 보내지 않는다).
 
 `orai msg inbox|send|reply`도 같은 명령이고 출력도 같다. 이미 받은 메시지를 ID로 다시 받으면 본문 없이 머리말과 `already received`, 받은 시각만 나온다(`--json`은 `"already_received": true`). 알림은 보낸 뒤 회수할 수 없어서, 에이전트가 전체 수신으로 먼저 받은 메시지의 알림이 뒤늦게 도착할 수 있다. 이때 같은 일을 두 번 하지 않게 하기 위해서다. 일부러 다시 읽으려면 `orai read <ID>`나 `--again`을 쓴다.
 
@@ -381,6 +394,19 @@ orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 
 - `todo list`는 자기 메일함만 읽는다. 다른 역할의 진행은 그 역할이 보낸 회신으로만 보인다.
 - 메일 형식과 kind는 그대로다(AMQ schema 1). `orai send --kind todo`도 계속 쓸 수 있다.
 
+### 인계 (`orai handoff`)
+
+```sh
+orai handoff [--work <이름>] [본문 | --body T | --file F]   # 다음 세션에 남길 인계
+orai handoff --show [--work <이름>] [--json]               # 최신 열린 인계의 본문
+orai handoff --list [--json]                               # 작업마다 최신 인계(끝낸 것 포함)
+orai handoff --close [--work <이름>] [이유]                 # 인계를 끝낸다
+```
+
+- 역할 세션에서만 쓴다. 인계는 자기 메일함에 자기에게 보낸 메시지(kind `status`, label `handoff`, thread `handoff/<역할>[/<이름>]`)라 알림도 대기 메시지도 없고, `amq`와 다른 컴퓨터에서도 보인다. 같은 작업으로 다시 쓰면 refs로 이전 인계를 대체한다. 본문은 16 KiB까지다.
+- 새 세션과 `/clear` 뒤 문구의 받은편지함 줄이 열린 인계 수를 알리고, 스킬의 "세션 시작" 절이 `orai handoff --show`로 읽게 한다. 재개·compact는 세지 않는다. 제목과 본문은 넣지 않는다.
+- `--close`는 label `handoff-closed`인 메시지를 더한다. 원문은 지우지 않는다. 인계 메시지는 요청이 아니어서 `--open`에 나오지 않고 승인·완료·수신 상태를 바꾸지 않는다. 요청에 label `handoff`가 붙어 있으면 일괄 정리에서 빠진다.
+
 ## 역할 이름 바꾸기와 지우기
 
 ```sh
@@ -399,12 +425,12 @@ orai role remove old                      # .orai/archive/old-<시각>/로 옮�
 ## job (테스트·빌드 실행)
 
 ```sh
-orai job run <task> [--timeout 60m] [--wait-timeout D]   # 현재 폴더의 mise task 하나
+orai job run <task> [--timeout 60m] [--wait-timeout D] [-- ARGS]   # 현재 폴더의 mise task 하나, -- 뒤는 task 인자
 orai job list
 orai job show <job-ID>
 ```
 
-- 프로젝트의 모든 worktree를 통틀어 job은 하나씩 돈다. task 이름은 `mise tasks ls`의 이름과 정확히 같아야 하고, 패턴·여러 task·추가 인자는 받지 않는다(종료 코드 2). 의존 task는 mise가 같은 job 안에서 돌린다.
+- 프로젝트의 모든 worktree를 통틀어 job은 하나씩 돈다. task 이름은 `mise tasks ls`의 이름과 정확히 같아야 하고, 패턴·여러 task는 받지 않는다(종료 코드 2). task 인자는 `--` 뒤에만 쓰고 그대로 넘긴다. 의존 task는 mise가 같은 job 안에서 돌린다.
 - 명령은 호출한 프로세스의 자식으로, 호출한 폴더와 권한에서 돈다. 표준 입력은 받지 않는다. 출력은 `.orai/jobs/<ID>/output.log`에 쓰면서 화면에 보여 준다.
 - 기다림: 앞 job의 Orai가 살아 있거나 실행 기한 안이면 끝날 때까지 기다린다. 앞 job이 이미 끝났거나 Orai 없이 기한을 넘겼는데 자리가 1분 넘게 잡혀 있으면 `wait_timeout`으로 끝나고 `lsof .orai/jobs/run.lock`으로 남은 프로세스를 찾으라고 알린다. Orai는 그 프로세스를 죽이지 않는다.
 - 결과: `passed`(0), `failed`, `changed`(실행 중 HEAD나 무시되지 않는 파일이 바뀜), `timeout`, `wait_timeout`, `interrupted`, `error`(1). 다시 실행하지 않는다. `list`와 `show`는 지금 그 worktree가 같은 코드인지 함께 보여 준다.
@@ -597,7 +623,7 @@ orai shelf stop      # 이 프로젝트 index의 서버만 중지
 
 ### 역할 세션 밖에서 쓰기
 
-역할 세션(`orai <역할>`)에는 MCP 서버 `shelf`가 프로세스 인자로 자동 연결된다. 이름은 모든 프로젝트에서 `shelf`이고, 설정 파일에는 아무것도 쓰지 않는다. Desktop 앱이나 그냥 실행한 `claude`·`codex`처럼 역할 세션이 아닌 곳에서 쓰려면 프로젝트의 MCP 설정에 직접 적는다.
+역할 세션(`orai <역할>`)에는 MCP 서버 `shelf`가 자동 연결된다(Claude는 프로세스 인자, Codex는 역할 작업 폴더 `.codex/config.toml`의 Orai 블록). 이름은 모든 프로젝트에서 `shelf`다. Desktop 앱이나 그냥 실행한 `claude`·`codex`처럼 역할 세션이 아닌 곳에서 쓰려면 프로젝트의 MCP 설정에 직접 적는다.
 
 ```toml
 # .codex/config.toml (Codex)

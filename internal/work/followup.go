@@ -76,14 +76,26 @@ type SettleGroup struct {
 // SettlePlan groups the open requests me sent before `before` by (thread, recipient),
 // counting only the recipients that have not closed them. to and thread narrow it.
 func SettlePlan(root mail.Root, me string, before time.Time, to, thread string, marks Marks) ([]SettleGroup, error) {
+	plan, _, err := SettlePlanKept(root, me, before, to, thread, marks)
+	return plan, err
+}
+
+// SettlePlanKept is SettlePlan that also returns the requests it left out because they
+// carry a KeptLabels label.
+func SettlePlanKept(root mail.Root, me string, before time.Time, to, thread string, marks Marks) ([]SettleGroup, []string, error) {
 	open, err := Open(root, me, true, marks)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	var kept []string
 	groups := map[string]*SettleGroup{}
 	for _, r := range open {
 		created, err := time.Parse(time.RFC3339Nano, r.Created)
 		if err != nil || !created.Before(before) || (thread != "" && r.Thread != thread) {
+			continue
+		}
+		if Kept(r.Labels) {
+			kept = append(kept, r.ID)
 			continue
 		}
 		for _, rc := range r.Recipients {
@@ -113,7 +125,7 @@ func SettlePlan(root mail.Root, me string, before time.Time, to, thread string, 
 		}
 		return plan[i].Thread < plan[j].Thread
 	})
-	return plan, nil
+	return plan, kept, nil
 }
 
 // Settle sends the group's marker: a passive decision labelled settled-through that
@@ -137,6 +149,20 @@ type Timer struct {
 	Due         time.Time `json:"due"`
 	NoticeID    string    `json:"notice_id"`
 	Notify      string    `json:"notify,omitempty"`
+}
+
+// FollowUpDue is when the requester from expects an answer to its request id: the due
+// time of the follow-up timer it set with --follow-up (false: none, or unreadable).
+func FollowUpDue(root mail.Root, from, id string) (time.Time, bool) {
+	data, err := os.ReadFile(filepath.Join(followUpDir(root, from), id+".json"))
+	if err != nil {
+		return time.Time{}, false
+	}
+	var timer Timer
+	if json.Unmarshal(data, &timer) != nil || timer.Due.IsZero() {
+		return time.Time{}, false
+	}
+	return timer.Due, true
 }
 
 // FollowUpLabel marks a follow-up notice (AMQ's label).

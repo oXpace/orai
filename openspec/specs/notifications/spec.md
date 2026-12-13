@@ -27,7 +27,7 @@ notifier와 채널은 `inbox/new` 목록만 읽어야 하며 메시지를 옮기
 - **THEN** 그 메시지는 여전히 `inbox/new`에 있고 drained receipt가 없다
 
 ### Requirement: 같은 연결에서 같은 ID를 다시 알리지 않는다
-한 연결 동안 이미 알린 ID는 다시 알리지 않아야 한다(SHALL). 전달이 실패한 ID는 다음 확인 주기에 다시 시도하고, 재연결하면 아직 `inbox/new`에 남은 ID를 다시 알린다.
+한 연결 동안 이미 알린 ID는 다시 알리지 않아야 한다(SHALL). 단, 알린 뒤 3분이 지나도 받지 않은 ID는 같은 연결에서 한 번만 다시 알려야 하고(SHALL), 그 뒤에는 다시 알리지 않는다. 다시 알린 것은 알린 기록에 `re_ring: true`로 남긴다. 전달이 실패한 ID는 다음 확인 주기에 다시 시도하고, 재연결하면 아직 `inbox/new`에 남은 ID를 다시 알린다.
 
 #### Scenario: 두 번째 메시지
 - **GIVEN** ID A를 이미 알렸다
@@ -38,6 +38,16 @@ notifier와 채널은 `inbox/new` 목록만 읽어야 하며 메시지를 옮기
 - **GIVEN** 알림 전달이 한 번 실패했다
 - **WHEN** 다음 확인 주기가 온다
 - **THEN** 같은 ID를 다시 전달하고 메시지는 메일함에 그대로다
+
+#### Scenario: 받지 않은 알림
+- **GIVEN** ID A를 알렸고 3분이 지나도록 A가 `inbox/new`에 남아 있다
+- **WHEN** 다음 확인 주기가 온다
+- **THEN** A를 한 번 더 알리고 기록에 `re_ring: true`인 줄이 남으며, 그 뒤 확인 주기에는 A를 더 알리지 않는다
+
+#### Scenario: 그 사이에 받았다
+- **GIVEN** ID A를 알렸고 3분 안에 A를 받았다
+- **WHEN** 3분이 지난다
+- **THEN** A를 다시 알리지 않는다
 
 ### Requirement: 준비되기 전에는 알리지 않는다
 Codex 역할은 같은 nonce로 신원 캡처가 끝난 뒤에, Claude 역할은 채널 initialize와 `channel_ready` 호출 뒤에만 알림을 보내야 한다(SHALL). 그 전에 도착한 메시지는 준비된 뒤 알린다.
@@ -149,3 +159,21 @@ Claude 채널과 Codex notifier는 메시지를 알릴 때마다 역할별 기�
 - **GIVEN** 알림 프로세스가 2초 안에 끝나지 않았다
 - **WHEN** 1분 안의 다음 패스와 1분이 지난 뒤의 패스
 - **THEN** 1분 안에는 어느 notifier도 다시 띄우지 않고, 1분이 지나면 같은 메시지로 다시 알린다
+
+### Requirement: Orai나 지침이 바뀌면 실행 중 역할에 한 번 알린다
+`orai setup`이 끝난 뒤, 역할을 실행할 때, SessionStart hook이 돌 때 Orai는 실행 중인 역할마다 규칙 버전(orai 버전과 Orai 스킬·그 역할 지침 내용의 해시)을 그 역할에 기록된 것과 비교해야 한다(SHALL). 다르면 그 역할의 메일함에 kind `status`, label `rules-changed`, `notify: passive`인 메시지 하나를 넣고 새 버전을 기록해야 한다(SHALL). 처음 보는 역할과 새 대화로 여는 역할은 기록만 한다. 같은 버전은 동시에 여러 번 판정해도 한 번만 알려야 하고(MUST), 배달에 실패하면 기록하지 않아 다음 판정에서 다시 보낸다. 개발 빌드는 알리지 않는다. 이 판정의 실패로 setup, 실행, hook이 실패하지 않는다.
+
+#### Scenario: 스킬이 바뀌었다
+- **GIVEN** lead가 실행 중이고 규칙 버전이 기록돼 있다
+- **WHEN** `orai setup`이 Orai 스킬을 바꾼다
+- **THEN** lead의 `inbox/new`에 label `rules-changed`인 passive status 하나가 있고, 다시 판정해도 더 생기지 않는다
+
+#### Scenario: 실행 중이 아닌 역할
+- **GIVEN** dev는 실행 중이 아니다
+- **WHEN** 규칙 버전이 바뀐 뒤 판정한다
+- **THEN** dev에게는 아무것도 가지 않는다
+
+#### Scenario: 배달 실패
+- **GIVEN** lead의 메일함에 쓸 수 없다
+- **WHEN** 바뀐 규칙을 판정한 뒤 쓸 수 있게 되어 다시 판정한다
+- **THEN** 첫 판정은 오류를 남기고 기록하지 않으며, 두 번째 판정이 알림을 배달한다

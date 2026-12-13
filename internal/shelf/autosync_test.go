@@ -18,10 +18,19 @@ import (
 // the syncs it performs. It stops when the test ends.
 func startAutoSync(t *testing.T, p *project.Project) *atomic.Int32 {
 	t.Helper()
+	return startAutoSyncSynced(t, p, time.Now())
+}
+
+// startAutoSyncSynced is startAutoSync with the last sync marked at synced.
+func startAutoSyncSynced(t *testing.T, p *project.Project, synced time.Time) *atomic.Int32 {
+	t.Helper()
 	s := NewSettings(p)
 	writeDoc(t, s.DB, "db")
 	writeDoc(t, s.ConfigFile, "{}")
 	writeDoc(t, s.SyncedFile(), "now")
+	if err := os.Chtimes(s.SyncedFile(), synced, synced); err != nil {
+		t.Fatal(err)
+	}
 	savedLook, savedRun, savedDebounce := lookPath, autoSyncRun, autoSyncDebounce
 	lookPath = func(string) (string, error) { return "/bin/true", nil }
 	autoSyncDebounce = 50 * time.Millisecond
@@ -83,6 +92,35 @@ func TestAutoSyncHoldsNoHandlePerFile(t *testing.T) {
 	}
 	if runs.Load() != 0 {
 		t.Fatalf("files outside the pattern triggered %d sync(s)", runs.Load())
+	}
+}
+
+// 시나리오: 세션이 꺼진 동안 문서가 바뀌었다 (이슈 12)
+func TestAutoSyncCatchesUpAtStart(t *testing.T) {
+	p := makeQMDProject(t, filepath.Join(t.TempDir(), "proj"), 18562)
+	writeDoc(t, filepath.Join(p.Root, "docs", "changed.md"), "# changed while no session ran")
+	runs := startAutoSyncSynced(t, p, time.Now().Add(-time.Hour))
+	if got := waitForRuns(runs, 1); got != 1 {
+		t.Fatalf("runs = %d, want one sync at start for a document newer than the last sync", got)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got := runs.Load(); got != 1 {
+		t.Fatalf("runs = %d after catching up with no further change, want 1", got)
+	}
+}
+
+// 시나리오: 다른 역할의 sync가 이미 반영했다
+func TestAutoSyncSkipsWhatAnotherSyncCovered(t *testing.T) {
+	p := makeQMDProject(t, filepath.Join(t.TempDir(), "proj"), 18563)
+	writeDoc(t, filepath.Join(p.Root, "docs", "old.md"), "# old")
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(p.Root, "docs", "old.md"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	runs := startAutoSync(t, p)
+	time.Sleep(200 * time.Millisecond)
+	if got := runs.Load(); got != 0 {
+		t.Fatalf("runs = %d, want none when the last sync is newer than every document", got)
 	}
 }
 

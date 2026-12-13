@@ -210,7 +210,7 @@ func TestClearContextPointsAtGuidesAndInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := hook.HookSpecificOutput.AdditionalContext
-	for _, want := range []string{"역할=lead", "AGENTS.md", "역할 지침=docs/lead.md", "읽", "`orai inbox`"} {
+	for _, want := range []string{" · lead · ", "역할 지침 docs/lead.md", "받은편지함", "`$orai` 스킬의 \"세션 시작\""} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in %q", want, text)
 		}
@@ -225,7 +225,7 @@ func TestClearContextPointsAtGuidesAndInbox(t *testing.T) {
 	role.Guide = ""
 	f.p.Config.Roles["lead"] = role
 	f.state(t, map[string]any{"status": "running", "captured_at": 1.0})
-	if out, err = f.capture(t, f.clearEvent(), "run-one", "lead"); err != nil || strings.Contains(out, "역할 지침") {
+	if out, err = f.capture(t, f.clearEvent(), "run-one", "lead"); err != nil || strings.Contains(out, "docs/lead.md") {
 		t.Fatalf("no guide: %v %s", err, out)
 	}
 }
@@ -244,7 +244,7 @@ func TestClearFromASubfolderOfTheWorktreeIsAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "역할=lead") {
+	if !strings.Contains(out, " · lead · ") {
 		t.Fatalf("context %q", out)
 	}
 	after, _ := state.ReadJSON(f.files.State())

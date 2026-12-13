@@ -143,6 +143,11 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 오래 머문 요청 찾기, 시한 걸기 | `orai inbox --open --stale 3d`, `orai todo <역할> <change> --follow-up 1d` |
 | 내가 보낸 지난 요청을 양쪽 목록에서 정리 | `orai inbox --settle --before 14d --dry-run` 후 `--dry-run` 없이 |
 | 메시지가 어디서 멈췄는지 | `orai trace <ID>` |
+| 열린 요청이 어느 회신 때문에 열려 있는지 | `orai inbox --open --why` |
+| 보낸 요청을 새 요청으로 바꾸기 | `orai inbox --settle <옛-ID> --superseded-by <새-ID> --reason '…'` |
+| 세션을 바꾸기 전 다음 세션에 남기기 | `orai handoff --work <이름> --file <인계>`, 새 세션은 `orai handoff --show` |
+| doctor가 알린 정리를 묻지 않고 적용 | `orai setup --apply <ID>[,…]` (`--dry-run`으로 먼저 보기) |
+| task에 인자 넘기기 | `orai job run test -- --device pixel` |
 | 역할마다 진행 중인 change와 task 진행률 | `orai status` |
 | 역할을 더하기 | `orai setup --role reviewer=claude` |
 | 역할 이름 바꾸기·지우기 | `orai.toml`의 표를 고친 뒤 `orai role rename <옛> <새>`(메일함·대화·지침을 옮긴다) 또는 `orai role remove <이름>`(`.orai/archive`에 보관) |
@@ -186,6 +191,7 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | 0.10.0: 대화형 setup·백업 되돌리기·버전 흔적, 역할마다 알림 채널 하나·알린 기록, passive 수락 회신, `inbox --open`, `todo --batch`, status 작업 항목, 고정 hook 명령 | fake·fixture 테스트 통과. 대화형 setup은 맥의 실제 pty·임시 HOME에서 한 번 확인, passive는 실제 amq 0.209.0과 교차 확인. 실제 Claude 두 대화의 채널 대기·이어받기, Codex hook 신뢰가 한 번만 묻는지, 실제 `mise use --pin`은 **미검증** |
 | 0.10.1: 열린 요청 판정(형식 없는 todo의 상태 줄, 진행 상태 표시, 수신자별 닫힘), `inbox --close` 일괄·조건 정리, 일시정지 역할 표시, status 작업 요약, 보낼 때 크기 검사 | fake·fixture 테스트 통과(Linux 컨테이너, CI). 실제 SIGSTOP 프로세스 판정은 Linux에서 확인. 실제 역할 메일함의 지난 요청 정리, 실제 Ctrl+Z 역할의 표시, macOS 실행은 **미검증** |
 | 0.11.0: 여러 수신자 todo와 수신자별 판정·부분 배달 결과, AMQ 닫는 label, 열린 요청의 머문 시간·`--stale`·`--settle`·`--follow-up`, 세션 문맥의 답할 요청 수, 다음 단계로 잇는 작업 흐름, `orai trace`, doctor의 `hook.codex`·`guide.<역할>`, user 메일함 데스크톱 알림 | fake·fixture 테스트 통과(macOS·Ubuntu CI). macOS에서 실제 Codex 0.177.3의 `hooks/list`가 Orai hook을 trusted로 답하는 것, 임시 프로젝트에서 빌드한 `orai doctor`·`status`·`trace`를 확인. 실제 역할 세션의 알린 기록·데스크톱 알림 표시, untrusted·modified 응답, 실제 `amq`와의 label·표식·타이머 교차, Linux `notify-send`는 **미검증**(#119) |
+| 0.12.0: Codex 역할을 `-c` 없이 `.codex/config.toml`로 실행(hook 이름), 받지 않은 알림 한 번 더 울리기, 규칙 변경 알림, `setup --apply`, `orai handoff`, 세션 문구 재구성(사실 줄과 명령), 답할 요청 ID·시한, 고정 지시 보존, `--why`·`--superseded-by`·`--deviation`, inbox `닫기:` 줄, `job run -- args`, trace가 찾아본 메일함, OpenSpec 스킬을 겹침에서 제외 | fake·fixture 테스트 통과. macOS 격리 `CODEX_HOME`에서 실제 Codex 0.177.4로 `.codex/config.toml`의 hook·MCP·추론 강도·`codex queue` 알림(공유 데몬·linked worktree 포함)과 `hooks/list`의 이름·신뢰를 확인. 실제 역할 세션의 새 문구·인계·다시 울림·규칙 변경 알림, Desktop 상태 표시, 실제 `amq`와의 대체 표식 교차는 **미검증** |
 | Codex↔Claude 실제 요청·회신, 종료 후 동일 대화 복구 | macOS에서 확인 (실제 업무에 사용 중, 여러 Mac) |
 | Linux | 프리뷰. 코어 테스트는 CI(Ubuntu)에서 돌고, 정식 지원은 1.0에서 한다 |
 

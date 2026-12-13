@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/providers"
+	"github.com/oXpace/orai/internal/work"
 )
 
 const traceHelp = `usage: orai trace <message ID> [--json]
@@ -26,7 +28,8 @@ nothing and infers nothing it has no record of (AMQ ` + "`amq trace`" + `).
 
 Only headers of other mailboxes are read; no body is shown. Each step says evidence,
 no_evidence or error, and what to do next when there is none. A message with no
-evidence at all still prints the result, then exits 3.
+evidence at all still prints the result and where it looked (mailbox root, mailboxes,
+folders), then exits 3: not found there is not the same as never sent.
 
   --json   schema orai/trace/v1
 `
@@ -47,6 +50,14 @@ type traceReport struct {
 	MessageID string         `json:"message_id"`
 	Status    string         `json:"status"` // found, partial, not_found
 	Legs      map[string]Leg `json:"legs"`
+	// Searched is where the message was looked for; only when it was not (all) found.
+	Searched *traceSearched `json:"searched,omitempty"`
+}
+
+type traceSearched struct {
+	Root      string   `json:"root"`
+	Mailboxes []string `json:"mailboxes"`
+	Folders   []string `json:"folders"`
 }
 
 var legOrder = []struct{ key, title string }{
@@ -89,6 +100,15 @@ func runTrace(argv []string, stdout io.Writer) (int, error) {
 		return exitNotFound, nil
 	}
 	return 0, nil
+}
+
+func searched(p *project.Project, t mail.Traced) *traceSearched {
+	handles := t.Handles
+	if handles == nil {
+		handles = []string{}
+	}
+	return &traceSearched{Root: filepath.Join(p.MailRoot(), "agents"), Mailboxes: handles,
+		Folders: append(append([]string{}, mail.TraceLeaves...), "receipts")}
 }
 
 func leg(evidence []any, detail, next string) Leg {
@@ -160,6 +180,7 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 		if len(t.Errors) > 0 {
 			report.Status = "partial"
 		}
+		report.Searched = searched(p, t)
 		return report
 	}
 	recipients := header.To
@@ -204,8 +225,11 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 			continue
 		}
 		for _, rec := range records {
-			notified = append(notified, map[string]any{"recipient": r, "at": rec.At, "provider": rec.Provider,
-				"pid": rec.PID, "nonce": rec.Nonce})
+			entry := map[string]any{"recipient": r, "at": rec.At, "provider": rec.Provider, "pid": rec.PID, "nonce": rec.Nonce}
+			if rec.ReRing {
+				entry["re_ring"] = true
+			}
+			notified = append(notified, entry)
 		}
 		if ledger != providers.LedgerRecord {
 			notes = append(notes, r+": "+map[string]string{
@@ -250,6 +274,14 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 		if len(c.Header.Labels) > 0 {
 			entry["labels"] = c.Header.Labels // settle markers and follow-up notices name the request too
 		}
+		if next, ok := c.Header.Context[work.SupersededByKey].(string); ok && next != "" {
+			entry["superseded_by"] = next
+		}
+		if reason, ok := c.Header.Context[work.SettlementReasonKey].(string); ok && reason != "" {
+			entry["reason"] = reason
+		} else if contains(c.Header.Labels, work.DeviationLabel) && c.Header.Subject != "" {
+			entry["reason"] = c.Header.Subject
+		}
 		replies = append(replies, entry)
 	}
 	report.Legs["reply"] = leg(replies, "", "회신이 아직 없다")
@@ -261,6 +293,9 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 		if l.Status == "error" {
 			report.Status = "partial"
 		}
+	}
+	if report.Status == "partial" {
+		report.Searched = searched(p, t)
 	}
 	return report
 }
@@ -291,6 +326,18 @@ func printTrace(out io.Writer, r traceReport) {
 			fmt.Fprintf(out, "          → %s\n", g.NextStep)
 		}
 	}
+	if s := r.Searched; s != nil {
+		fmt.Fprintf(out, "  찾아본 곳  %s\n", s.Root)
+		fmt.Fprintf(out, "          메일함: %s\n", orNone(strings.Join(s.Mailboxes, ", ")))
+		fmt.Fprintf(out, "          폴더:   %s\n", strings.Join(s.Folders, ", "))
+	}
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "(없음)"
+	}
+	return s
 }
 
 func evidenceLine(key string, e map[string]any) string {
@@ -315,13 +362,23 @@ func evidenceLine(key string, e map[string]any) string {
 		}
 		return line
 	case "notification":
-		return fmt.Sprintf("%v: %v · %v pid %v · 실행 %v", e["recipient"], e["at"], e["provider"], e["pid"], e["nonce"])
+		line := fmt.Sprintf("%v: %v · %v pid %v · 실행 %v", e["recipient"], e["at"], e["provider"], e["pid"], e["nonce"])
+		if e["re_ring"] == true {
+			line += " · 받지 않아 다시 알림"
+		}
+		return line
 	case "receipt":
 		return fmt.Sprintf("%v: %v", e["recipient"], e["at"])
 	case "reply":
 		line := fmt.Sprintf("%v %v → %v · %v · %v", e["id"], e["from"], strings.Join(e["to"].([]string), ", "), e["kind"], e["created"])
 		if labels, ok := e["labels"].([]string); ok {
 			line += " · label " + strings.Join(labels, ", ")
+		}
+		if next, ok := e["superseded_by"].(string); ok {
+			line += " · " + mail.ShortID(next) + "로 대체"
+		}
+		if reason, ok := e["reason"].(string); ok {
+			line += " · 이유: " + reason
 		}
 		return line
 	}

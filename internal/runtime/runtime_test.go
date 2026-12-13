@@ -8,12 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
-	"github.com/oXpace/orai/internal/scaffold"
 	"github.com/oXpace/orai/internal/state"
+	"github.com/oXpace/orai/internal/work"
 )
 
 const (
@@ -125,7 +126,7 @@ func TestProviderResumeUsesExactIDAndRoleModel(t *testing.T) {
 		if i := index(args, "--model"); i < 0 || args[i+1] != role.Model {
 			t.Fatalf("%s model missing", name)
 		}
-		if index(args, "--last") >= 0 || !strings.Contains(args[len(args)-1], "역할 세션을 다시 열었다") {
+		if index(args, "--last") >= 0 || !strings.Contains(args[len(args)-1], "Orai 역할 세션 재개 · "+name) {
 			t.Fatalf("%s must resume exactly with a resume prompt", name)
 		}
 	}
@@ -219,9 +220,12 @@ func TestInjectedMCPServersReachBothProviders(t *testing.T) {
 		}
 		return map[string]map[string]any{"shelf-x": {"type": "http", "url": "http://127.0.0.1:18555/mcp"}}
 	}
-	codex, _ := ProviderArgs(f.p, f.p.Config.Roles["lead"], "")
-	if index(codex, `mcp_servers.shelf-x={"url" = "http://127.0.0.1:18555/mcp"}`) < 0 {
-		t.Fatalf("codex args %v", codex)
+	if _, err := WriteCodexConfig(f.p, f.p.Config.Roles["lead"], f.p.Root); err != nil {
+		t.Fatal(err)
+	}
+	codex, _ := os.ReadFile(filepath.Join(f.p.Root, ".codex", "config.toml"))
+	if !strings.Contains(string(codex), "[mcp_servers.shelf-x]\nurl = \"http://127.0.0.1:18555/mcp\"") {
+		t.Fatalf("codex config %s", codex)
 	}
 	claude, _ := ProviderArgs(f.p, f.p.Config.Roles["dev"], "")
 	if !strings.Contains(claude[index(claude, "--mcp-config")+1], `"shelf-x":{"type":"http"`) {
@@ -235,118 +239,49 @@ func TestFreshPromptBootstrapsOnceAndChannelFollowsProvider(t *testing.T) {
 		role := f.p.Config.Roles[name]
 		args, _ := ProviderArgs(f.p, role, "")
 		prompt := args[len(args)-1]
-		if strings.Count(strings.Join(args, "\n"), "위 문서를 읽는다") != 1 || !strings.Contains(prompt, "orai inbox") {
-			t.Fatalf("%s prompt %q", name, prompt)
-		}
-		// The basics, each on its own line: identity, the project root, then the three
-		// documents with paths relative to that root.
-		for _, line := range []string{
-			"- 역할: " + name,
-			"- 프로젝트 폴더: " + f.p.Root,
-			"- 프로젝트 지침: AGENTS.md",
-			"- 역할 지침: " + role.Guide,
-			"- Orai 사용법: .agents/skills/orai/SKILL.md",
-		} {
-			if !strings.Contains(prompt, line+"\n") {
-				t.Fatalf("%s prompt lacks %q:\n%s", name, line, prompt)
-			}
-		}
-		if strings.Contains(prompt, "channel_ready") != (role.Provider == "claude") {
-			t.Fatalf("%s channel_ready mismatch", name)
-		}
-		// The project folder is the one absolute path; documents are relative.
-		if strings.Count(prompt, f.p.Root) != 1 {
-			t.Fatalf("%s prompt should name the project root exactly once:\n%s", name, prompt)
-		}
-		// A reopened session already knows who it is: a few lines, no reading list, and
-		// the documents only as a pointer for when something changed.
-		resumed := Kickoff(f.p, role, true)
-		if !strings.HasPrefix(resumed, "Orai `"+name+"` 역할 세션을 다시 열었다.\n") ||
-			strings.Contains(resumed, "## ") || strings.Contains(resumed, "문서를 읽는다") ||
-			!strings.Contains(resumed, "orai inbox") || !strings.Contains(resumed, "AGENTS.md, "+role.Guide) ||
-			strings.Count(resumed, f.p.Root) != 1 || strings.Count(resumed, "\n") > 7 || len(resumed) >= len(prompt) {
-			t.Fatalf("%s resumed prompt:\n%s", name, resumed)
-		}
-		if strings.Contains(resumed, "channel_ready") != (role.Provider == "claude") {
-			t.Fatalf("%s resumed channel_ready mismatch", name)
+		want := "Orai 역할 세션 · " + name + " · " + f.p.Name() + "\n프로젝트 폴더 " + f.p.Root + " · 역할 지침 " + role.Guide +
+			"\n받은편지함: 아직 없음\n`$orai` 스킬의 \"세션 시작\"을 따른다.\n"
+		if prompt != want {
+			t.Fatalf("%s prompt:\n%s\nwant:\n%s", name, prompt, want)
 		}
 	}
-	// Shared steps are always in the prompt. What only some roles need is in the role's
-	// guide: when the guide has a start section the prompt points at it, and a Claude
-	// role is told about channel_ready directly unless that section covers it.
-	dev, lead := f.p.Config.Roles["dev"], f.p.Config.Roles["lead"]
-	follow := `역할 지침의 "세션 시작" 절을 따른다.`
-	write := func(role config.Role, text string) {
-		path := filepath.Join(f.p.Root, role.Guide)
-		_ = os.MkdirAll(filepath.Dir(path), 0o755)
-		_ = os.WriteFile(path, []byte(text), 0o644)
-	}
-	write(dev, "# dev\n\n"+scaffold.StartHeading+"\n\n1. orai MCP의 `channel_ready` 도구를 호출한다.\n")
-	write(lead, "# lead\n\n## 책임\n")
-	for _, resumed := range []bool{false, true} {
-		prompt := Kickoff(f.p, dev, resumed)
-		if !strings.Contains(prompt, follow) || strings.Contains(prompt, "channel_ready") ||
-			!strings.Contains(prompt, "orai inbox") || strings.Index(prompt, follow) > strings.Index(prompt, "orai inbox") {
-			t.Fatalf("resumed=%v Claude prompt with a guide section:\n%s", resumed, prompt)
-		}
-		// A Codex role has nothing of its own: no pointer, only the shared steps.
-		prompt = Kickoff(f.p, lead, resumed)
-		if strings.Contains(prompt, follow) || strings.Contains(prompt, "channel_ready") || !strings.Contains(prompt, "orai inbox") {
-			t.Fatalf("resumed=%v Codex prompt:\n%s", resumed, prompt)
-		}
-	}
-	write(dev, "# dev\n\n"+scaffold.StartHeading+"\n\n1. 오늘 날짜의 작업 기록을 연다.\n")
-	if prompt := Kickoff(f.p, dev, true); !strings.Contains(prompt, "channel_ready") || !strings.Contains(prompt, follow) {
-		t.Fatalf("a Claude guide section without channel_ready must not be relied on for it:\n%s", prompt)
-	}
-	_ = os.Remove(filepath.Join(f.p.Root, dev.Guide))
-	_ = os.Remove(filepath.Join(f.p.Root, lead.Guide))
-
-	// A role in its own worktree gets the same project-relative paths (no "../.."), and
-	// the project root tells it where they resolve.
-	away := dev
-	away.Worktree = ".worktrees/dev"
-	_ = os.MkdirAll(filepath.Join(f.p.Root, away.Worktree), 0o755)
-	prompt := Kickoff(f.p, away, false)
-	for _, line := range []string{
-		"- 프로젝트 폴더: " + f.p.Root,
-		"## 문서 (경로는 프로젝트 폴더 기준)",
-		"- 프로젝트 지침: AGENTS.md",
-		"- 역할 지침: " + away.Guide,
-		"- Orai 사용법: .agents/skills/orai/SKILL.md",
-	} {
-		if !strings.Contains(prompt, line+"\n") {
-			t.Fatalf("worktree prompt lacks %q:\n%s", line, prompt)
-		}
-	}
-	if strings.Contains(prompt, "../") || strings.Contains(RecoveryContext(f.p, away), "../") {
-		t.Fatalf("worktree prompt climbs out of the working folder:\n%s", prompt)
-	}
-
-	// A role without a guide says so instead of pointing at a file that is not there.
 	bare := f.p.Config.Roles["lead"]
 	bare.Guide = ""
-	if prompt := Kickoff(f.p, bare, false); !strings.Contains(prompt, "- 역할 지침: 없음") {
+	if prompt := Kickoff(f.p, bare, false); strings.Contains(prompt, "역할 지침") {
 		t.Fatalf("prompt without a guide:\n%s", prompt)
 	}
 }
 
-// 시나리오: 새 세션의 프롬프트 / 다시 연 세션의 프롬프트
-func TestKickoffTellsWhenATurnMayEnd(t *testing.T) {
+// 시나리오: 새 세션의 프롬프트 / 다시 연 세션의 프롬프트 — no commands or options of
+// their own: the skill's "세션 시작" holds them.
+func TestKickoffIsShortCommandsAndFacts(t *testing.T) {
 	f := newFixture(t)
-	check := "턴을 끝내기 전에 `orai inbox --open`으로 받은 요청마다 다음 메시지"
 	for _, name := range []string{"lead", "dev"} {
 		role := f.p.Config.Roles[name]
-		fresh := Kickoff(f.p, role, false)
-		accept := "수락 회신만 보내고 턴을 끝내지 않는다"
-		if !strings.Contains(fresh, accept) || !strings.Contains(fresh, check) ||
-			strings.Index(fresh, "`orai inbox`로 받은") > strings.Index(fresh, accept) ||
-			strings.Index(fresh, accept) > strings.Index(fresh, check) {
-			t.Fatalf("%s fresh prompt lacks the turn-end steps in order:\n%s", name, fresh)
+		for _, prompt := range []string{Kickoff(f.p, role, false), Kickoff(f.p, role, true), ClearContext(f.p, role)} {
+			for _, gone := range []string{"턴을 끝내기 전", "수락 회신만", "기억나지 않을 때", "하던 작업을 이어간다", "orai inbox", "--", "channel_ready"} {
+				if strings.Contains(prompt, gone) {
+					t.Fatalf("%s prompt still says %q:\n%s", name, gone, prompt)
+				}
+			}
 		}
-		if resumed := Kickoff(f.p, role, true); !strings.Contains(resumed, check) {
-			t.Fatalf("%s resumed prompt lacks the turn-end check:\n%s", name, resumed)
+		resumed := Kickoff(f.p, role, true)
+		if strings.Contains(resumed, f.p.Root) || strings.Count(resumed, "\n") != 3 {
+			t.Fatalf("%s resumed prompt:\n%s", name, resumed)
 		}
+	}
+}
+
+// A role in its own worktree gets the same project-relative guide path (no "../..").
+func TestWorktreeRoleGetsProjectRelativePaths(t *testing.T) {
+	f := newFixture(t)
+	away := f.p.Config.Roles["dev"]
+	away.Worktree = ".worktrees/dev"
+	_ = os.MkdirAll(filepath.Join(f.p.Root, away.Worktree), 0o755)
+	prompt := Kickoff(f.p, away, false)
+	if !strings.Contains(prompt, "프로젝트 폴더 "+f.p.Root+" · 역할 지침 "+away.Guide+"\n") ||
+		strings.Contains(prompt, "../") || strings.Contains(RecoveryContext(f.p, away), "../") {
+		t.Fatalf("worktree prompt:\n%s", prompt)
 	}
 }
 
@@ -370,14 +305,19 @@ func TestHookRestoresIdentityWithoutRepeatingBootstrap(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if source != "compact" {
+			if out != "" {
+				t.Fatalf("%s: the prompt carries it, yet the hook added %q", source, out)
+			}
+			continue
+		}
 		var hook struct {
 			HookSpecificOutput struct{ AdditionalContext string } `json:"hookSpecificOutput"`
 		}
 		_ = json.Unmarshal([]byte(out), &hook)
 		text := hook.HookSpecificOutput.AdditionalContext
-		if !strings.Contains(text, "역할=lead") || !strings.Contains(text, "역할 지침=docs/lead.md") ||
-			strings.Count(text, f.p.Root) != 1 || strings.Contains(text, "읽어라") ||
-			len([]rune(text)) >= 300 {
+		if !strings.Contains(text, " · lead · ") || !strings.Contains(text, "docs/lead.md") ||
+			strings.Count(text, f.p.Root) != 1 || strings.Contains(text, "지침을 읽는다") || len([]rune(text)) >= 300 {
 			t.Fatalf("%s context %q", source, text)
 		}
 	}
@@ -420,7 +360,7 @@ func TestCaptureKeepsContextAfterTheSessionMovedFolders(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s from %s: %v", source, cwd, err)
 			}
-			if !strings.Contains(out, "역할=lead") {
+			if (source == "compact") != strings.Contains(out, " · lead · ") {
 				t.Fatalf("%s from %s: context %q", source, cwd, out)
 			}
 			saved, _ := state.ReadJSON(f.files.State())
@@ -826,7 +766,7 @@ func TestRecoveryContextCountsUnreadMailWithoutReceiving(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if text := RecoveryContext(f.p, role); !strings.Contains(text, "받지 않은 메시지 2건") || !strings.Contains(text, "orai inbox") {
+	if text := RecoveryContext(f.p, role); !strings.Contains(text, "받은편지함: 새 메시지 2") {
 		t.Fatalf("recovery context: %s", text)
 	}
 	if pending, _ := root.Pending("lead"); len(pending) != 2 {
@@ -838,29 +778,82 @@ func TestRecoveryContextCountsUnreadMailWithoutReceiving(t *testing.T) {
 func TestSessionContextsAnnounceOwedRequests(t *testing.T) {
 	f := newFixture(t)
 	role := f.p.Config.Roles["lead"]
-	if text := RecoveryContext(f.p, role); strings.Contains(text, "답할 요청") {
-		t.Fatalf("no mailbox yet, no note: %s", text)
-	}
 	root := mail.Root(f.p.MailRoot())
 	if err := mail.Init(root, f.p.Config.Handles()); err != nil {
 		t.Fatal(err)
 	}
-	if text := RecoveryContext(f.p, role); strings.Contains(text, "답할 요청") {
-		t.Fatalf("nothing owed, no note: %s", text)
+	if text := RecoveryContext(f.p, role); !strings.Contains(text, "받은편지함: 비어 있음") {
+		t.Fatalf("nothing owed: %s", text)
 	}
 	root.Send("dev", []string{"lead"}, "왜?", mail.SendOptions{Kind: "question"})
-	root.Send("dev", []string{"lead"}, "todo: ops\n\n조건", mail.SendOptions{Kind: "todo", Thread: "todo/ops"})
+	todo, _ := root.Send("dev", []string{"lead"}, "todo: ops\n\n조건", mail.SendOptions{Kind: "todo", Thread: "todo/ops"})
 	root.Send("dev", []string{"lead"}, "참고", mail.SendOptions{Kind: "status"})
 	root.Drain("lead", 0, false) // read, not answered
-	for name, text := range map[string]string{"recovery": RecoveryContext(f.p, role), "clear": ClearContext(f.p, role)} {
-		if !strings.Contains(text, "답할 요청 2건: orai inbox --open") {
+	for name, text := range map[string]string{"recovery": RecoveryContext(f.p, role), "clear": ClearContext(f.p, role),
+		"resumed": Kickoff(f.p, role, true)} {
+		if !strings.Contains(text, "받은편지함: 답할 요청 2\n") {
 			t.Fatalf("%s context: %s", name, text)
 		}
 	}
+	if pending, _ := root.Pending("lead"); len(pending) != 0 {
+		t.Fatalf("pending after drain: %v", pending)
+	}
+
+	// 시나리오: 시한이 지난 요청
+	if err := work.ArmFollowUp(root, "dev", todo, "todo", 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	saved := Now
+	t.Cleanup(func() { Now = saved })
+	Now = func() time.Time { return time.Now().Add(25 * time.Minute) }
+	if text := Kickoff(f.p, role, true); !strings.Contains(text, "답할 요청 2 (시한 지남 1)") {
+		t.Fatalf("overdue: %s", text)
+	}
+	Now = saved
+
+	// 시나리오: 메일함을 읽지 못한다
 	marks := filepath.Join(f.p.StateDir(), "open-requests", "lead.json")
 	os.MkdirAll(filepath.Dir(marks), 0o755)
 	os.WriteFile(marks, []byte("{broken"), 0o644)
-	if text := RecoveryContext(f.p, role); !strings.Contains(text, "답할 요청을 확인하지 못함") || !strings.Contains(text, "orai inbox --open") {
+	if text := RecoveryContext(f.p, role); !strings.Contains(text, "답할 요청 확인 못 함") {
 		t.Fatalf("unreadable: %s", text)
+	}
+}
+
+// 시나리오: 새 세션 / 같은 세션의 재개 / 다른 역할 (인계)
+func TestNewSessionsAreToldAboutHandoffs(t *testing.T) {
+	f := newFixture(t)
+	lead, dev := f.p.Config.Roles["lead"], f.p.Config.Roles["dev"]
+	root := mail.Root(f.p.MailRoot())
+	if err := mail.Init(root, f.p.Config.Handles()); err != nil {
+		t.Fatal(err)
+	}
+	base := Kickoff(f.p, lead, false)
+	if strings.Contains(base, "인계") {
+		t.Fatalf("no handoff, no note: %s", base)
+	}
+	note, err := work.WriteHandoff(root, "lead", "save", "목표: 저장 확인\n\n본문은 문맥에 넣지 않는다")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = note
+	fresh := Kickoff(f.p, lead, false)
+	if !strings.Contains(fresh, "받은편지함: 인계 1\n") || strings.Contains(fresh, "본문은 문맥에") || strings.Contains(fresh, "목표") {
+		t.Fatalf("new session prompt: %s", fresh)
+	}
+	if clear := ClearContext(f.p, lead); !strings.Contains(clear, "인계 1") {
+		t.Fatalf("clear context: %s", clear)
+	}
+	for name, text := range map[string]string{"resumed": Kickoff(f.p, lead, true), "recovery": RecoveryContext(f.p, lead),
+		"other role": Kickoff(f.p, dev, false)} {
+		if strings.Contains(text, "인계") {
+			t.Fatalf("%s must not mention the handoff: %s", name, text)
+		}
+	}
+	if _, err := work.CloseHandoff(root, "lead", "save", ""); err != nil {
+		t.Fatal(err)
+	}
+	if text := Kickoff(f.p, lead, false); text != base {
+		t.Fatalf("an ended handoff is still offered:\n%s", text)
 	}
 }

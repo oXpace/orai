@@ -102,11 +102,11 @@ SessionStart hook이 보낸 세션 신원은 환경의 run nonce가 상태 파�
 - **THEN** 자식 환경의 `AM_ME`와 `ORAI_ROLE`은 `lead`다
 
 ### Requirement: clear 뒤에는 역할 문맥을 다시 안내한다
-clear로 신원을 교체한 hook은 역할, 프로젝트 폴더, 지침 경로와 함께 지침을 읽고 `orai inbox`를 확인하라고 안내해야 한다(SHALL). 지침 본문과 메시지 본문은 담지 않고(MUST NOT), 하던 작업을 이어가라고 안내하지 않는다(MUST NOT).
+clear로 신원을 교체한 hook은 새로 연 세션과 같은 문구(역할, 프로젝트 폴더, 역할 지침 경로, 받은편지함 줄, 스킬의 "세션 시작" 안내)를 넣어야 한다(SHALL). 지침 본문과 메시지 본문은 담지 않고(MUST NOT), 하던 작업을 이어가라고 안내하지 않는다(MUST NOT).
 
 #### Scenario: clear 뒤 첫 응답 전
 - **WHEN** clear로 신원이 교체된다
-- **THEN** hook의 추가 문맥에 지침 경로와 `orai inbox`가 있고 "하던 작업을 이어간다"가 없다
+- **THEN** hook의 추가 문맥에 역할 지침 경로, 받은편지함 줄, 스킬의 "세션 시작" 안내가 있고 "하던 작업을 이어간다"가 없다
 
 ### Requirement: 실행 안내는 세 줄로 요약한다
 역할을 시작할 때 Orai는 stderr에 프로젝트·역할·대화(새 대화 또는 이어서와 ID 앞 8자), provider·모델·effort, 작업 폴더·새 메시지 수를 세 줄로 내야 한다(SHALL). 검색 엔진과 hook 설명은 내지 않는다.
@@ -259,12 +259,12 @@ Orai는 안내를 내는 스트림(실행 안내는 stderr, 항목표는 stdout)
 - **THEN** `roles.leftover` 항목이 없다
 
 ### Requirement: 재개 문맥은 받지 않은 메시지 수를 알린다
-SessionStart hook이 다시 넣는 역할 문맥은 받지 않은 메시지가 있으면 그 수와 `orai inbox`를 알려야 한다(SHALL). 메시지를 받지 않아야 한다(MUST).
+compact 뒤 SessionStart hook이 넣는 역할 문맥의 받은편지함 줄은 받지 않은 메시지가 있으면 그 수를 알려야 한다(SHALL). 메시지를 받지 않아야 한다(MUST).
 
 #### Scenario: 받지 않은 메시지가 있는 재개
 - **GIVEN** 역할의 받은편지함에 받지 않은 메시지가 두 개 있다
-- **WHEN** 재개 문맥을 만든다
-- **THEN** 문맥에 `받지 않은 메시지 2건`과 `orai inbox`가 있고 두 메시지는 그대로 남는다
+- **WHEN** compact 문맥을 만든다
+- **THEN** 문맥에 `받은편지함: 새 메시지 2`가 있고 두 메시지는 그대로 남는다
 
 ### Requirement: 실행 때 낡은 지침을 알린다
 `orai <역할>`은 생성한 지침(AGENTS.md 블록, 스킬, 역할 지침 블록)이 이 Orai 버전이 쓸 내용과 다르면 시작 안내에 `orai setup`을 안내하는 경고 한 줄을 내야 한다(SHALL). `--quiet`여도 경고는 낸다. 지침을 고치지 않아야 한다(MUST).
@@ -332,30 +332,6 @@ Orai가 provider에 넘기는 SessionStart hook 명령은 실행 파일 경로, 
 - **WHEN** `orai status --json`을 실행한다
 - **THEN** `suspended`가 없고 알림 준비 판정은 이전과 같다
 
-### Requirement: 세션 문맥은 답할 요청 수를 알린다
-SessionStart hook이 넣는 재개 문맥과 clear 문맥은 받은 열린 요청(`orai inbox --open`의 판정, 이 컴퓨터의 처리 표시 포함)이 있으면 `답할 요청 N건: orai inbox --open`을 알려야 한다(SHALL). 열린 요청을 읽지 못하면 0건처럼 아무것도 알리지 않는 대신 확인하지 못했다고 알려야 한다(MUST). 메시지를 받지 않는다.
-
-#### Scenario: 답하지 않은 요청이 있는 재개
-- **GIVEN** 역할이 받은 question 하나와 todo 하나를 읽었지만 답하지 않았다
-- **WHEN** 재개 문맥과 clear 문맥을 만든다
-- **THEN** 두 문맥에 `답할 요청 2건: orai inbox --open`이 있다
-
-#### Scenario: 메일함을 읽지 못한다
-- **GIVEN** 역할의 처리 표시 파일이 깨져 열린 요청을 판정할 수 없다
-- **WHEN** 재개 문맥을 만든다
-- **THEN** 문맥에 `답할 요청을 확인하지 못함`과 `orai inbox --open`이 있다
-
-### Requirement: 시작 프롬프트는 턴을 끝낼 조건을 알린다
-역할 세션을 새로 열거나 다시 열 때 provider에게 주는 프롬프트는 턴을 끝내기 전에 `orai inbox --open`으로 받은 요청마다 다음 메시지를 보냈는지 확인하라고 알려야 한다(SHALL). 새로 여는 프롬프트는 받은 요청을 수락 회신만 보내고 끝내지 말고 같은 턴에 다음 단계로 이어가라고 알려야 한다(MUST).
-
-#### Scenario: 새 세션의 프롬프트
-- **WHEN** 역할 세션을 새로 연다
-- **THEN** 프롬프트에 수락만 보내고 끝내지 말라는 단계와 턴을 끝내기 전에 `orai inbox --open`으로 확인하라는 단계가 있다
-
-#### Scenario: 다시 연 세션의 프롬프트
-- **WHEN** 저장된 역할 세션을 다시 연다
-- **THEN** 프롬프트에 턴을 끝내기 전에 `orai inbox --open`으로 확인하라는 단계가 있고, 프롬프트는 여전히 짧다
-
 ### Requirement: hook 실행을 실행과 따로 기록한다
 SessionStart hook이 역할을 캡처하면 그 시각과 처리한 orai 버전을 역할별 기록(`.orai/roles/<역할>.hook.json`)에 남겨야 한다(SHALL). 이 기록은 새 실행과 `--fresh`에 지워지지 않는다. `orai status`는 멈춘 Codex 역할에 마지막 hook 실행 시각을 보인다.
 
@@ -408,3 +384,71 @@ SessionStart hook이 역할을 캡처하면 그 시각과 처리한 orai 버전�
 - **GIVEN** 프로젝트가 git 저장소가 아니다
 - **WHEN** `orai doctor`와 역할 세션 재개
 - **THEN** doctor는 not-checked(was not compared)이고, 세션 문맥에는 지침 줄이 없다
+
+### Requirement: 역할은 다음 세션에 인계를 남긴다
+역할 세션의 `orai handoff [--work <이름>] <본문>`은 자기 메일함에 kind `status`, label `handoff`, thread `handoff/<역할>` 또는 `handoff/<역할>/<이름>`인 메시지를 자기에게 보내야 하고, 같은 thread의 이전 인계가 있으면 refs로 가리켜야 한다(SHALL). 알림과 대기 메시지를 만들지 않아야 하고, 다른 메시지의 수신 여부나 요청 상태를 바꾸지 않아야 한다(MUST). `orai handoff --close`는 label `handoff-closed`를 더한 메시지로 그 작업의 인계를 끝내야 한다(SHALL). 빈 본문과 16 KiB를 넘는 본문은 거부한다.
+
+#### Scenario: 인계 남기기와 갱신
+- **GIVEN** 역할 dev
+- **WHEN** `orai handoff --work save '목표: 저장 확인'`을 실행한 뒤 같은 작업으로 다시 실행한다
+- **THEN** 두 메시지가 dev의 메일함에 받은 것으로 있고, 둘째가 첫째를 refs로 가리키며, `orai inbox`에 대기 메시지가 없다
+
+#### Scenario: 인계 끝내기
+- **GIVEN** 작업 save의 인계가 있다
+- **WHEN** `orai handoff --close --work save`를 실행한다
+- **THEN** `orai handoff --show --work save`는 끝난 인계라고 알리고, 새 세션 문맥에 그 인계가 나오지 않는다
+
+### Requirement: Codex 역할 설정은 프로젝트 설정 파일로 넣는다
+Codex 역할을 실행할 때 Orai는 deprecated 옵션(`-c`, `--config`)을 쓰지 않아야 한다(MUST). SessionStart hook은 main checkout의 `.codex/config.toml`에 이름 `Orai session context`(`statusMessage`)로, 역할의 추론 강도와 주입하는 MCP 서버는 역할 작업 폴더의 `.codex/config.toml`에 Orai 표식 블록으로 써야 한다(SHALL). 블록 밖의 줄은 바꾸지 않아야 하고(MUST), 파일이 이미 정한 같은 키는 그대로 두고 경고한다. 저장소가 추적하는 파일이나 합치면 TOML로 읽히지 않는 파일은 쓰지 않고 실행을 멈춘다. 추적하지 않는 파일은 git 상태에 나타나지 않게 한다. `--dry-run`은 파일을 쓰지 않는다.
+
+#### Scenario: worktree의 Codex 역할
+- **GIVEN** Codex 역할의 작업 폴더가 linked worktree이고 추론 강도와 codegraph MCP가 있다
+- **WHEN** 역할을 실행한다
+- **THEN** 명령에 `-c`가 없고, main checkout 파일에 hook 블록이, worktree 파일에 추론 강도와 `[mcp_servers.codegraph]` 블록이 있으며, 두 파일이 `git status`에 나오지 않는다
+
+#### Scenario: 사용자가 쓴 줄
+- **GIVEN** 역할 작업 폴더의 `.codex/config.toml`에 사용자의 설정과 `[mcp_servers.penpot]`이 있다
+- **WHEN** 역할을 두 번 실행한다
+- **THEN** 사용자의 줄은 그대로이고 Orai 블록은 한 벌이다
+
+#### Scenario: 저장소가 추적하는 파일
+- **GIVEN** `.codex/config.toml`이 커밋돼 있다
+- **WHEN** 그 폴더에서 Codex 역할을 실행한다
+- **THEN** 파일은 그대로이고 실행은 추적을 끊으라는 안내와 함께 멈춘다
+
+### Requirement: 세션 문구는 받은편지함 한 줄과 스킬 안내만 담는다
+새로 열거나 다시 열 때의 프롬프트와 clear 뒤 문맥은 제목 줄, 받은편지함 줄, 뒤처진 역할 지침 줄(있으면), `` `$orai` 스킬의 "세션 시작"을 따른다. `` 줄만 담아야 한다(SHALL). 새 대화는 프로젝트 폴더와 역할 지침 경로를 한 줄 더 담는다. Orai 명령, 옵션, 턴 끝 규칙, 인계 제목과 본문은 담지 않아야 한다(MUST NOT). hook은 startup·resume에 문맥을 넣지 않고, compact에는 제목, 경로, 받은편지함 줄을 넣는다.
+
+#### Scenario: 다시 연 세션
+- **GIVEN** 역할이 받은 todo 하나의 follow-up 시한이 지났고 question 하나가 열려 있으며 새 메시지가 하나 있다
+- **WHEN** 저장된 역할 세션을 다시 연다
+- **THEN** 프롬프트는 제목 줄, `받은편지함: 새 메시지 1 · 답할 요청 2 (시한 지남 1)`, `` `$orai` 스킬의 "세션 시작"을 따른다. `` 세 줄이고 `orai`로 시작하는 명령이 없다
+
+#### Scenario: 새로 연 세션
+- **GIVEN** 역할이 남긴 열린 인계가 하나 있다
+- **WHEN** Codex 역할과 Claude 역할을 새로 연다
+- **THEN** 프롬프트에 프로젝트 폴더와 역할 지침 경로, `인계 1`이 있고 인계 제목과 `channel_ready`는 없다
+
+#### Scenario: 다른 역할의 인계
+- **GIVEN** lead만 인계를 남겼다
+- **WHEN** dev 역할을 새로 연다
+- **THEN** 받은편지함 줄에 인계가 없다
+
+#### Scenario: hook 문맥
+- **WHEN** SessionStart hook이 startup, resume, compact로 온다
+- **THEN** startup과 resume은 문맥을 넣지 않고, compact는 제목과 역할 지침 경로, 받은편지함 줄을 넣는다
+
+### Requirement: 받은편지함 줄은 수만 보인다
+받은편지함 줄은 받지 않은 메시지 수, 받은 열린 요청 수와 그 가운데 follow-up 시한이 지난 수, 새 대화에서는 그 역할의 열린 인계 수를 0이 아닌 것만 보여야 하고(SHALL), 모두 0이면 `비어 있음`이다. 확인하지 못한 수는 `확인 못 함`이라고 알려야 한다(MUST). 메시지를 받지 않는다.
+
+#### Scenario: 확인 못 한 수
+- **GIVEN** 처리 표시 파일이 깨져 열린 요청을 판정할 수 없다
+- **WHEN** compact 문맥을 만든다
+- **THEN** 받은편지함 줄에 `답할 요청 확인 못 함`이 있다
+
+### Requirement: 스킬이 세션 시작 절차를 소유한다
+생성된 Orai 스킬은 "세션 시작" 절에서 새 대화의 지침 읽기, 역할 지침의 "세션 시작"과 Claude 역할의 `channel_ready`, 인계 읽기(`orai handoff`), `orai inbox`와 `orai inbox --open`을 안내해야 한다(SHALL).
+
+#### Scenario: 스킬의 세션 시작
+- **WHEN** 생성된 `SKILL.md`의 "세션 시작" 절을 읽는다
+- **THEN** 지침 읽기, `channel_ready`, `orai handoff --show`, `orai inbox`, `orai inbox --open`이 있다

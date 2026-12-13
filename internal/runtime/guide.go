@@ -130,5 +130,5 @@ func guideNote(p *project.Project, role config.Role) string {
 	if d.Unknown != "" || !d.Drifted() {
 		return ""
 	}
-	return " 역할 지침 " + role.Guide + ": " + guideDriftText(d) + ". 이 세션은 프로젝트 폴더의 사본을 읽는다."
+	return "역할 지침 " + role.Guide + ": " + guideDriftText(d) + " (이 세션은 프로젝트 폴더의 사본을 읽는다)"
 }

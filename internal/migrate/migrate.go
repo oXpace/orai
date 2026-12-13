@@ -56,7 +56,7 @@ func Find(root string) []setup.Leftover {
 	if err != nil {
 		var cfgErr *config.Error
 		if errors.As(err, &cfgErr) && strings.Contains(err.Error(), "reserved word") {
-			found = append(found, setup.Leftover{ID: "role-name-reserved", Since: "0.7.0, 0.8.0, 0.11.0", Owner: "project",
+			found = append(found, setup.Leftover{ID: "role-name-reserved", Since: "0.7.0, 0.8.0, 0.11.0, 0.12.0", Owner: "project",
 				Summary: "a role is named with a word Orai now reserves for a command (" + err.Error() + ")",
 				Plan:    "pick a new name, change it in orai.toml (or orai.local.toml), then `orai role rename <old> <new>`"})
 		}
@@ -295,7 +295,7 @@ func Check(found []setup.Leftover) doctor.Check {
 		return doctor.New(Component, doctor.Healthy, "nothing left from older Orai versions", "")
 	}
 	return doctor.New(Component, doctor.Degraded, "left from older Orai versions: "+strings.Join(names, "; "),
-		"`orai setup` in a terminal asks about each one and applies the ones you pick, keeping a backup").
+		"`orai setup` in a terminal asks about each one and applies the ones you pick, keeping a backup"+applyHint(found)).
 		WithDetail(map[string]any{"leftovers": detail})
 }
 
@@ -312,12 +312,32 @@ func Annotate(checks []doctor.Check, found []setup.Leftover) []doctor.Check {
 		if !owners[c.Component] || (c.Status == doctor.Healthy && c.NextAction == "") {
 			continue
 		}
+		hint := ""
+		for _, l := range found {
+			if l.Owner == c.Component && l.Apply != nil {
+				hint = " (without asking: `orai setup --apply " + l.ID + "`)"
+			}
+		}
 		switch {
 		case c.NextAction == "":
-			checks[i].NextAction = "`orai setup` in a terminal settles it, keeping a backup"
+			checks[i].NextAction = "`orai setup` in a terminal settles it, keeping a backup" + hint
 		case !strings.Contains(c.NextAction, "`orai setup` in a terminal"):
-			checks[i].NextAction = c.NextAction + "; or `orai setup` in a terminal settles it, keeping a backup"
+			checks[i].NextAction = c.NextAction + "; or `orai setup` in a terminal settles it, keeping a backup" + hint
 		}
 	}
 	return checks
+}
+
+// applyHint names the non-interactive command for the leftovers --apply can take.
+func applyHint(found []setup.Leftover) string {
+	var ids []string
+	for _, l := range found {
+		if l.Owner == "" && l.Apply != nil {
+			ids = append(ids, l.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	return "; without asking: `orai setup --apply " + strings.Join(ids, ",") + "`"
 }

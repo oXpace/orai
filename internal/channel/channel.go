@@ -363,6 +363,7 @@ func (c *Channel) dispatch(line []byte) {
 func (c *Channel) poll(ctx context.Context) {
 	announced := map[string]bool{}
 	passive := providers.CachedPassive(c.Passive)
+	var reRing providers.ReRing
 	for {
 		select {
 		case <-ctx.Done():
@@ -403,6 +404,14 @@ func (c *Channel) poll(ctx context.Context) {
 				"meta":    map[string]any{"source": "orai", "role": c.Role, "pending_count": strconv.Itoa(len(ids))},
 			}})
 			providers.Ledger(c.files(), "claude", c.Nonce, announce, time.Now())
+			reRing.Announced(announce, time.Now())
+		} else if again := reRing.Due(ids, time.Now()); len(again) > 0 {
+			// Still unreceived long after its notice (a turn buried it): once more.
+			c.emit(map[string]any{"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": map[string]any{
+				"content": providers.ChannelNotice(again),
+				"meta":    map[string]any{"source": "orai", "role": c.Role, "pending_count": strconv.Itoa(len(ids))},
+			}})
+			providers.LedgerReRing(c.files(), "claude", c.Nonce, again, time.Now())
 		}
 		announced = providers.Remember(ids, fresh, announce)
 		if c.record(current, announce) {

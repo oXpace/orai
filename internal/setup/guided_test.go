@@ -247,7 +247,7 @@ func TestAddingTheOpenSpecTableKeepsEveryLineAbove(t *testing.T) {
 func TestOverlapsAreRemovedOneByOneWithABackup(t *testing.T) {
 	home := fakeHome(t)
 	root := newProject(t)
-	skill := filepath.Join(root, ".claude", "skills", "openspec-propose")
+	skill := filepath.Join(root, ".claude", "skills", "amq-cli")
 	if err := os.MkdirAll(skill, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -256,10 +256,10 @@ func TestOverlapsAreRemovedOneByOneWithABackup(t *testing.T) {
 	os.MkdirAll(filepath.Dir(claude), 0o755)
 	mine := "my own rule\n<!-- CODEGRAPH_START -->\nuse codegraph\n<!-- CODEGRAPH_END -->\nanother rule\n"
 	os.WriteFile(claude, []byte(mine), 0o644)
-	target := filepath.Join(home, ".agents", "skills", "openspec")
+	target := filepath.Join(home, ".agents", "skills", "amq-coop")
 	os.MkdirAll(target, 0o755)
 	os.WriteFile(filepath.Join(target, "SKILL.md"), []byte("s\n"), 0o644)
-	link := filepath.Join(home, ".claude", "skills", "openspec")
+	link := filepath.Join(home, ".claude", "skills", "amq-coop")
 	os.MkdirAll(filepath.Dir(link), 0o755)
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestOverlapsAreRemovedOneByOneWithABackup(t *testing.T) {
 	}
 
 	// Order: pin, roles, engine; project items (the skill); user items: CLAUDE.md block,
-	// then skills: ~/.claude/skills/openspec (remove), ~/.agents/skills/openspec (keep).
+	// then skills: ~/.claude/skills/amq-coop (remove), ~/.agents/skills/amq-coop (keep).
 	h = &harness{}
 	out := h.guide("\n\n\n2\n2\n2\n\n\n")
 	if _, err := setup.RunGuided(root, scaffold.Options{}, false, out, nil, noDiagnosis); err != nil {
@@ -301,7 +301,7 @@ func TestOverlapsAreRemovedOneByOneWithABackup(t *testing.T) {
 	}
 	runs := backupRuns(t, root)
 	run := filepath.Join(root, ".orai", "backups", runs[len(runs)-1])
-	if _, err := os.Stat(filepath.Join(run, ".claude", "skills", "openspec-propose", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(run, ".claude", "skills", "amq-cli", "SKILL.md")); err != nil {
 		t.Fatalf("skill not in the backup: %v", err)
 	}
 }

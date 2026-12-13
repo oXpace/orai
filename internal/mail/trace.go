@@ -63,7 +63,12 @@ type Traced struct {
 	Receipts []Receipt `json:"receipts"`
 	Replies  []Copy    `json:"replies"`
 	Errors   []string  `json:"errors,omitempty"`
+	// Handles are the mailboxes looked in, each in TraceLeaves and its receipts.
+	Handles []string `json:"handles"`
 }
+
+// TraceLeaves are the folders Trace looks in for each mailbox.
+var TraceLeaves = traceLeaves
 
 var traceLeaves = []string{"outbox/sent", "inbox/new", "inbox/cur", "dlq/new", "dlq/cur"}
 
@@ -125,6 +130,7 @@ func (r Root) Trace(id string) (Traced, error) {
 	if err != nil {
 		return t, err
 	}
+	t.Handles = handles
 	for _, handle := range handles {
 		for _, leaf := range traceLeaves {
 			dir := r.box(handle, leaf)

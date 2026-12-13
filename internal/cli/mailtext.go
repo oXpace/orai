@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/oXpace/orai/internal/mail"
+	"github.com/oXpace/orai/internal/work"
 )
 
 // The message commands print text by default, in the shape `orai read` uses for a
@@ -71,8 +72,10 @@ func printDrained(out io.Writer, r mail.DrainResult, limit int) error {
 		if it.Body != nil {
 			body = *it.Body
 		}
-		printMessage(out, mail.Header{ID: it.ID, From: it.From, To: it.To, Thread: it.Thread, Subject: it.Subject,
-			Created: it.Created, Kind: it.Kind}, body, "")
+		h := mail.Header{ID: it.ID, From: it.From, To: it.To, Thread: it.Thread, Subject: it.Subject,
+			Created: it.Created, Kind: it.Kind}
+		printMessage(out, h, body, "")
+		printCloseWith(out, h, body)
 		if it.ReceiptError != "" {
 			fmt.Fprintf(out, "note: received, but its receipt was not written yet (%s); the next `orai inbox %s` writes it\n", it.ReceiptError, it.ID)
 		}
@@ -121,4 +124,15 @@ func orDash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// printCloseWith names the command that closes a received request (#113 Q2): the next
+// message is part of the work, so the reader need not look it up.
+func printCloseWith(out io.Writer, h mail.Header, body string) {
+	if len(h.To) == 1 && h.To[0] == h.From {
+		return // a note to oneself owes nobody an answer
+	}
+	if close := work.CloseWith(h, body); close != "" {
+		fmt.Fprintf(out, "닫기: %s\n", close)
+	}
 }

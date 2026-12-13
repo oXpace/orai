@@ -104,13 +104,16 @@ orai run <role>
   ├─ provider 직접 실행 (lock fd를 자식에 상속, SIGTERM·SIGHUP은 자식에 전달)
   │     환경: 호출 셸의 AM_*·AMQ_GLOBAL_ROOT·ORAI_* 제거 후 ORAI_ROLE/PROJECT/SESSION/RUN_NONCE/MAIL_ROOT,
   │           AMQ 호환을 위한 AM_ROOT/AM_ME/AM_SESSION 설정
-  │     provider는 프로세스 인자로만 설정한다(전역 설정 불변)
+  │     전역 설정은 바꾸지 않는다. Claude는 프로세스 인자, Codex는 프로젝트 설정 파일의 Orai 블록
   │       - SessionStart hook: command -v orai … || exit 0; exec orai _capture
-  │       - Codex:  resume <UUID> | 새 대화, -c hooks/mcp_servers
+  │       - Codex:  resume <UUID> | 새 대화, --model, --add-dir. hook은 main checkout의 .codex/config.toml,
+  │                 추론 강도·MCP는 역할 작업 폴더의 .codex/config.toml(같은 폴더면 한 파일)
   │       - Claude: --session-id <새 UUID> | --resume <UUID>, --settings, --mcp-config(orai 채널 + QMD를 켰으면 shelf)
   ├─ (Codex) notifier: 메일함 변경 이벤트(kqueue/inotify) + 2초 보조 주기 → codex queue --thread <UUID>
   └─ 종료: status=stopped, lock 해제
 ```
+
+**Codex 설정 파일.** Codex의 `-c`는 deprecated이고, 하나라도 있으면 TUI가 공유 app-server 대신 내장 서버로 돈다(Codex 0.177.4 `tui/src/daemon_startup.rs`). 그래서 0.12.0부터 Codex 역할의 설정은 Codex가 신뢰된 프로젝트에서 읽는 `.codex/config.toml`에 쓴다. Codex는 linked worktree의 hook을 main checkout의 같은 자리 `.codex/config.toml`에서 읽고 worktree 파일의 `hooks`는 버린다(`config/src/loader/local.rs`). 그래서 SessionStart hook(이름 `Orai session context`)은 main checkout의 파일에, 추론 강도와 MCP 서버는 역할 작업 폴더의 파일에 둔다. Orai는 표식(`# orai:begin …`~`# orai:end`) 안만 다시 쓰고 나머지 줄은 바꾸지 않는다. 파일이 이미 같은 키(`model_reasoning_effort`, 같은 이름의 `mcp_servers`)를 정하면 그쪽을 두고 경고한다. 저장소가 그 파일을 추적하면 쓰지 않고 실행을 멈춘다. 추적하지 않는 파일은 git이 무시하지 않으면 `.git/info/exclude`에 넣는다. 프로젝트를 Codex에서 신뢰하지 않으면 Codex가 이 파일을 읽지 않는다. 같은 폴더를 쓰는 Codex 역할이 여럿이면 마지막에 실행한 역할의 추론 강도·MCP가 남는다. 격리한 `CODEX_HOME`에서 확인한 결과(#115): 이 방식은 공유 데몬에서 돌고, hook·MCP·추론 강도·`codex queue` 알림이 모두 동작한다.
 
 **신원 캡처.** provider의 SessionStart hook이 PATH의 `orai _capture`를 호출한다. hook 명령은 모든 프로젝트·버전에서 같은 고정 문자열이다(`command -v orai >/dev/null 2>&1 || exit 0; exec orai _capture`). Codex는 넘겨받은 hook의 신뢰를 명령 hash로 저장하므로, 실행 파일 경로나 프로젝트를 넣으면 업그레이드와 프로젝트마다 다시 묻게 된다. 그래서 프로젝트는 역할 세션 환경의 `ORAI_PROJECT`로 정하고(hook의 cwd는 세션의 `cd`를 따라간다), PATH에 `orai`가 없으면(업그레이드 중) 아무것도 하지 않고 성공한다. 대가로 신뢰가 특정 실행 파일에 묶이지 않는다. 신원은 여전히 run nonce로만 받는다. `orai <역할>`은 시작 전에 PATH에서 `orai`를 찾고, 없으면 시작하지 않는다. 찾은 것이 지금 실행 중인 파일이 아니면(mise shim은 `mise` 자체를 가리키므로 경로로는 판단할 수 없다) 역할 작업 폴더에서 `orai version`을 실행해, 다른 버전이면 경고하고 실행하지 못하면 hook이 대화를 기록하지 못할 수 있다고 경고한다. `_capture`는 환경변수의 run nonce가 상태 파일의 nonce와 같을 때만 세션 ID·transcript를 기록한다. 이전 실행이 남긴 낡은 hook은 nonce가 달라 거부되고, 신원을 덮어쓰지 못한다. 신원을 처음 기록하거나 바꾸는 hook은 cwd가 역할 worktree 밖이면 거부한다. 하위 폴더는 안으로 본다(양쪽 심볼릭 링크를 푼 뒤 비교하므로, worktree 안의 링크로 밖을 가리킨 폴더는 밖이다). 세션이 자기 작업 폴더의 하위 폴더로 옮긴 뒤 `/clear`해도 새 대화를 이어받는다. hook의 cwd는 세션의 `cd`를 따라가므로, 기록된 ID와 같은 ID로 온 compact·resume hook은 cwd를 보지 않고 문맥을 다시 넣되, 이미 기록된 transcript는 바꾸지 않는다. provider 설정의 hook은 서브에이전트 안에서도 실행되므로, 입력에 `agent_id`가 있는 hook(Claude Code의 서브에이전트·팀원)은 아무것도 하지 않고 성공한다. 이미 기록된 ID와 다른 ID는 `source=clear`이고 transcript 경로가 있을 때만 받는다. 이때 이전 상태를 `history/`에 남긴 뒤 ID와 transcript를 함께 바꾸고, 그 밖의 다른 ID는 거부한다. hook 출력은 역할·기준 경로 한 줄(300자 미만)만 복원하며 지침 전체를 다시 주입하지 않는다.
 
@@ -118,20 +121,28 @@ orai run <role>
 
 **부트스트랩 분리.** 새 세션 시작, 재개 안내, compact hook, clear hook, 메시지 알림은 서로 다른 경로다. 알림은 메시지 ID만 전달한다.
 
-시작 프롬프트는 기본 사항만 담는다. 프로젝트·역할·프로젝트 폴더, 읽을 문서 세 개의 경로(프로젝트 `AGENTS.md`, `orai.toml`의 `guide`가 가리키는 역할 지침, Orai 스킬), 그리고 시작 단계다. 작업 규칙은 프롬프트가 아니라 그 문서들이 소유한다. 프로젝트 폴더만 루트의 절대 경로로 적고, 문서 경로는 모두 그 프로젝트 폴더 기준 상대 경로다(`AGENTS.md`, `.agents/roles/dev.md`). `orai.toml`에 적힌 값과 같고, 어느 폴더에서 일하는 역할이든 같은 경로를 받는다. 자기 worktree에서 일하는 역할이 worktree의 사본 대신 프로젝트 폴더의 문서를 읽어야 한다는 규칙은 `AGENTS.md`의 Orai 블록에 있다.
+세션 문구는 짧게 두고 절차는 Orai 스킬에 맡긴다(0.12.0, 사용자 요청). 문구는 스킬을 `$orai`로 지목해 "세션 시작" 절을 따르게 한다. Codex는 입력 글의 `$<스킬>` 언급을 찾아 그 본문을 넣고(0.177.4 `skills/src/selection.rs`), 목록 예산 때문에 설명이 잘려도 지목한 스킬은 실린다. 다음 턴에는 들고 가지 않으므로 매 턴 규칙(턴 끝 확인, 수락만 하고 끝내지 않기, 묻기는 메시지로)은 역할 블록에 둔다. 명령과 옵션은 문구에 쓰지 않는다.
 
-시작 단계는 모든 역할에 공통인 것과 일부 역할에만 필요한 것으로 나뉜다.
+| 문구 | 담는 것 |
+|---|---|
+| 새로 연 세션, clear 뒤 | 제목 줄, `프로젝트 폴더 <절대 경로> · 역할 지침 <경로>`, 받은편지함 줄, 뒤처진 지침(있으면), `` `$orai` 스킬의 "세션 시작"을 따른다. `` |
+| 다시 연 세션 | 제목 줄(`… 재개 …`), 받은편지함 줄, 뒤처진 지침, 스킬 안내 |
+| SessionStart startup·resume | 없음. 프롬프트가 담는다 |
+| SessionStart compact | 제목 줄, 경로 줄, 받은편지함 줄 |
 
-- **공통 (프롬프트에 적는다)**: 문서를 읽는다, `orai inbox`로 메시지를 확인한다, 받은 요청은 수락만 하고 끝내지 않고 다음 단계로 이어간다, 턴을 끝내기 전에 `orai inbox --open`으로 받은 요청마다 다음 메시지를 보냈는지 확인한다, 처리할 것이 없으면 턴을 끝낸다.
-- **역할별 (역할 지침의 "세션 시작" 절에 적는다)**: 현재는 Claude 역할의 `channel_ready` 호출뿐이다. `setup`이 Claude 역할을 추가할 때 이 절을 지침에 써 넣는다. Codex 역할의 지침에는 이 절이 없다. 프로젝트가 역할마다 세션을 열 때 할 일을 더 정하고 싶으면 이 절에 적는다.
+받은편지함 줄은 `새 메시지 N · 답할 요청 N (시한 지남 M) · 인계 N`이다. 0인 항목은 빼고, 모두 0이면 `비어 있음`, 세지 못하면 `확인 못 함`이다. 인계는 새 대화에만 센다. 스킬의 "세션 시작" 절이 지침 읽기, 역할 지침의 "세션 시작"과 Claude 역할의 `channel_ready`, 인계 읽기, `orai inbox`와 `--open`을 안내한다. 경로는 `orai.toml`에 적힌 그대로 프로젝트 폴더 기준이라, 어느 worktree에서 일하는 역할이든 같은 경로를 받는다.
 
-프롬프트는 지침에 "세션 시작" 절이 있을 때만 "그 절을 따른다"는 단계를 넣는다. Claude 역할인데 지침에 `channel_ready`가 없으면(지침이 없거나, 이전 버전에서 만들었거나, 손으로 쓴 경우) 프롬프트가 그 호출을 직접 적는다. 이 호출이 빠지면 알림이 조용히 오지 않기 때문에 지침 내용에만 맡기지 않는다.
+**인계.** 대화 기록은 provider가 소유하므로 Orai는 대화를 옮기지 않는다. 역할이 `orai handoff`로 직접 쓴 짧은 인계만 다음 세션에 이어 준다. 인계는 자기 메일함에 자기에게 보낸 메시지(label `handoff`, thread `handoff/<역할>[/<작업>]`)이고, 갱신·종료는 이전 인계를 refs로 가리키는 새 메시지다(AMQ의 `pinned`·`standing-order`와 같은 방식, 디스크 형식 그대로). 새 세션과 clear 뒤 문구의 받은편지함 줄이 열린 인계 수를 알리고, 스킬의 "세션 시작" 절이 읽는 법을 안내한다. 재개·compact는 같은 대화라 세지 않는다.
 
-다시 연 세션은 문서 목록 없이 같은 단계("문서를 읽는다" 제외, 마지막은 "하던 작업을 이어간다")와 지침 경로 한 줄만 받는다. SessionStart hook은 역할과 문서 위치를 한 줄로 다시 알려 줄 뿐 문서를 다시 읽게 하지 않는다. clear 뒤에는 예외로, 문맥에서 사라진 프로젝트·역할 지침을 읽고 `orai inbox`를 확인하라고 한 줄로 안내한다(본문은 넣지 않는다). `orai run <역할> --dry-run`으로 실제 프롬프트를 볼 수 있다.
+`orai run <역할> --dry-run`으로 실제 프롬프트를 볼 수 있다.
 
 ## 알림
 
 알림 문구는 `오라이: 새 메시지\nIDs: <짧은 id,…>` 하나로 고정한다. 짧은 ID는 메시지 ID 끝의 무작위 16진수 8자리이고, ID를 받는 명령이 자기 메일함에서 그것으로 끝나는 메시지를 찾는다. Claude 채널은 서버 이름(`orai:`)을 앞에 붙여 보여 주므로 첫 줄을 `새 메시지`로 보낸다. 새 메시지를 찾으면 1초 기다려 잇달아 온 ID를 한 알림에 담는다. notifier와 채널은 `inbox/new` 목록과 새 파일의 머리말(앞 4KB까지, 본문은 읽지 않는다)만 읽으므로 메시지 소비와 receipt는 역할이 `orai msg inbox <ID>`를 실행할 때만 생긴다. 알림 성공, 큐 적재, 소비, 업무 완료는 모두 다른 상태다.
+
+**다시 알림.** 한 연결은 ID마다 한 번 알리지만, 알린 뒤 3분이 지나도 받지 않은 ID는 한 번만 다시 알린다. 진행 중인 턴이나 확인 대화상자에 묻힌 알림을 사람이 보기 전에 되살리려는 것이다(AMQ `re_ring_after`, 기본 3분). 그 사이에 받았으면 다시 알리지 않고, 두 번째 뒤에는 더 알리지 않는다. 한 번 제한은 연결 안에서만 지킨다. 다시 알린 것은 알린 기록에 `re_ring: true`로 남는다.
+
+**규칙 변경 알림.** `orai setup` 뒤, 역할 실행, SessionStart hook(PATH의 orai가 돈다)에서 실행 중인 역할마다 규칙 버전(orai 버전 + Orai 스킬과 그 역할 지침의 내용 해시)을 `.orai/roles/<역할>.rules.json`의 기록과 비교한다. 다르면 그 역할 메일함에 label `rules-changed`인 passive status를 하나 넣는다(AMQ #2381). 역할별 잠금 아래에서 판정하고, 배달이 실패하면 기록하지 않아 다음에 다시 보낸다. 처음 보는 역할과 새 대화는 기록만 한다. 개발 빌드는 알리지 않는다.
 
 **깨울 필요 없는 메시지.** 머리말에 `notify: passive`(AMQ와 같은 필드·값)가 있는 메시지만 새로 왔으면 알리지 않는다. 받는 쪽이 할 일이 없는 메시지에 턴을 쓰지 않으려는 것이다. 그 ID는 다음에 깨우는 메시지를 알릴 때 같은 `IDs:` 줄에 함께 실린다. passive만 남아 있어도 `orai status`의 새 메시지 수와 `orai inbox`에는 나온다. 머리말을 읽지 못하거나 깨졌거나 4KB를 넘으면 깨우는 메시지로 본다. 같은 ID의 머리말은 한 연결 동안 한 번만 읽는다. Orai가 passive로 보내는 것은 `orai todo accept`의 수락 회신 하나다. 반려·막힘·완료는 보낸 쪽이 행동해야 하므로 깨운다. AMQ가 보낸 passive 메시지도 같은 뜻으로 읽는다.
 

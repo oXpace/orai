@@ -8,14 +8,17 @@ import (
 	"github.com/oXpace/orai/internal/scaffold"
 )
 
-// 시나리오: 단계 요청이 Orai 스킬로 온다
-func TestSkillDescriptionCoversTheOpenSpecSteps(t *testing.T) {
+// 시나리오: OpenSpec 단계 요청은 OpenSpec 스킬로 간다
+func TestSkillDescriptionLeavesTheOpenSpecSteps(t *testing.T) {
 	text := scaffold.Template("skill.md")
 	description := regexp.MustCompile(`(?m)^description: .*$`).FindString(text)
-	for _, word := range []string{"propose", "apply", "verify", "sync", "archive"} {
-		if !strings.Contains(description, word) {
-			t.Errorf("description lacks %q", word)
+	for _, word := range []string{"OpenSpec", "propose", "apply", "verify", "sync", "archive"} {
+		if strings.Contains(description, word) {
+			t.Errorf("description still names %q, so it competes with OpenSpec's skills", word)
 		}
+	}
+	if !strings.Contains(scaffold.Template("role-block.md"), "묻고 기다리라고 해도 묻지 않는다") {
+		t.Error("the role block lacks the rule that turns a skill's question into an Orai message")
 	}
 }
 

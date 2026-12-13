@@ -152,26 +152,17 @@ func toAny(servers map[string]map[string]any) map[string]any {
 	return out
 }
 
-// CodexArgs starts a new conversation, or resumes exactly sessionID when it is set.
-func CodexArgs(role config.Role, sessionID, prompt, hook, root string, servers map[string]map[string]any) []string {
+// CodexArgs starts a new conversation, or resumes exactly sessionID when it is set. The
+// role's effort, hook and MCP servers are in its Codex config files (WriteCodexConfig),
+// not in the arguments: Codex's -c is deprecated, and any -c keeps the role off the
+// shared app-server.
+func CodexArgs(role config.Role, sessionID, prompt, root string) []string {
 	args := []string{"codex"}
 	if sessionID != "" {
 		args = append(args, "resume", sessionID)
 	}
 	if role.Model != "" {
 		args = append(args, "--model", role.Model)
-	}
-	if role.Effort != "" {
-		args = append(args, "-c", "model_reasoning_effort="+jsonString(role.Effort))
-	}
-	args = append(args, "-c", "hooks.SessionStart="+TOML(SessionStartHook(hook)))
-	names := make([]string, 0, len(servers))
-	for name := range servers {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		args = append(args, "-c", "mcp_servers."+name+"="+TOML(map[string]any(servers[name])))
 	}
 	// Project docs, mail and local state must be reachable from role worktrees.
 	return append(args, "--add-dir", root, prompt)
@@ -218,6 +209,7 @@ type CodexNotifier struct {
 
 	delivered map[string]bool
 	passive   func(string) bool
+	reRing    ReRing
 	// notified is each pending ID queued into the thread and when it first was (Unix
 	// seconds); lastNotified is the latest. Written with every delivery record.
 	notified     map[string]float64
@@ -271,16 +263,25 @@ func (n *CodexNotifier) deliver(current map[string]any) (bool, error) {
 		n.passive = CachedPassive(n.Passive)
 	}
 	announce := Wakes(fresh, n.passive)
+	thread, _ := current["session_id"].(string)
 	if len(announce) == 0 {
 		Record(&n.notified, &n.lastNotified, pending, nil, 0)
+		// Nothing new to wake for; one still unreceived long after its notice rings once more.
+		if again := n.reRing.Due(ids, time.Now()); len(again) > 0 {
+			if err := n.Queue(thread, Notice(again)); err != nil {
+				return false, err
+			}
+			LedgerReRing(n.Files, "codex", n.Nonce, again, time.Now())
+			return true, nil
+		}
 		return false, nil // nothing, or only passive messages: no turn for them alone
 	}
-	thread, _ := current["session_id"].(string)
 	if err := n.Queue(thread, Notice(announce)); err != nil {
 		Record(&n.notified, &n.lastNotified, pending, nil, 0)
 		return false, err // delivered stays unchanged, so the next step retries
 	}
 	Ledger(n.Files, "codex", n.Nonce, announce, time.Now())
+	n.reRing.Announced(announce, time.Now())
 	n.delivered = Remember(ids, fresh, announce)
 	Record(&n.notified, &n.lastNotified, pending, announce, float64(time.Now().Unix()))
 	return true, nil

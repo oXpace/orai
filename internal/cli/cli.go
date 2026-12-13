@@ -36,7 +36,7 @@ import (
 const exitUsage = 2
 
 var commands = map[string]bool{"setup": true, "run": true, "status": true, "doctor": true, "msg": true, "shelf": true,
-	"search": true, "read": true, "inbox": true, "send": true, "reply": true, "code": true, "job": true, "todo": true, "review": true, "role": true, "trace": true,
+	"search": true, "read": true, "inbox": true, "send": true, "reply": true, "code": true, "job": true, "todo": true, "review": true, "role": true, "trace": true, "handoff": true,
 	"_capture": true, "_channel": true, "help": true, "version": true}
 
 var shelfActions = map[string]bool{"init": true, "recover": true, "sync": true, "refresh": true, "check": true, "stop": true}
@@ -75,6 +75,8 @@ setting up and operating:
                         Read-only diagnosis with next steps
   trace <message ID> [--json]
                         Follow one message: stored, delivered, notified, received, replied
+  handoff [--work NAME] <note> | handoff --show|--list|--close
+                        Leave a short note to the role's next session, read or end it
   shelf init|recover|sync|refresh|check|stop
                         The optional QMD engine for docs search (meaning search)
   code init|sync|check  Code graph (CodeGraph) for the project and role worktrees
@@ -89,6 +91,7 @@ const setupHelp = `usage: orai setup [--role NAME=PROVIDER[:WORKTREE] ... [--loc
                   [--branch NAME] [--dry-run] [--no-tools] [--interactive | --no-interactive]
                   [--project PATH]
        orai setup --backups | --restore STAMP [--dry-run]
+       orai setup --apply ID[,ID...] [--user-scope] [--dry-run]
 
 Set up the project in this folder: Git repository, orai.toml, agent instructions,
 mailboxes, OpenSpec, project shelf and code graph, then a diagnosis. Safe to re-run: existing
@@ -99,7 +102,7 @@ in a terminal:
   setup first asks, one numbered question at a time: pin this Orai with mise, add roles
   (when none are declared), change the document search engine (this computer only, or
   the whole project), add [integrations.openspec] or [integrations.codegraph], remove
-  other tools' guidance that repeats Orai's (OpenSpec and AMQ skills, CodeGraph's block
+  other tools' guidance that repeats Orai's (AMQ skills, CodeGraph's block
   and prompt hook; items in your own folders affect every project), and apply what an
   older Orai left behind. Every default keeps things as they are, so Enter throughout
   does what a non-interactive setup does. It then shows the whole plan once and changes
@@ -107,6 +110,17 @@ in a terminal:
   --interactive         ask even when setup cannot tell a person is there (stdin must be
                         a terminal; otherwise exit 2 before reading anything)
   --no-interactive      never ask
+
+non-interactive clean-up:
+  --apply ID,...        apply exactly these of what ` + "`orai doctor`" + ` reports, without asking
+                        (for a role session, an agent or CI): an older Orai's leftover by
+                        its ID (setup.migrations), or another tool's guidance as
+                        overlap:<path> (guidance.overlap). Only that; the rest of setup
+                        does not run. Originals go to a backup run as below. One that
+                        needs an answer (a choice) is refused: run setup in a terminal
+  --user-scope          also allow items in your own folders (~/.agents, ~/.claude),
+                        which affect every project; without it they are refused
+  --dry-run             with --apply: show what would be applied, change nothing
 
 backups:
   Every run that changes something keeps what it replaced in .orai/backups/<stamp>/
@@ -254,11 +268,12 @@ Without them, --deep only checks that searches return something.
 const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: orai msg inbox <ID> --again"
 
 var msgHelp = `usage: orai inbox [ID...] [--again] [--headers] [--limit N] [--json] [--as user]
-       orai inbox --open [--sent] [--kind K] [--thread T] [--before W] [--since W] [--stale D] [--limit N] [--json]
-       orai inbox --close [--sent] (<ID>... | --before W [--since W] [--kind K] [--thread T] [--dry-run])
+       orai inbox --open [--sent] [--kind K] [--thread T] [--before W] [--since W] [--stale D] [--limit N] [--why] [--json]
+       orai inbox --close [--sent] (<ID>... | --before W [--since W] [--kind K] [--thread T] [--dry-run [--why]])
        orai inbox --settle --before W [--to <role>] [--thread T] [--dry-run] [--json]
+       orai inbox --settle <old-ID> --superseded-by <new-ID> --reason TEXT [--dry-run] [--json]
        orai send <role|user>[,<role>...] [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json] [--as user]
-       orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json] [--as user]
+       orai reply <ID> [BODY | --body TEXT | --file PATH] [--kind K | --deviation] [--json] [--as user]
        orai reply --thread <thread> [BODY | ...]   (the latest message received on that thread)
 
 Messages between roles. ` + "`orai msg inbox|send|reply`" + ` is the same command.
@@ -291,6 +306,11 @@ piped stdin; it is sent as written, never run.
                         An answer labelled done, merged, closed or wontfix (AMQ) closes too
                         Each line ends with how long the request has waited since its
                         latest answer (or since it was sent; --json: since), longest first
+  --why                  with --open (or --close --dry-run): under each request, the
+                        messages whose refs name it (근거: ID, from, kind, time, label,
+                        상태 line, a replacement and its reason) and, marked 참고, the
+                        rest of its thread after it, which are not its answer. Headers
+                        only; nothing is received or closed (--json: evidence, related)
   --kind, --thread, --before, --since, --stale, --limit
                         narrow --open (W is a date such as 2026-12-01 or an age such as
                         14d; --stale D keeps requests waiting at least D, such as 3d, 12h
@@ -303,7 +323,16 @@ piped stdin; it is sent as written, never run.
                         one passive decision labelled settled-through per recipient and
                         thread (AMQ thread settle), which closes that recipient's requests
                         on that thread up to the newest one. --to and --thread narrow it;
-                        --dry-run shows the groups and sends nothing
+                        --dry-run shows the groups and sends nothing. Requests labelled
+                        pinned, standing-order or handoff are left out (close them by ID)
+  inbox --settle <old-ID> --superseded-by <new-ID> --reason TEXT
+                        replace a request you sent by a newer one you sent (AMQ thread
+                        settle --superseded-by): the same passive marker, carrying the
+                        successor and reason, closes the old one for both sides. Refused
+                        when it would also close an earlier open request on that thread
+  reply <ID> --deviation REASON
+                        tell the requester why you will not do it as asked: a status reply
+                        labelled deviation, REASON as its subject. The request stays open
   A due follow-up (orai todo|review --follow-up) becomes a notice in your inbox when the
   role's notifier or orai inbox next looks
   send a,b --thread T   one message to several recipients; --thread is required
@@ -406,7 +435,7 @@ More: ` + doctor.DocsURL + `/operations.md
 // commandHelp is what `orai <command> --help` prints.
 var commandHelp = map[string]string{
 	"setup": setupHelp, "run": runHelp, "status": statusHelp, "doctor": doctorHelp, "msg": msgHelp, "shelf": shelfHelp,
-	"search": searchHelp, "read": readHelp, "inbox": msgHelp, "send": msgHelp, "reply": msgHelp, "code": codeHelp, "job": jobHelp, "todo": todoHelp, "review": reviewHelp, "role": roleHelp, "trace": traceHelp,
+	"search": searchHelp, "read": readHelp, "inbox": msgHelp, "send": msgHelp, "reply": msgHelp, "code": codeHelp, "job": jobHelp, "todo": todoHelp, "review": reviewHelp, "role": roleHelp, "trace": traceHelp, "handoff": handoffHelp,
 }
 
 func init() {
@@ -464,7 +493,13 @@ func inboxOne(root mail.Root, me, id string, again bool) (any, func(io.Writer) e
 			Header          mail.Header `json:"header"`
 		}{true, result.ReceivedAt, alreadyReceivedNotice, result.Header}, func(w io.Writer) error { return printAlreadyReceived(w, result) }, nil
 	}
-	return result, func(w io.Writer) error { return printMessage(w, result.Header, result.Body, "") }, nil
+	return result, func(w io.Writer) error {
+		if err := printMessage(w, result.Header, result.Body, ""); err != nil {
+			return err
+		}
+		printCloseWith(w, result.Header, result.Body)
+		return nil
+	}, nil
 }
 
 // recipients reads the recipient argument of send: one name, or several joined with
@@ -559,6 +594,8 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 		return runRead(rest, stdout)
 	case "trace":
 		return runTrace(rest, stdout)
+	case "handoff":
+		return runHandoff(rest, stdin, stdout)
 	case "code":
 		return runCode(rest, stdout)
 	case "job":
@@ -637,7 +674,7 @@ func withProject(argv []string, spec map[string]bool, fn func(*project.Project, 
 func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	o, err := parse(argv, map[string]bool{"project": true, "preset": true, "branch": true, "role": true,
 		"dry-run": false, "no-tools": false, "local": false, "backups": false, "restore": true,
-		"interactive": false, "no-interactive": false})
+		"interactive": false, "no-interactive": false, "apply": true, "user-scope": false})
 	if err != nil {
 		return exitUsage, err
 	}
@@ -646,6 +683,12 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	}
 	if o.flag("backups") || o.has("restore") {
 		return runBackups(o, stdout)
+	}
+	if o.has("apply") {
+		return runApply(o, stdout)
+	}
+	if o.flag("user-scope") {
+		return exitUsage, usagef("--user-scope goes with --apply")
 	}
 	if o.flag("interactive") && o.flag("no-interactive") {
 		return exitUsage, usagef("--interactive and --no-interactive contradict each other")
@@ -710,9 +753,25 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if errors.As(err, &early) {
 			return exitUsage, usagef("%v", err)
 		}
+		announceRules(root, err)
 		return code, err
 	}
-	return setup.Run(root, opts, o.flag("dry-run"), !o.flag("no-tools"), stdout, steps, diagnose)
+	code, err := setup.Run(root, opts, o.flag("dry-run"), !o.flag("no-tools"), stdout, steps, diagnose)
+	if !o.flag("dry-run") {
+		announceRules(root, err)
+	}
+	return code, err
+}
+
+// announceRules tells the running roles once that the skill or guides they work by
+// changed (#126). It never fails setup.
+func announceRules(root string, setupErr error) {
+	if setupErr != nil {
+		return
+	}
+	if p, err := project.Load(root); err == nil {
+		_ = runtime.AnnounceRules(p)
+	}
 }
 
 // terminalIn and terminalOut report whether setup talks to a person: a character
@@ -974,11 +1033,13 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		spec["open"], spec["sent"], spec["close"], spec["dry-run"] = false, false, false, false
 		spec["kind"], spec["thread"], spec["before"], spec["since"] = true, true, true, true
 		spec["stale"], spec["settle"], spec["to"] = true, false, true
+		spec["why"], spec["superseded-by"], spec["reason"] = false, true, true
 		argv = closeWithValue(argv)
 	case "send":
 		spec["body"], spec["file"], spec["kind"], spec["thread"] = true, true, true, true
 	case "reply":
 		spec["body"], spec["file"], spec["kind"], spec["thread"] = true, true, true, true
+		spec["deviation"] = false
 	}
 	o, err := parse(argv[1:], spec)
 	if err != nil {
@@ -1009,6 +1070,12 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		}
 		if o.has("to") {
 			return exitUsage, usagef("--to goes with --settle")
+		}
+		if o.has("superseded-by") || o.has("reason") {
+			return exitUsage, usagef("--superseded-by and --reason go with --settle")
+		}
+		if o.flag("why") && !o.flag("open") && !(o.flag("close") && o.flag("dry-run")) {
+			return exitUsage, usagef("--why goes with --open, or with --close --dry-run")
 		}
 		if o.has("stale") && !o.flag("open") {
 			return exitUsage, usagef("--stale goes with --open")
@@ -1145,6 +1212,25 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if err != nil {
 			return 1, err
 		}
+		if o.flag("deviation") {
+			// Why this request will not be done as asked: a status reply labelled
+			// deviation, the reason as its subject; the request stays open (AMQ #2062).
+			if o.has("kind") {
+				return exitUsage, usagef("--deviation sends a status reply; leave out --kind")
+			}
+			if _, err := receivedRequest(root, me, o.args[0]); err != nil {
+				return 1, err
+			}
+			result, err := root.ReplyWith(me, o.args[0], body, mail.SendOptions{Kind: "status",
+				Labels: []string{work.DeviationLabel}, Subject: mail.FirstLine(body, 200)})
+			if err != nil {
+				return 1, retiredErr(p, err)
+			}
+			if !o.flag("json") {
+				return 0, printSent(stdout, "replied (deviation; the request stays open)", result, "")
+			}
+			return 0, printJSON(stdout, result)
+		}
 		result, err := root.Reply(me, o.args[0], body, o.get("kind"))
 		if err != nil {
 			return 1, retiredErr(p, err)
@@ -1167,4 +1253,34 @@ func hasFlag(argv []string, name string) bool {
 		}
 	}
 	return false
+}
+
+// runApply is `orai setup --apply`: the named doctor items only, without asking (#100).
+func runApply(o options, stdout io.Writer) (int, error) {
+	for _, other := range []string{"role", "preset", "branch", "local", "no-tools", "interactive", "no-interactive"} {
+		if o.has(other) {
+			return exitUsage, usagef("--apply runs alone: drop --%s", other)
+		}
+	}
+	root := o.get("project")
+	if root == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return 1, err
+		}
+		root = project.SetupTarget(cwd)
+	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return 1, err
+	}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+	code, err := setup.ApplyIDs(root, version.String(), strings.Split(o.get("apply"), ","), migrate.Find(root),
+		o.flag("dry-run"), o.flag("user-scope"), stdout)
+	if code == exitUsage && err != nil {
+		return exitUsage, usagef("%v", err)
+	}
+	return code, err
 }
