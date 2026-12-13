@@ -193,6 +193,7 @@ orai setup --no-tools             # 파일만 준비 (OpenSpec·shelf 서버·�
 orai setup --branch <이름>        # 새 저장소의 기본 브랜치 (기본 trunk)
 orai setup --backups              # setup이 바꾼 실행 목록
 orai setup --restore <시각>       # 그 실행 되돌리기 (--dry-run이면 계획만)
+orai setup --apply <ID>[,<ID>…]   # doctor가 알린 정리 항목을 묻지 않고 적용 (--dry-run이면 계획만)
 orai setup --help                 # 옵션과 예시
 ```
 
@@ -208,7 +209,7 @@ orai setup --help                 # 옵션과 예시
 - 작업 폴더를 생략하면 프로젝트의 첫 역할은 프로젝트 폴더(`.`)를, 그다음 역할부터는 `.worktrees/<이름>`을 쓴다. 직접 정하려면 `--role dev=claude:../app-dev`처럼 적는다. `:.`은 프로젝트 폴더를 함께 쓴다.
 - 새 역할마다 `orai.toml`에 `[roles.<이름>]`, 지침 파일 `.agents/roles/<이름>.md`, 메일함이 생긴다. 지침 파일은 책임·경계를 적는 틀이다. 이후 `setup`은 끝의 Orai 블록(협업 수칙)만 최신으로 바꾸고 블록 밖은 고치지 않는다.
 - 이미 `orai.toml`이 있으면 새 역할의 표만 파일 끝에 덧붙인다. 원본은 `.orai/backups/`에 남는다. 이미 선언된 역할은 그대로 두고, provider가 다르면 충돌로 보고한 뒤 아무것도 바꾸지 않는다.
-- 세션을 열 때의 공통 단계(문서 읽기, 메시지 확인, 할 일이 없으면 턴 종료)는 프롬프트에 있다. 일부 역할에만 필요한 단계는 역할 지침의 "세션 시작" 절에 둔다. `setup`은 Claude 역할의 지침에 이 절(`channel_ready` 호출)을 써 넣고, Codex 역할에는 넣지 않는다. 역할마다 세션을 열 때 할 일을 더 정하려면 이 절에 적는다. Codex 역할을 Claude로 바꿀 때는 따로 할 일이 없다(절에 `channel_ready`가 없으면 프롬프트가 직접 알려 준다). Claude 역할을 Codex로 바꿀 때는 이 절을 지운다.
+- 세션을 열 때의 공통 단계(지침 읽기, Claude 역할의 `channel_ready`, 인계와 메시지 확인)는 세션 문구가 가리키는 `$orai` 스킬의 "세션 시작" 절에 있다. 일부 역할에만 필요한 단계는 역할 지침의 "세션 시작" 절에 둔다. `setup`은 Claude 역할의 지침에 이 절(`channel_ready` 호출)을 써 넣고, Codex 역할에는 넣지 않는다. 역할마다 세션을 열 때 할 일을 더 정하려면 이 절에 적는다. Codex 역할을 Claude로 바꿀 때는 따로 할 일이 없다(스킬이 Claude 역할에 `channel_ready`를 부르게 한다). Claude 역할을 Codex로 바꿀 때는 이 절을 지운다.
 - 역할 지침(`.agents/roles/`)은 0.10.0부터 저장소로 공유한다. `setup`은 지침을 git에서 빼지 않고, 아직 커밋하지 않은 공유 역할 지침이 있으면 `git add <경로>` 명령을 알린다(커밋은 사람이 한다). `orai.local.toml`에만 선언한 역할의 지침은 `.git/info/exclude`의 Orai 블록으로 뺀다. 0.9 이전에 만든 프로젝트는 `setup` 뒤 `.agents/.gitignore`의 `/roles/` 블록이 비고 지침이 untracked로 보인다. 컴퓨터마다 내용이 달랐다면 먼저 커밋하는 쪽의 내용이 공유본이 되므로, 커밋 전에 팀이 내용을 맞춘다. 지침을 계속 컴퓨터마다 두려면 그 역할을 `orai.local.toml`로 옮긴다.
 - 역할 이름을 바꾸거나 역할을 없앨 때는 `orai.toml`의 `[roles.<이름>]` 표를 직접 고치거나 지운 뒤 `orai setup`을 실행한다. 새 이름의 메일함과, 없는 지침 파일(`guide`에 적은 경로)이 만들어진다. 예전 이름의 메일함과 지침 파일, 저장된 대화는 지우지 않는다. `orai doctor`가 `roles.leftover`로 남은 것과 받지 않은 메시지 수, 그 메시지가 있는 `inbox/new` 폴더, 지울 `rm -r` 명령을 알려 준다. 받지 않은 메시지나 저장된 대화가 있으면 degraded이고, 비어 있으면 정보(Optional)로만 나온다. 필요한 메시지를 읽은 뒤 직접 정리한다. 이름을 바꾼 역할은 새 대화로 시작한다. 프리셋으로 만든 프로젝트도 이 방법으로 원하는 구성으로 바꾼다.
 - 별도 작업 폴더를 쓰는 역할은 첫 커밋 뒤에 `git worktree add .worktrees/<이름>`으로 폴더를 만든다. `setup`과 `doctor`가 이 명령을 보여준다. 이 컴퓨터에서 한 번도 시작하지 않은 역할은 선택 항목으로, 시작한 적이 있는데 폴더가 없어진 역할은 문제로 나온다.
