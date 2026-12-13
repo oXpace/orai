@@ -56,22 +56,23 @@ var (
 
 // Record is .orai/jobs/<ID>/job.json.
 type Record struct {
-	Schema        int     `json:"schema"`
-	ID            string  `json:"id"`
-	Task          string  `json:"task"`
-	Role          string  `json:"role,omitempty"`
-	Worktree      string  `json:"worktree"`
-	Cwd           string  `json:"cwd"`
-	Status        string  `json:"status"`
-	CreatedAt     string  `json:"created_at"`
-	StartedAt     string  `json:"started_at,omitempty"`
-	DeadlineAt    string  `json:"deadline_at,omitempty"`
-	EndedAt       string  `json:"ended_at,omitempty"`
-	TaskExitCode  *int    `json:"task_exit_code"`
-	Source        *Source `json:"source"`
-	SourceChanged *bool   `json:"source_changed"`
-	Error         string  `json:"error,omitempty"`
-	Log           string  `json:"log"`
+	Schema        int      `json:"schema"`
+	ID            string   `json:"id"`
+	Task          string   `json:"task"`
+	Args          []string `json:"args,omitempty"`
+	Role          string   `json:"role,omitempty"`
+	Worktree      string   `json:"worktree"`
+	Cwd           string   `json:"cwd"`
+	Status        string   `json:"status"`
+	CreatedAt     string   `json:"created_at"`
+	StartedAt     string   `json:"started_at,omitempty"`
+	DeadlineAt    string   `json:"deadline_at,omitempty"`
+	EndedAt       string   `json:"ended_at,omitempty"`
+	TaskExitCode  *int     `json:"task_exit_code"`
+	Source        *Source  `json:"source"`
+	SourceChanged *bool    `json:"source_changed"`
+	Error         string   `json:"error,omitempty"`
+	Log           string   `json:"log"`
 }
 
 // UsageError is a mistake in what was asked (exit code 2); nothing was run or recorded.
@@ -82,6 +83,7 @@ func (e *UsageError) Error() string { return e.msg }
 // Options for Run.
 type Options struct {
 	Task        string
+	Args        []string // passed to the task after --
 	Role        string
 	Timeout     time.Duration // 0: DefaultTimeout
 	WaitTimeout time.Duration // 0: wait as long as the slot is legitimately held
@@ -196,7 +198,7 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 		return nil, err
 	}
 	now := Now()
-	r := &Record{Schema: 1, ID: mail.NewID(now), Task: opt.Task, Role: opt.Role, Cwd: cwd, Worktree: cwd,
+	r := &Record{Schema: 1, ID: mail.NewID(now), Task: opt.Task, Args: opt.Args, Role: opt.Role, Cwd: cwd, Worktree: cwd,
 		Status: Waiting, CreatedAt: stamp(now)}
 	if top, err := worktreeTop(cwd); err == nil {
 		r.Worktree = top
@@ -367,7 +369,11 @@ func execute(cwd, root string, opt Options, slot *os.File, logPath string, signa
 	}
 	// Whole seconds: mise reads durations like "3600s".
 	seconds := int64((opt.Timeout + time.Second - 1) / time.Second)
-	cmd := exec.Command(MiseCommand, "run", "--timeout", fmt.Sprintf("%ds", seconds), opt.Task)
+	argv := []string{"run", "--timeout", fmt.Sprintf("%ds", seconds), opt.Task}
+	if len(opt.Args) > 0 {
+		argv = append(append(argv, "--"), opt.Args...)
+	}
+	cmd := exec.Command(MiseCommand, argv...)
 	cmd.Dir = cwd
 	cmd.Stdout, cmd.Stderr = logFile, logFile // a file, not a pipe: leftover children cannot hold Orai open
 	cmd.ExtraFiles = []*os.File{slot}

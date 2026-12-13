@@ -22,6 +22,8 @@ type options struct {
 	lists  map[string][]string
 	bools  map[string]bool
 	args   []string
+	// dash is how many positionals came before a `--` (-1: no `--`).
+	dash int
 }
 
 // repeatable flags collect every occurrence (options.lists) instead of rejecting a
@@ -48,10 +50,11 @@ func (o options) intValue(name string) (int, bool, error) {
 
 // spec maps flag names (without dashes) to whether they take a value.
 func parse(argv []string, spec map[string]bool) (options, error) {
-	o := options{values: map[string]string{}, lists: map[string][]string{}, bools: map[string]bool{}}
+	o := options{values: map[string]string{}, lists: map[string][]string{}, bools: map[string]bool{}, dash: -1}
 	for i := 0; i < len(argv); i++ {
 		token := argv[i]
 		if token == "--" {
+			o.dash = len(o.args)
 			o.args = append(o.args, argv[i+1:]...)
 			break
 		}

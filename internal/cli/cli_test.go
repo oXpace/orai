@@ -274,6 +274,8 @@ func TestJobUsageErrorsExitTwo(t *testing.T) {
 	}{
 		{[]string{"job", "run", "--project", p.Root}, "exactly one task"},
 		{[]string{"job", "run", "a", "b", "--project", p.Root}, "exactly one task"},
+		{[]string{"job", "run", "a", "b", "--project", p.Root}, "go after --"},
+		{[]string{"job", "run", "--project", p.Root, "--", "a"}, "exactly one task"},
 		{[]string{"job", "run", "a", "--timeout", "soon", "--project", p.Root}, "--timeout"},
 		{[]string{"job", "show", "../../orai.toml", "--project", p.Root}, "not a job ID"},
 		{[]string{"job", "list", "--wait-timeout", "1m", "--project", p.Root}, "orai job run"},

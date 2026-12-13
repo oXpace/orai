@@ -90,7 +90,7 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 
 ## job
 
-프로젝트의 테스트와 빌드는 `orai job run <task>`로 돌린다. task는 현재 폴더의 mise task 이름 하나다(`mise tasks ls`). 역할이 없어도 쓴다.
+프로젝트의 테스트와 빌드는 `orai job run <task>`로 돌린다. task는 현재 폴더의 mise task 이름 하나다(`mise tasks ls`). task에 넘길 인자는 `--` 뒤에 적는다(`orai job run test -- --device pixel`). 역할이 없어도 쓴다.
 
 - **하나씩**: 프로젝트의 모든 worktree를 통틀어 job은 하나만 돈다. 다른 job이 돌고 있으면 그 job을 알리고 끝날 때까지 기다린다.
 - **끝날 때까지 기다린다**: 명령은 task가 끝나야 결과와 함께 끝난다. 실행 제한은 기본 60분(`--timeout 10m`처럼 줄인다)이다. 호출하는 도구의 제한 시간보다 길 수 있으면 그 도구의 백그라운드 실행으로 돌린다.

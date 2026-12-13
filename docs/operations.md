@@ -399,12 +399,12 @@ orai role remove old                      # .orai/archive/old-<시각>/로 옮�
 ## job (테스트·빌드 실행)
 
 ```sh
-orai job run <task> [--timeout 60m] [--wait-timeout D]   # 현재 폴더의 mise task 하나
+orai job run <task> [--timeout 60m] [--wait-timeout D] [-- ARGS]   # 현재 폴더의 mise task 하나, -- 뒤는 task 인자
 orai job list
 orai job show <job-ID>
 ```
 
-- 프로젝트의 모든 worktree를 통틀어 job은 하나씩 돈다. task 이름은 `mise tasks ls`의 이름과 정확히 같아야 하고, 패턴·여러 task·추가 인자는 받지 않는다(종료 코드 2). 의존 task는 mise가 같은 job 안에서 돌린다.
+- 프로젝트의 모든 worktree를 통틀어 job은 하나씩 돈다. task 이름은 `mise tasks ls`의 이름과 정확히 같아야 하고, 패턴·여러 task는 받지 않는다(종료 코드 2). task 인자는 `--` 뒤에만 쓰고 그대로 넘긴다. 의존 task는 mise가 같은 job 안에서 돌린다.
 - 명령은 호출한 프로세스의 자식으로, 호출한 폴더와 권한에서 돈다. 표준 입력은 받지 않는다. 출력은 `.orai/jobs/<ID>/output.log`에 쓰면서 화면에 보여 준다.
 - 기다림: 앞 job의 Orai가 살아 있거나 실행 기한 안이면 끝날 때까지 기다린다. 앞 job이 이미 끝났거나 Orai 없이 기한을 넘겼는데 자리가 1분 넘게 잡혀 있으면 `wait_timeout`으로 끝나고 `lsof .orai/jobs/run.lock`으로 남은 프로세스를 찾으라고 알린다. Orai는 그 프로세스를 죽이지 않는다.
 - 결과: `passed`(0), `failed`, `changed`(실행 중 HEAD나 무시되지 않는 파일이 바뀜), `timeout`, `wait_timeout`, `interrupted`, `error`(1). 다시 실행하지 않는다. `list`와 `show`는 지금 그 worktree가 같은 코드인지 함께 보여 준다.

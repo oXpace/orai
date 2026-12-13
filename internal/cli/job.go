@@ -15,7 +15,7 @@ import (
 	"github.com/oXpace/orai/internal/runtime"
 )
 
-const jobHelp = `usage: orai job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--json]
+const jobHelp = `usage: orai job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--json] [-- ARGS...]
        orai job list [--json]
        orai job show <ID> [--json]
 
@@ -25,8 +25,10 @@ is kept with the code it ran on so other roles can read it.
 
   run <task>            run exactly that task (and what it depends on) from the mise
                         tasks of the current folder, then wait until it ends. No
-                        patterns, several tasks or extra arguments. Another running job
-                        is waited for, as long as it is alive or within its limit
+                        patterns or several tasks. Another running job is waited for,
+                        as long as it is alive or within its limit
+  -- ARGS...            pass everything after -- to the task unchanged (mise run <task>
+                        -- ARGS); the job records them
   --timeout D           limit of the run itself (default 60m), e.g. 10m
   --wait-timeout D      give up waiting for the slot after D (default: no limit)
   list                  every job of the project and its result
@@ -48,6 +50,9 @@ func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
 		}
 		action := o.args[0]
 		o.args = o.args[1:]
+		if o.dash > 0 {
+			o.dash-- // still counts the positionals before --
+		}
 		if action != "run" && (o.has("timeout") || o.has("wait-timeout")) {
 			return exitUsage, usagef("--timeout and --wait-timeout go with `orai job run`")
 		}
@@ -96,10 +101,15 @@ func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
 }
 
 func jobRun(p *project.Project, o options, stdout, stderr io.Writer) (int, error) {
-	if len(o.args) != 1 {
-		return exitUsage, usagef("usage: orai job run <task> (exactly one task name; no patterns or arguments)")
+	named := o.args
+	var taskArgs []string
+	if o.dash >= 0 {
+		named, taskArgs = o.args[:o.dash], o.args[o.dash:]
 	}
-	opt := job.Options{Task: o.args[0]}
+	if len(named) != 1 {
+		return exitUsage, usagef("usage: orai job run <task> [-- ARGS...] (exactly one task name; no patterns; arguments for the task go after --)")
+	}
+	opt := job.Options{Task: named[0], Args: taskArgs}
 	for name, target := range map[string]*time.Duration{"timeout": &opt.Timeout, "wait-timeout": &opt.WaitTimeout} {
 		if !o.has(name) {
 			continue
@@ -196,7 +206,11 @@ func jobLine(p *project.Project, v job.View) string {
 	if v.Role != "" {
 		who = " " + v.Role
 	}
-	line := fmt.Sprintf("%s  %-12s %s%s  %s  %s", v.ID, v.Status, v.Task, who, where, codeNote(v))
+	task := v.Task
+	if len(v.Args) > 0 {
+		task += " -- " + quoteArgs(v.Args)
+	}
+	line := fmt.Sprintf("%s  %-12s %s%s  %s  %s", v.ID, v.Status, task, who, where, codeNote(v))
 	if v.LockHeld && job.Terminal(v.Status) {
 		line += "  [what it started still holds the job slot]"
 	}
@@ -206,6 +220,9 @@ func jobLine(p *project.Project, v job.View) string {
 func printJobView(out io.Writer, p *project.Project, v job.View) {
 	fmt.Fprintf(out, "job %s: %s%s\n", v.ID, v.Status, jobDetail(&v.Record))
 	fmt.Fprintf(out, "  task:     %s\n", v.Task)
+	if len(v.Args) > 0 {
+		fmt.Fprintf(out, "  args:     %s\n", quoteArgs(v.Args))
+	}
 	if v.Role != "" {
 		fmt.Fprintf(out, "  role:     %s\n", v.Role)
 	}
@@ -253,4 +270,20 @@ func logTail(path string, n int) string {
 		return ""
 	}
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// quoteArgs shows task arguments as a shell would need them typed.
+func quoteArgs(args []string) string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		if a != "" && strings.IndexFunc(a, func(r rune) bool {
+			return !(r == '-' || r == '_' || r == '.' || r == '/' || r == '=' || r == ':' || r == ',' || r == '@' || r == '+' ||
+				(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'))
+		}) < 0 {
+			out[i] = a
+			continue
+		}
+		out[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+	}
+	return strings.Join(out, " ")
 }
