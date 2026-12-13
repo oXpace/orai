@@ -237,12 +237,16 @@ func TestInjectedMCPServersReachBothProviders(t *testing.T) {
 
 func TestFreshPromptBootstrapsOnceAndChannelFollowsProvider(t *testing.T) {
 	f := newFixture(t)
+	f.p.Config.Leader = "user"
+	if facts := roleFacts(f.p, f.p.Config.Roles["lead"]); facts != "역할 lead(codex) · 다른 역할 dev(claude) · 리더 user (정하기 어려운 것은 `decision`)" {
+		t.Fatalf("facts: %q", facts)
+	}
 	for _, name := range []string{"lead", "dev"} {
 		role := f.p.Config.Roles[name]
 		args, _ := ProviderArgs(f.p, role, "")
 		prompt := args[len(args)-1]
 		want := "Orai 역할 세션 · " + name + " · " + f.p.Name() + "\n프로젝트 폴더 " + f.p.Root + " · 역할 지침 " + role.Guide +
-			"\n받은편지함: 아직 없음\n`$orai` 스킬의 \"세션 시작\"을 따른다.\n"
+			"\n" + roleFacts(f.p, role) + "\n받은편지함: 아직 없음\n`$orai` 스킬의 \"세션 시작\"을 따른다.\n"
 		if prompt != want {
 			t.Fatalf("%s prompt:\n%s\nwant:\n%s", name, prompt, want)
 		}

@@ -197,7 +197,7 @@ orai run <role>
 | not-checked | 이 모드에서 일부러 실행하지 않음 (예: `--deep` 없이 의미 검색). 전체 상태에 영향 없음 |
 | unsupported | 설치된 버전에 필요한 기능이 없음 |
 
-생성 지침의 진단(`guidance`)은 `setup`의 계획을 그대로 세워, 스킬 파일과 AGENTS.md·역할 지침의 Orai 블록 가운데 없거나 이 버전이 만들 내용과 다른 것을 알린다. 아무것도 쓰지 않으며, 판정 기준이 `setup`과 같으므로 `setup` 직후에는 healthy다. 역할 지침은 블록 밖이 프로젝트 소유이고, 블록만 `setup`이 갱신한다.
+생성 지침의 진단(`guidance`)은 `setup`의 계획을 그대로 세워, 스킬 파일과 AGENTS.md의 Orai 블록 가운데 없거나 이 버전이 만들 내용과 다른 것, 역할 지침에 남은 이전 버전의 Orai 블록을 알린다. 아무것도 쓰지 않으며, 판정 기준이 `setup`과 같으므로 `setup` 직후에는 healthy다. 역할 지침은 프로젝트 소유다(2026-12-13 결정): Orai는 프리셋 예시를 한 번 쓸 뿐 고치지 않고, 역할 사실(이름, 다른 역할, 리더, 작업 폴더)은 세션 시작 문구로, 매 턴 규칙은 AGENTS.md 블록으로 준다.
 
 내장 검색의 진단은 문서 수와(`shelf`), QMD를 끈 뒤 남은 서버(PID 파일로만 보는 `shelf.server`), `--deep`의 smoke 문서 검색(`shelf.search`), 남아 있는 MCP 등록(`shelf.registration`)이다. QMD를 켰을 때의 shelf 진단은 원인별로 나눈다. 연결 거부, 샌드박스 접근 거부, 다른 프로젝트 서버, MCP handshake 실패, 빈 색인, embedding 미완료, vector 검색 실패, lex+vec·본문 조회 실패가 각각 다른 항목으로 보고된다. 색인이 선언과 다른 경우(`orai.toml`에서 지운 묶음이 남아 있음, 두 묶음이 같은 문서를 덮음)는 `shelf.collections`로, 선언한 폴더 설명이 색인과 다른 경우는 `shelf.context`로(설명을 선언한 프로젝트에만 나오고, 엔진에 물어볼 수 없으면 not-checked다), 프로젝트 MCP 설정의 주소 불일치는 `shelf.registration`으로 보고한다. 기본 doctor는 모델을 불러오지 않으므로 의미 검색 항목을 not-checked로 표시한다. not-checked는 검증했다는 뜻이 아니지만, 문제로 세지도 않는다. 의미 검색까지 확인하려면 `--deep`을 쓴다. 한 환경(예: 샌드박스 밖)에서 성공했다고 다른 환경에서도 성공했다고 확대하지 않는다.
 

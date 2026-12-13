@@ -1,7 +1,6 @@
 package scaffold_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,75 +10,65 @@ import (
 	"github.com/oXpace/orai/internal/scaffold"
 )
 
-// guideBlock is the Orai block of a guide in a project made with the manager-engineer
-// preset, whose orai.toml names the user as the leader.
-func guideBlock() string {
-	m := scaffold.Markers["md"]
-	return m.Begin + "\n" + strings.TrimRight(scaffold.RoleBlock("user"), "\n") + "\n" + m.End + "\n"
-}
-
-// A new guide carries the Orai block once, after the project's part.
-func TestNewGuideCarriesTheOraiBlock(t *testing.T) {
+// 시나리오: 프리셋 예시 지침 / 역할만 더한다
+// A preset writes its example guides once, without any Orai block; a plain role gets
+// no guide at all and no `guide` key.
+func TestOraiWritesNoBlockIntoRoleGuides(t *testing.T) {
 	root := resolvePath(t, t.TempDir())
 	actions, _ := mustPlan(t, root, "manager-engineer", scaffold.DefaultBranch)
 	mustApply(t, root, actions)
 	for _, name := range []string{"manager", "engineer"} {
 		data, err := os.ReadFile(filepath.Join(root, ".agents/roles", name+".md"))
-		if err != nil {
-			t.Fatal(err)
+		if err != nil || strings.Contains(string(data), "orai:begin") || strings.Contains(string(data), "{{") || strings.Contains(string(data), "channel_ready") {
+			t.Errorf("%s.md: %v\n%s", name, err, data)
 		}
-		if !strings.HasSuffix(string(data), guideBlock()) || strings.Count(string(data), scaffold.Markers["md"].End) != 1 {
-			t.Errorf("%s.md does not end with exactly one Orai block:\n%s", name, data)
-		}
+	}
+	plain := resolvePath(t, t.TempDir())
+	actions, err := planRoles(t, plain, "lead=codex", "dev=claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, plain, actions)
+	if _, err := os.Stat(filepath.Join(plain, ".agents/roles")); err == nil {
+		t.Error("a plain role got a guide")
+	}
+	if toml, _ := os.ReadFile(filepath.Join(plain, "orai.toml")); strings.Contains(string(toml), "guide = ") {
+		t.Errorf("orai.toml names a guide:\n%s", toml)
 	}
 }
 
-// 시나리오: 블록이 낡았다
-func TestOnlyTheGuideBlockIsRefreshed(t *testing.T) {
+// 시나리오: 예전 블록을 걷어낸다
+func TestTheOldGuideBlockIsTakenOutWithABackup(t *testing.T) {
 	root := resolvePath(t, t.TempDir())
 	actions, _ := mustPlan(t, root, "manager-engineer", scaffold.DefaultBranch)
 	mustApply(t, root, actions)
 	path := filepath.Join(root, ".agents/roles/engineer.md")
 	m := scaffold.Markers["md"]
-	own := "# engineer\n\n## 책임\n\n- 이 프로젝트가 쓴 책임\n\n"
-	after := "\n## 끝\n\n프로젝트가 블록 뒤에 쓴 절\n"
-	old := own + m.Begin + "\n이전 버전의 협업 수칙\n" + m.End + "\n" + after
-	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	own := "# engineer\n\n## 책임\n\n- 이 프로젝트가 쓴 책임\n"
+	after := "## 끝\n\n프로젝트가 블록 뒤에 쓴 절\n"
+	os.WriteFile(path, []byte(own+"\n"+m.Begin+"\n이전 버전의 협업 수칙\n"+m.End+"\n\n"+after), 0o644)
 
 	actions, _ = mustPlan(t, root, "minimal", scaffold.DefaultBranch)
 	action := findAction(actions, path)
-	if action == nil || !strings.HasPrefix(action.Description, "Update the Orai block in") || !action.Backup {
+	if action == nil || !strings.HasPrefix(action.Description, "Remove the Orai block from") || !action.Backup {
 		t.Fatalf("action for the guide = %+v", action)
 	}
-	mustApply(t, root, actions)
-	data, _ := os.ReadFile(path)
-	if want := own + guideBlock() + after; string(data) != want {
-		t.Fatalf("guide =\n%s\nwant\n%s", data, want)
+	if c := scaffold.Diagnose(root); !strings.Contains(c.Reason, ".agents/roles/engineer.md") {
+		t.Fatalf("doctor does not name the guide: %+v", c)
 	}
+	mustApply(t, root, actions)
+	if data, _ := os.ReadFile(path); string(data) != own+"\n"+after {
+		t.Fatalf("guide =\n%q\nwant\n%q", data, own+"\n"+after)
+	}
+	if actions, _ = mustPlan(t, root, "minimal", scaffold.DefaultBranch); findAction(actions, path) != nil {
+		t.Fatal("the guide is planned again")
+	}
+	// A guide with only the block at its end keeps what was before it.
+	os.WriteFile(path, []byte(own+"\n"+m.Begin+"\nx\n"+m.End+"\n"), 0o644)
 	actions, _ = mustPlan(t, root, "minimal", scaffold.DefaultBranch)
-	if findAction(actions, path) != nil {
-		t.Fatal("a current guide is planned again")
-	}
-}
-
-func TestBrokenGuideBlockIsAConflict(t *testing.T) {
-	root := resolvePath(t, t.TempDir())
-	actions, _ := mustPlan(t, root, "manager-engineer", scaffold.DefaultBranch)
 	mustApply(t, root, actions)
-	path := filepath.Join(root, ".agents/roles/manager.md")
-	broken := "# manager\n" + scaffold.Markers["md"].Begin + "\nno end\n"
-	if err := os.WriteFile(path, []byte(broken), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, _, err := scaffold.Plan(root, scaffold.Options{})
-	var conflict *scaffold.Conflict
-	if !errors.As(err, &conflict) || !strings.Contains(err.Error(), ".agents/roles/manager.md") {
-		t.Fatalf("err = %v, want a conflict naming the guide", err)
-	}
-	if data, _ := os.ReadFile(path); string(data) != broken {
-		t.Fatal("the broken guide was changed")
+	if data, _ := os.ReadFile(path); string(data) != own {
+		t.Fatalf("guide =\n%q", data)
 	}
 }
 
@@ -96,7 +85,7 @@ func TestDiagnoseReportsStaleGuidanceWithoutFixingIt(t *testing.T) {
 	older := strings.Replace(scaffold.Template("skill-roles.md"), "## 기본 흐름", "## 예전 절", 1)
 	guide := filepath.Join(root, ".agents/roles/engineer.md")
 	data, _ := os.ReadFile(guide)
-	olderGuide := strings.Replace(string(data), guideBlock(), scaffold.Markers["md"].Begin+"\n예전 블록\n"+scaffold.Markers["md"].End+"\n", 1)
+	olderGuide := string(data) + "\n" + scaffold.Markers["md"].Begin + "\n예전 블록\n" + scaffold.Markers["md"].End + "\n"
 	for path, text := range map[string]string{skill: older, guide: olderGuide} {
 		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -133,7 +122,7 @@ func TestSharedGuideIsPlannedOnceAndGeneratedFilesAreNotGuides(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(root, "orai.toml"), []byte(shared), 0o644)
-	os.WriteFile(filepath.Join(root, "docs/dev.md"), []byte("# dev\n"), 0o644)
+	os.WriteFile(filepath.Join(root, "docs/dev.md"), []byte("# dev\n\n"+scaffold.Markers["md"].Begin+"\nold\n"+scaffold.Markers["md"].End+"\n"), 0o644)
 	actions, _ := mustPlan(t, root, "minimal", scaffold.DefaultBranch)
 	count := 0
 	for _, a := range actions {

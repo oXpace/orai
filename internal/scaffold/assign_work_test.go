@@ -14,7 +14,6 @@ func TestRoleGuidesSayWhoAssignsChanges(t *testing.T) {
 	for name, want := range map[string]string{
 		"manager.md":  "change를 맡기는 일은 이 역할이 한다",
 		"engineer.md": "change는 `{{manager}}` 역할에게서 받는다",
-		"role.md":     "(change를 다른 역할에 맡기는지, 누구에게서 받는지)",
 	} {
 		if !strings.Contains(scaffold.Template(name), want) {
 			t.Errorf("%s lacks %q", name, want)
@@ -39,31 +38,9 @@ func TestManagerEngineerPresetNamesTheLeader(t *testing.T) {
 		}
 		toml, _ := os.ReadFile(filepath.Join(root, "orai.toml"))
 		data, err := os.ReadFile(filepath.Join(root, ".agents/roles/manager.md"))
-		if err != nil || !strings.Contains(string(toml), "leader = \""+leader+"\"") ||
-			!strings.Contains(string(data), "리더는 `"+leader+"`다") || strings.Contains(string(data), "{{") {
+		if err != nil || !strings.Contains(string(toml), "leader = \""+leader+"\"") || strings.Contains(string(data), "{{") {
 			t.Errorf("%s: orai.toml\n%s\nmanager guide: %v\n%s", preset, toml, err, data)
 		}
-	}
-}
-
-// 시나리오: 리더를 바꾼다
-func TestChangingTheLeaderUpdatesTheGuideBlocks(t *testing.T) {
-	root := resolvePath(t, t.TempDir())
-	actions, _ := mustPlan(t, root, "manager-engineer", scaffold.DefaultBranch)
-	mustApply(t, root, actions)
-	guide := filepath.Join(root, ".agents/roles/engineer.md")
-	own := "# engineer\n\n프로젝트가 쓴 내용\n\n"
-	data, _ := os.ReadFile(guide)
-	text := own + string(data)[strings.Index(string(data), scaffold.Markers["md"].Begin):]
-	os.WriteFile(guide, []byte(text), 0o644)
-	config := filepath.Join(root, "orai.toml")
-	toml, _ := os.ReadFile(config)
-	os.WriteFile(config, []byte(strings.Replace(string(toml), "leader = \"user\"", "leader = \"engineer\"", 1)), 0o644)
-	actions, _ = mustPlan(t, root, "minimal", scaffold.DefaultBranch)
-	mustApply(t, root, actions)
-	data, _ = os.ReadFile(guide)
-	if !strings.HasPrefix(string(data), own) || !strings.Contains(string(data), "리더는 `engineer`다") || strings.Contains(string(data), "리더는 `user`다") {
-		t.Fatalf("guide:\n%s", data)
 	}
 }
 
@@ -89,7 +66,7 @@ func TestNoLeaderKeyMeansNoLeaderLine(t *testing.T) {
 	actions, _ = mustPlan(t, root, "minimal", scaffold.DefaultBranch)
 	mustApply(t, root, actions)
 	data, _ = os.ReadFile(guide)
-	if strings.Contains(string(data), "리더는 `") || !strings.Contains(string(data), "리더(`lead`)") {
+	if !strings.Contains(string(data), "리더(`lead`)") {
 		t.Fatalf("guide:\n%s", data)
 	}
 	if c := scaffold.Diagnose(root); !strings.Contains(c.NextAction, "leader = ") {

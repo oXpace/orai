@@ -95,20 +95,23 @@ roles:
                         .miserc.local.toml there selecting the mise environment NAME
                         (mise.NAME.toml, created when the project uses mise).
                         Works on an existing project too: new roles are added to
-                        orai.toml with a guide in .agents/roles/NAME.md.
+                        orai.toml. A role's guide is the project's to write (point
+                        guide = "..." at it); Orai never writes into one, and tells
+                        each session its role, the other roles and the leader.
   --local               Declare the roles of this run in orai.local.toml instead, so
                         they exist on this computer only (see below).
   --preset manager-engineer
                         Shorthand for --role manager=codex --role engineer=claude,
-                        with guides written for that pair. Default: minimal (no roles).
+                        with example guides written once for that pair. Default:
+                        minimal (no roles).
   --preset manager-engineer:manager=pm,engineer=staff
                         The same pair under your own role names. The guides refer
                         to each other by those names.
   --preset manager-engineer:leader=lead
                         The leader (who sets specs and takes the decisions the pair
                         cannot) is the user by default, or a role you declare. A new
-                        orai.toml writes it as leader = "...". Every role guide's Orai
-                        block names it: change leader and run setup to update them.
+                        orai.toml writes it as leader = "...". Role sessions are told
+                        the leader when they open.
 
 shared and local settings:
   orai.toml             what the project shares, committed: collections, contexts,

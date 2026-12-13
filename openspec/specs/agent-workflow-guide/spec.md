@@ -32,11 +32,11 @@ setup이 생성하고 최신으로 유지하는 안내가 어느 역할에게나
 - **THEN** `x-after`와 보관된 뒤에 맡긴다는 규칙이 있다
 
 ### Requirement: 맡길 권한은 역할 지침에 둔다
-change를 누가 맡기는지는 Orai 스킬이 아니라 생성되는 역할 지침 템플릿에 적어야 한다(SHALL).
+change를 누가 맡기는지는 Orai 스킬이 아니라 프로젝트의 역할 지침에 적어야 한다(SHALL). 프리셋 예시 지침은 그 자리를 보여 준다.
 
 #### Scenario: 역할 지침
-- **WHEN** manager, engineer, 일반 역할의 지침 템플릿을 읽는다
-- **THEN** 각각 change를 맡기는지, 누구에게서 받는지, 또는 프로젝트가 정할 자리가 있다
+- **WHEN** manager, engineer 예시 지침 템플릿을 읽는다
+- **THEN** 각각 change를 맡기는지, 누구에게서 받는지가 있다
 
 ### Requirement: 기획, 설계, 검증의 기록 위치를 나눈다
 안내는 스펙에 요구와 동작 계약만, change에 설계·기술 결정과 구현 단계만 적고, 실검증·재검증·테스트 보강·버그는 프로젝트의 이슈 트래커에 두게 해야 한다(SHALL). 생성되는 OpenSpec 시작 규칙은 검증과 테스트를 tasks의 항목으로 요구하지 않아야 한다(MUST).
@@ -50,7 +50,7 @@ change를 누가 맡기는지는 Orai 스킬이 아니라 생성되는 역할 �
 - **THEN** 설계와 구현 단계만 적고 검증은 이슈로 보내라는 규칙이 있다
 
 ### Requirement: 낡은 생성 파일을 알린다
-`orai doctor`는 AGENTS 블록, 스킬 파일, 역할 지침의 Orai 블록이 없거나 실행 중인 Orai가 생성할 내용과 다르면 degraded와 `orai setup`을 알려야 한다(SHALL). doctor는 파일을 고치지 않아야 한다(MUST).
+`orai doctor`는 AGENTS 블록과 스킬 파일이 없거나 실행 중인 Orai가 생성할 내용과 다르거나, 역할 지침에 이전 버전의 Orai 블록이 남아 있으면 degraded와 `orai setup`을 알려야 한다(SHALL). doctor는 파일을 고치지 않아야 한다(MUST).
 
 #### Scenario: Orai를 올린 뒤
 - **GIVEN** 이전 버전이 만든 스킬 파일이 있다
@@ -61,19 +61,6 @@ change를 누가 맡기는지는 Orai 스킬이 아니라 생성되는 역할 �
 - **GIVEN** 방금 `orai setup`을 실행했다
 - **WHEN** `orai doctor`를 실행한다
 - **THEN** 그 항목이 healthy다
-
-### Requirement: 역할 지침의 Orai 블록만 갱신한다
-`orai setup`은 역할 지침의 Orai 관리 블록을 만들거나 최신 내용으로 바꾸고, 블록 밖의 내용은 바꾸지 않아야 한다(SHALL). 블록 표식이 깨졌거나 중복되면 그 파일을 고치지 않고 충돌로 알려야 한다(MUST).
-
-#### Scenario: 블록이 없는 기존 지침
-- **GIVEN** 블록 없는 역할 지침이 있다
-- **WHEN** `orai setup`을 실행한다
-- **THEN** 기존 내용은 그대로이고 끝에 블록이 더해지며 백업이 남는다
-
-#### Scenario: 블록이 낡았다
-- **GIVEN** 이전 버전의 블록과 프로젝트가 쓴 책임 절이 있다
-- **WHEN** `orai setup`을 실행한다
-- **THEN** 블록만 바뀌고 책임 절은 그대로다
 
 ### Requirement: 기본 역할 흐름을 안내한다
 안내는 리더, 매니저, 엔지니어의 기본 흐름을 정해야 한다(SHALL). 리더는 change에 흐름·기능·확인할 사항을 정하고, 매니저는 엔지니어에게 `orai todo`로 배정한다. 엔지니어는 기술 설계와 테스트 설계, 실패하는 테스트를 커밋해 `orai review`로 매니저에게 검토받은 뒤 구현하고, 독립된 task는 서브에이전트에 나눠 맡길 수 있다. 매니저는 완료 회신을 시나리오와 확인 사항마다 검수하고, 검수가 끝나면 직접 병합하고 보관한 뒤 리더에게 회신한다.
@@ -108,26 +95,26 @@ change를 누가 맡기는지는 Orai 스킬이 아니라 생성되는 역할 �
 - **THEN** `decision` kind, `decision/<주제>` thread, 질문·선택지·추천·기본값·되돌릴 수 있나 틀이 있다
 
 ### Requirement: 리더는 기본으로 사용자다
-`manager-engineer` 프리셋은 리더 자리를 사용자 메일함 `user`로 두고, `--preset manager-engineer:leader=<역할>`이면 그 이름으로 두어야 한다(SHALL). 그 역할은 따로 선언한다. 리더 이름은 프리셋의 다른 역할과 같을 수 없다(MUST). setup은 그 값을 `orai.toml`의 `leader`에 적고, `leader`가 있으면 모든 역할 지침의 Orai 블록에 리더 줄을 두어 `orai setup`마다 그 값으로 갱신해야 한다(SHALL). `leader`가 없으면 블록에 리더 줄을 넣지 않는다.
+`manager-engineer` 프리셋은 리더 자리를 사용자 메일함 `user`로 두고, `--preset manager-engineer:leader=<역할>`이면 그 이름으로 두어야 한다(SHALL). 그 역할은 따로 선언한다. 리더 이름은 프리셋의 다른 역할과 같을 수 없다(MUST). setup은 그 값을 `orai.toml`의 `leader`에 적고, 역할 세션은 세션 시작 문구로 리더를 안다. `leader`가 없으면 리더를 알리지 않는다.
 
 #### Scenario: 리더는 기본으로 사용자다
 - **WHEN** `orai setup --preset manager-engineer`를 실행한다
-- **THEN** `orai.toml`의 `leader`가 `user`이고 manager 지침 블록의 리더가 `user`다
+- **THEN** `orai.toml`의 `leader`가 `user`다
 
 #### Scenario: 리더를 역할로 바꾼다
 - **GIVEN** `lead` 역할을 따로 선언한다
 - **WHEN** `orai setup --preset manager-engineer:leader=lead`를 실행한다
-- **THEN** manager 지침 블록의 리더가 `lead`다
+- **THEN** `orai.toml`의 `leader`가 `lead`다
 
 #### Scenario: 리더를 바꾼다
-- **GIVEN** `leader = "lead"`로 만든 프로젝트에서 `orai.toml`의 `leader`를 `user`로 고쳤다
-- **WHEN** `orai setup`을 실행한다
-- **THEN** 역할 지침 블록의 리더가 `user`이고 블록 밖 내용은 그대로다
+- **GIVEN** `orai.toml`의 `leader`를 `user`로 고쳤다
+- **WHEN** 역할의 새 대화를 시작한다
+- **THEN** 세션 시작 문구의 리더가 `user`다
 
 #### Scenario: leader가 없는 기존 프로젝트
-- **GIVEN** 0.8로 만든 manager 지침이 있고 `orai.toml`에 `leader`가 없다
-- **WHEN** `orai setup`을 실행한다
-- **THEN** 블록에 리더 줄이 생기지 않는다
+- **GIVEN** 0.8로 만든 manager 지침이 리더를 본문에 적었고 `orai.toml`에 `leader`가 없다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** `leader` 키를 더하라는 선택 안내가 있다
 
 ### Requirement: 겹치는 외부 지침을 알린다
 `orai doctor`와 `orai setup`의 진단은 프로젝트와 사용자 폴더에서 Orai의 안내와 겹치는 다른 도구의 지침(CodeGraph 지시 블록, CodeGraph를 부르는 UserPromptSubmit 훅, AMQ 스킬)을 찾아 위치와 지우는 방법을 알려야 한다(SHALL). OpenSpec 스킬은 OpenSpec의 것이므로 겹침으로 알리지 않아야 한다(MUST NOT). 그 파일은 대화형 `orai setup`에서 사용자가 항목별로 고르고 진행을 확인했을 때, 또는 `orai setup --apply`로 이름 붙여 골랐을 때만 백업한 뒤 바꿔야 한다(MUST). doctor와 `--apply` 없는 비대화형 setup은 바꾸지 않는다. doctor의 안내는 터미널에서 `orai setup`을 실행하면 정리할 수 있다고 알려야 한다(SHALL).
@@ -151,12 +138,12 @@ change를 누가 맡기는지는 Orai 스킬이 아니라 생성되는 역할 �
 `orai setup`은 공유 설정(`orai.toml`)에 선언된 역할의 지침을 git에서 빼지 않아야 하고(MUST), 이 컴퓨터의 설정(`orai.local.toml`)에만 선언된 역할의 지침은 저장소의 로컬 exclude로 빼야 한다(SHALL). 추적되지 않은 공유 역할 지침이 있으면 경로와 커밋 방법을 알리되 커밋하지 않아야 한다(MUST).
 
 #### Scenario: 새 프로젝트
-- **GIVEN** `orai.toml`에 역할 `engineer`가 선언된 git 저장소
-- **WHEN** `orai setup`을 실행한다
+- **GIVEN** git 저장소
+- **WHEN** `orai setup --preset manager-engineer`를 실행한다
 - **THEN** `.agents/roles/engineer.md`가 git에서 무시되지 않고, setup 출력이 그 경로를 커밋하라고 알린다
 
 #### Scenario: 이 컴퓨터에만 있는 역할
-- **GIVEN** `orai.local.toml`에만 역할 `scratch`가 있다
+- **GIVEN** `orai.local.toml`에만 역할 `scratch`가 있고 `guide = ".agents/roles/scratch.md"`다
 - **WHEN** `orai setup`을 실행한다
 - **THEN** `.agents/roles/scratch.md`는 `.git/info/exclude`의 Orai 블록으로 무시되고 `.agents/.gitignore`에는 없다
 
@@ -207,7 +194,7 @@ change를 누가 맡기는지는 Orai 스킬이 아니라 생성되는 역할 �
 - **THEN** 받은 요청마다 다음 메시지를 `orai inbox --open`으로 확인하라는 항목과 보낸 것이 수락뿐인 요청이 없어야 한다는 항목이 있다
 
 #### Scenario: 역할 지침 블록
-- **WHEN** `orai setup`이 쓴 역할 지침의 Orai 블록을 읽는다
+- **WHEN** `orai setup`이 쓴 AGENTS.md의 Orai 블록을 읽는다
 - **THEN** `references/roles.md`를 따르라는 지시와 수락 회신만 보내고 턴을 끝내지 말라는 지시가 있다
 
 ### Requirement: 실행하지 않은 확인은 통과로 세지 않는다
@@ -218,7 +205,7 @@ change를 누가 맡기는지는 Orai 스킬이 아니라 생성되는 역할 �
 - **THEN** 건너뛴 확인을 통과로 세지 말고 `미검증(<이유>)`으로 적으라는 지시가 있다
 
 ### Requirement: Orai 스킬은 OpenSpec 단계 요청을 가로채지 않는다
-Orai 스킬은 OpenSpec 단계의 절차를 담지 않고 OpenSpec 스킬과 `openspec instructions` 출력을 따르게 해야 한다(SHALL). Orai 스킬의 description은 OpenSpec과 그 단계 이름을 담지 않아야 한다(MUST). 스킬은 OpenSpec 스킬이 사용자에게 묻거나 기다리라고 하는 곳(고를 change, 막힘, 계획 승인, 보관 확인)마다 역할 세션에서 보낼 Orai 메시지를 표로 정해야 한다(SHALL). 역할 지침의 Orai 블록은 어떤 스킬이 사용자에게 묻고 기다리라고 해도 역할 세션에서는 Orai 메시지(`question`, `decision`)로 보내고 기다리지 않는다고 알려야 한다(SHALL).
+Orai 스킬은 OpenSpec 단계의 절차를 담지 않고 OpenSpec 스킬과 `openspec instructions` 출력을 따르게 해야 한다(SHALL). Orai 스킬의 description은 OpenSpec과 그 단계 이름을 담지 않아야 한다(MUST). 스킬은 OpenSpec 스킬이 사용자에게 묻거나 기다리라고 하는 곳(고를 change, 막힘, 계획 승인, 보관 확인)마다 역할 세션에서 보낼 Orai 메시지를 표로 정해야 한다(SHALL). AGENTS.md의 Orai 블록은 어떤 스킬이 사용자에게 묻고 기다리라고 해도 역할 세션에서는 Orai 메시지(`question`, `decision`)로 보내고 기다리지 않는다고 알려야 한다(SHALL).
 
 #### Scenario: 단계 요청은 OpenSpec 스킬로 간다
 - **WHEN** 생성된 `SKILL.md`의 description을 읽는다
@@ -233,7 +220,7 @@ Orai 스킬은 OpenSpec 단계의 절차를 담지 않고 OpenSpec 스킬과 `op
 - **THEN** `openspec archive`를 `--yes`로 실행하라는 지시가 없다(보관 절차는 OpenSpec 스킬이 정한다)
 
 #### Scenario: 묻기는 메시지로
-- **WHEN** 생성된 `SKILL.md`의 "OpenSpec과 함께"와 역할 지침의 Orai 블록을 읽는다
+- **WHEN** 생성된 `SKILL.md`의 "OpenSpec과 함께"와 AGENTS.md의 Orai 블록을 읽는다
 - **THEN** 네 경우마다 보낼 메시지가 있는 표가 있고, 블록에 스킬이 묻고 기다리라고 해도 묻지 않고 Orai 메시지로 보낸다는 줄이 있다
 
 ### Requirement: 스킬은 메시지·찾기·job·진단을 담는다
@@ -259,3 +246,19 @@ Orai 스킬은 OpenSpec 단계의 절차를 담지 않고 OpenSpec 스킬과 `op
 - **GIVEN** 생성 표식이 없는 `references/workflow.md`
 - **WHEN** `orai setup`을 실행한다
 - **THEN** 파일이 그대로다
+
+### Requirement: Orai는 역할 지침에 쓰지 않는다
+`orai setup`은 역할 지침을 만들거나 고치지 않아야 한다(MUST). `--role`로 더한 역할에는 지침 파일도 `guide` 키도 만들지 않는다. 예외는 `--preset`이 그 역할을 더할 때 한 번 만드는 예시 지침이다. 이전 버전이 지침 끝에 넣은 Orai 블록은 백업한 뒤 블록만 걷어내야 한다(SHALL). 매 턴 지킬 규칙은 AGENTS.md의 Orai 블록에 둔다.
+
+#### Scenario: 역할만 더한다
+- **WHEN** `orai setup --role lead=codex --role dev=claude`
+- **THEN** `.agents/roles/`가 생기지 않고 `orai.toml`에 `guide`가 없다
+
+#### Scenario: 프리셋 예시 지침
+- **WHEN** `orai setup --preset manager-engineer`
+- **THEN** manager·engineer 지침이 생기고 Orai 블록과 `channel_ready` 절이 없다
+
+#### Scenario: 예전 블록을 걷어낸다
+- **GIVEN** 지침 끝에 이전 버전의 Orai 블록이 있다
+- **WHEN** `orai doctor` 뒤 `orai setup`
+- **THEN** doctor는 그 지침을 낡은 생성 파일로 알리고, setup은 원본을 백업한 뒤 블록만 지우며 다음 setup은 그 파일을 계획하지 않는다
