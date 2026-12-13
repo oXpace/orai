@@ -205,7 +205,7 @@ Orai는 안내를 내는 스트림(실행 안내는 stderr, 항목표는 stdout)
 #### Scenario: 멈춘 역할
 - **GIVEN** 이어갈 수 있는 멈춘 역할
 - **WHEN** `orai status <역할>`을 실행한다
-- **THEN** 상태에 `멈춤 · 이어가기: orai <역할>`이 나오고 알림은 `-`로 나온다
+- **THEN** 상태에 `멈춤 · 이어가기: orai <역할>`이 나오고 알림은 `-`로 나온다. Codex 역할에 hook 실행 기록이 있으면 알림은 `마지막 hook 실행 <경과> 전 (신뢰 상태: orai doctor)`이다
 
 #### Scenario: 이어갈 수 없는 멈춘 역할
 - **GIVEN** 재개 판정이나 작업 폴더 검사를 통과하지 못하는 멈춘 역할
@@ -331,3 +331,80 @@ Orai가 provider에 넘기는 SessionStart hook 명령은 실행 파일 경로, 
 - **GIVEN** 같은 역할을 `fg`로 되살렸다
 - **WHEN** `orai status --json`을 실행한다
 - **THEN** `suspended`가 없고 알림 준비 판정은 이전과 같다
+
+### Requirement: 세션 문맥은 답할 요청 수를 알린다
+SessionStart hook이 넣는 재개 문맥과 clear 문맥은 받은 열린 요청(`orai inbox --open`의 판정, 이 컴퓨터의 처리 표시 포함)이 있으면 `답할 요청 N건: orai inbox --open`을 알려야 한다(SHALL). 열린 요청을 읽지 못하면 0건처럼 아무것도 알리지 않는 대신 확인하지 못했다고 알려야 한다(MUST). 메시지를 받지 않는다.
+
+#### Scenario: 답하지 않은 요청이 있는 재개
+- **GIVEN** 역할이 받은 question 하나와 todo 하나를 읽었지만 답하지 않았다
+- **WHEN** 재개 문맥과 clear 문맥을 만든다
+- **THEN** 두 문맥에 `답할 요청 2건: orai inbox --open`이 있다
+
+#### Scenario: 메일함을 읽지 못한다
+- **GIVEN** 역할의 처리 표시 파일이 깨져 열린 요청을 판정할 수 없다
+- **WHEN** 재개 문맥을 만든다
+- **THEN** 문맥에 `답할 요청을 확인하지 못함`과 `orai inbox --open`이 있다
+
+### Requirement: 시작 프롬프트는 턴을 끝낼 조건을 알린다
+역할 세션을 새로 열거나 다시 열 때 provider에게 주는 프롬프트는 턴을 끝내기 전에 `orai inbox --open`으로 받은 요청마다 다음 메시지를 보냈는지 확인하라고 알려야 한다(SHALL). 새로 여는 프롬프트는 받은 요청을 수락 회신만 보내고 끝내지 말고 같은 턴에 다음 단계로 이어가라고 알려야 한다(MUST).
+
+#### Scenario: 새 세션의 프롬프트
+- **WHEN** 역할 세션을 새로 연다
+- **THEN** 프롬프트에 수락만 보내고 끝내지 말라는 단계와 턴을 끝내기 전에 `orai inbox --open`으로 확인하라는 단계가 있다
+
+#### Scenario: 다시 연 세션의 프롬프트
+- **WHEN** 저장된 역할 세션을 다시 연다
+- **THEN** 프롬프트에 턴을 끝내기 전에 `orai inbox --open`으로 확인하라는 단계가 있고, 프롬프트는 여전히 짧다
+
+### Requirement: hook 실행을 실행과 따로 기록한다
+SessionStart hook이 역할을 캡처하면 그 시각과 처리한 orai 버전을 역할별 기록(`.orai/roles/<역할>.hook.json`)에 남겨야 한다(SHALL). 이 기록은 새 실행과 `--fresh`에 지워지지 않는다. `orai status`는 멈춘 Codex 역할에 마지막 hook 실행 시각을 보인다.
+
+#### Scenario: 캡처한 뒤 멈춘 Codex 역할
+- **GIVEN** Codex 역할 lead의 hook이 2시간 전에 캡처했고 지금은 멈춰 있다
+- **WHEN** `orai status lead`
+- **THEN** 알림 칸에 `마지막 hook 실행 2시간 전 (신뢰 상태: orai doctor)`가 보인다
+
+### Requirement: Codex hook 신뢰 상태를 진단한다
+`orai doctor`는 이 컴퓨터에서 실행한 Codex 역할이 있으면 Codex app-server의 `hooks/list`로 Orai SessionStart hook의 신뢰 상태를 물어 `hook.codex`로 보여야 한다(SHALL). 판정은 Orai hook 명령과 같은 항목만 본다. trusted·managed는 healthy, untrusted·modified는 degraded와 "다음에 Codex 역할을 열 때 `/hooks`에서 신뢰"를 다음 단계로 보인다. 묻지 못하거나 답을 읽지 못하면 신뢰됨으로 보이지 않고 알 수 없다고(unknown) 기록된 마지막 hook 실행 시각을 보여야 한다(MUST).
+
+#### Scenario: 신뢰가 필요하다
+- **GIVEN** Codex가 Orai hook을 modified로 답한다
+- **WHEN** `orai doctor`
+- **THEN** `hook.codex`는 degraded이고 다음 단계에 `/hooks`가 있다
+
+#### Scenario: 묻지 못했다
+- **GIVEN** app-server가 5초 안에 답하지 않는다
+- **WHEN** `orai doctor`
+- **THEN** `hook.codex`는 not-checked "unknown"이고 마지막 hook 실행 시각을 함께 보인다
+
+#### Scenario: 실행한 Codex 역할이 없다
+- **GIVEN** Codex 역할을 선언만 하고 이 컴퓨터에서 실행하지 않았다
+- **WHEN** `orai doctor`
+- **THEN** app-server를 띄우지 않고 `hook.codex`는 not-checked다
+
+#### Scenario: 사람의 다른 hook
+- **GIVEN** 같은 폴더에 신뢰하지 않은 사람의 SessionStart hook이 있고 Orai hook은 trusted다
+- **WHEN** 신뢰 상태를 판정한다
+- **THEN** 결과는 trusted다
+
+### Requirement: 역할 지침 사본이 추적 브랜치와 다르면 알린다
+`orai doctor`는 역할 지침 파일을 추적 브랜치(`@{u}`)의 같은 경로와 마지막 fetch 기준으로 비교해, 추적 브랜치가 바뀐 경우(뒤처짐)와 프로젝트 폴더에서 바뀐 경우(로컬 수정)를 구분해 보여야 한다(SHALL). 뒤처지거나 로컬 수정이 있으면 `orai status`의 `지침` 칸과 SessionStart 안내(재개·clear 문맥)에 한 줄을 보인다. fetch·pull은 하지 않는다. 비교할 수 없으면(저장소 아님, 추적 브랜치 없음, git이 추적하지 않는 파일) 최신으로 보이지 않아야 한다(MUST): doctor는 비교하지 못했다고 보이고, status와 세션 안내에는 아무것도 붙이지 않는다.
+
+#### Scenario: worktree에서 고쳐 올렸다
+- **GIVEN** 역할 지침을 다른 체크아웃에서 고쳐 추적 브랜치에 올렸고, 프로젝트 폴더는 fetch만 했다
+- **WHEN** `orai doctor`, `orai status <역할>`, 역할 세션 재개
+- **THEN** doctor는 degraded "is behind origin/trunk (as of the last fetch)"와 `git pull` 안내를, status는 `지침` 칸 "origin/trunk보다 뒤처짐 (마지막 fetch 기준)"을, 세션 문맥은 같은 한 줄을 보인다
+
+#### Scenario: 프로젝트 폴더를 갱신했다
+- **WHEN** 프로젝트 폴더를 추적 브랜치로 갱신한 뒤 다시 본다
+- **THEN** 표시가 사라진다
+
+#### Scenario: 프로젝트 폴더에서 고쳤다
+- **GIVEN** 프로젝트 폴더의 지침을 고치고 올리지 않았다
+- **WHEN** `orai doctor`
+- **THEN** 로컬 수정(has local changes)을 보이고 뒤처짐으로 보이지 않는다
+
+#### Scenario: 비교할 수 없다
+- **GIVEN** 프로젝트가 git 저장소가 아니다
+- **WHEN** `orai doctor`와 역할 세션 재개
+- **THEN** doctor는 not-checked(was not compared)이고, 세션 문맥에는 지침 줄이 없다

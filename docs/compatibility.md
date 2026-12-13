@@ -65,7 +65,7 @@ Orai는 서버와 provider 사이에 끼지 않으므로 MCP로는 이 차이를
 
 ### AMQ (선택, 필요 없음)
 
-0.2.0부터 Orai는 메일함을 직접 관리하므로 AMQ가 필요 없다. 디스크 형식은 AMQ schema 1과 같다. 그래서 AMQ를 설치했다면 `amq`로 같은 메일함을 읽고 쓸 수 있고, 역할 세션에는 이를 위한 `AM_ROOT`·`AM_ME`·`AM_SESSION`이 설정된다. 호환성은 AMQ 0.160.0(2026-11-22 CI macOS, `0750b87`)과 0.85.0(Homebrew `avivsinai/tap/amq`, 이전에는 0.80.1)의 양방향 테스트로 확인했다(Orai → `amq drain`·`amq reply`, `amq send` → Orai 수신·답장). 머리말의 선택 필드 `notify: passive`(AMQ 0.172.0부터)는 Orai 0.10.0이 같은 뜻으로 읽고 쓴다(2026-12-03 실제 amq 0.209.0과 양방향 확인). AMQ가 이 형식을 바꾸면 이 호환성은 깨질 수 있다.
+0.2.0부터 Orai는 메일함을 직접 관리하므로 AMQ가 필요 없다. 디스크 형식은 AMQ schema 1과 같다. 그래서 AMQ를 설치했다면 `amq`로 같은 메일함을 읽고 쓸 수 있고, 역할 세션에는 이를 위한 `AM_ROOT`·`AM_ME`·`AM_SESSION`이 설정된다. 호환성은 AMQ 0.160.0(2026-11-22 CI macOS, `0750b87`)과 0.85.0(Homebrew `avivsinai/tap/amq`, 이전에는 0.80.1)의 양방향 테스트로 확인했다(Orai → `amq drain`·`amq reply`, `amq send` → Orai 수신·답장). 머리말의 선택 필드 `notify: passive`(AMQ 0.172.0부터)는 Orai 0.10.0이 같은 뜻으로 읽고 쓴다(2026-12-03 실제 amq 0.209.0과 양방향 확인). 0.11.0의 닫는 label(`done`·`merged`·`closed`·`wontfix`), 정리 표식(label `settled-through`), follow-up 타이머(`follow-ups/<ID>.json` schema 1), `orai trace`의 단계·상태 이름은 AMQ v0.230.0 소스에 맞췄고, 실제 `amq`와 같은 메일함에서 교차 확인하지는 않았다. AMQ가 이 형식을 바꾸면 이 호환성은 깨질 수 있다.
 
 ### 설치 방식 선택 근거
 

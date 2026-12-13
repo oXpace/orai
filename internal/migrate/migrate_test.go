@@ -119,6 +119,15 @@ func TestALeftoverShelfRegistrationIsOwnedByItsCheck(t *testing.T) {
 	}
 }
 
+// A role named with a word a later version reserves (0.11.0: trace) is reported with its version.
+func TestARoleNamedTraceIsAReservedNameLeftover(t *testing.T) {
+	root := newProject(t, builtinToml+"\n[roles.trace]\nprovider = \"codex\"\n")
+	l, ok := ids(Find(root))["role-name-reserved"]
+	if !ok || l.Owner != "project" || !strings.Contains(l.Since, "0.11.0") || !strings.Contains(l.Summary, "trace") {
+		t.Fatalf("found %+v", l)
+	}
+}
+
 // Scenario: 다른 검사가 없는 흔적 — copied codegraph PID files.
 func TestCopiedCodegraphPIDsAreReportedAndMoved(t *testing.T) {
 	root := newProject(t, builtinToml+"\n[roles.dev]\nprovider = \"claude\"\nworktree = \".worktrees/dev\"\n")

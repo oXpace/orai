@@ -65,7 +65,7 @@
 | 다른 역할·사용자와 메시지 주고받기 | `orai inbox`, `orai send`, `orai reply` | `.agents/skills/orai/SKILL.md` |
 | 테스트·빌드를 프로젝트에 하나씩 실행하고 결과 공유 | `orai job run`, `orai job show` | `.agents/skills/orai/SKILL.md` |
 | 기능 작업을 시작·인계·보고할 때 (스펙과 테스트 우선) | OpenSpec (`openspec/`가 있을 때), 프로젝트 테스트 | `.agents/skills/orai/references/workflow.md` |
-| 도구 상태 확인·복구 | `orai doctor` | `.agents/skills/orai/references/diagnosis.md` |
+| 도구 상태 확인·복구, 메시지가 어디서 멈췄는지 보기 | `orai doctor`, `orai trace` | `.agents/skills/orai/references/diagnosis.md` |
 
 - **기록할 곳**: `openspec/specs`에는 요구와 동작 계약만, change에는 설계·기술 결정과 구현 단계만 적는다. 실검증·재검증·테스트 보강·버그는 프로젝트의 이슈 트래커(GitHub 이슈 등)에 둔다.
 - **설정**: 프로젝트가 공유하는 설정은 `orai.toml`, 이 컴퓨터만의 설정은 `orai.local.toml`(없을 수 있다)에 있다. 항목은 `orai setup --help`에 있다.

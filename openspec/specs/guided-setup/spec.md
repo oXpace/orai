@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-guided-setup. Update Purpose after archive.
+사람이 터미널에서 실행한 `orai setup`이 Orai 고정, 역할, 문서 검색 엔진, OpenSpec·CodeGraph 연동, 겹치는 외부 지침, 예전 버전의 흔적을 하나씩 묻고, 고른 것만 바꾼 뒤 그 실행을 기록해 되돌릴 수 있게 한다. 에이전트·CI·역할 세션처럼 묻지 않는 실행은 대화형 기능이 없던 때와 같게 동작한다.
 
 ## Requirements
 

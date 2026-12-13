@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: todo로 change의 작업을 맡긴다
-`orai todo <역할> <change>[:<task>]`는 kind `todo`, thread `change/<change>`, 본문 첫 줄 `change: <change> task: <task>`로 보내야 한다(SHALL). 호출한 worktree에 그 change가 없으면 보내지 않아야 한다(MUST). `--name <짧은 이름>`이면 thread `todo/<짧은 이름>`, 첫 줄 `todo: <짧은 이름>`이다.
+`orai todo <역할> <change>[:<task>]`는 kind `todo`, thread `change/<change>`, 본문 첫 줄 `change: <change> task: <task>`로 보내야 한다(SHALL). 호출한 worktree에 그 change가 없으면 보내지 않아야 한다(MUST). `--name <짧은 이름>`이면 thread `todo/<짧은 이름>`, 첫 줄 `todo: <짧은 이름>`이다. 받는 사람 자리에 쉼표로 여럿(`a,b`)을 주면 같은 형식의 메시지 하나를 모두에게 보내고, 하나라도 선언되지 않은 받는 사람이면 아무에게도 보내지 않아야 한다(MUST).
 
 #### Scenario: change의 task 맡기기
 - **WHEN** `orai todo engineer add-x:1.2 --body "시나리오: ..."`를 실행한다
@@ -16,6 +16,10 @@
 #### Scenario: 없는 change
 - **WHEN** 호출한 worktree에 `openspec/changes/add-y`가 없을 때 `orai todo engineer add-y`를 실행한다
 - **THEN** 아무 메시지도 보내지 않고 0이 아닌 코드로 끝난다
+
+#### Scenario: 두 역할에 같은 todo
+- **WHEN** `orai todo engineer,reviewer add-x:1.2`를 실행한다
+- **THEN** 두 메일함에 같은 ID의 todo가 하나씩 들어가고, `to`에 둘이 있으며 thread와 첫 줄은 한 수신자일 때와 같다
 
 ### Requirement: 받은 todo에 상태로 회신한다
 `orai todo accept|reject|block|done <ID>`는 자기가 받은 kind `todo` 메시지에만, 원본의 첫 줄과 `상태: 수락|반려|막힘|완료` 줄로 kind `status` 회신을 보내야 한다(SHALL). `reject`, `block`, `done`은 본문(이유, 필요한 것, 보고)이 없으면 거부해야 한다(MUST).
@@ -73,7 +77,7 @@
 - **THEN** 수락 회신의 머리말에는 `notify: passive`가 있고 완료 회신에는 없다
 
 ### Requirement: 여러 todo를 한 번에 맡긴다
-`orai todo --batch <파일|->`는 JSON 배열의 항목마다 단건 `orai todo`와 같은 kind·thread·첫 줄로 보내고, 항목마다 받는 사람, thread, 메시지 ID, 결과(sent, skipped, failed)를 보여 줘야 한다(SHALL). 보내기 전에 모든 항목을 검사해 하나라도 잘못되면 아무것도 보내지 않아야 한다(MUST). 같은 받는 사람·thread·첫 줄의 todo를 자기가 이미 보냈으면 그 항목은 보내지 않고 skipped와 기존 ID를 보여야 한다(SHALL).
+`orai todo --batch <파일|->`는 JSON 배열의 항목마다 단건 `orai todo`와 같은 kind·thread·첫 줄로 보내고, 항목마다 받는 사람, thread, 메시지 ID, 결과(sent, skipped, failed, partial)를 보여 줘야 한다(SHALL). 항목의 `to`는 쉼표로 여럿을 받는다. 보내기 전에 모든 항목을 검사해 하나라도 잘못되면 아무것도 보내지 않아야 한다(MUST). 같은 thread·첫 줄의 todo를 그 받는 사람이 자기에게서 이미 받았으면 그 받는 사람에게는 보내지 않고, 항목의 받는 사람이 모두 받았으면 skipped와 기존 ID를 보여야 한다(SHALL). 일부 받는 사람에게만 배달된 항목은 partial로 보이고, 다시 실행하면 배달되지 않은 받는 사람에게만 보낸다.
 
 #### Scenario: 두 역할에 서로 다른 과제
 - **GIVEN** 역할 `engineer`, `reviewer`와 change `add-x`
@@ -89,3 +93,25 @@
 - **GIVEN** 같은 목록으로 한 번 실행해 첫 항목만 배달됐다
 - **WHEN** 같은 목록으로 다시 실행한다
 - **THEN** 첫 항목은 skipped와 처음 ID로 나오고 나머지만 보내진다
+
+#### Scenario: 여러 수신자 항목이 일부만 배달됐다
+- **GIVEN** `{"to":"engineer,reviewer","change":"add-x"}` 항목이 engineer에게만 배달되고 reviewer에게는 실패했다
+- **WHEN** 같은 목록으로 다시 실행한다
+- **THEN** 첫 실행은 그 항목을 partial로 보이고 종료 코드 1로 끝나며, 다시 실행하면 reviewer에게만 보내고 engineer는 두 번 받지 않는다
+
+### Requirement: 맡긴 요청에 시한을 건다
+`orai todo`와 `orai review`의 `--follow-up <기간>`은 받는 사람이 하나인 요청에 시한 타이머를 보낸 쪽 메일함의 `follow-ups/<요청-ID>.json`(AMQ와 같은 schema 1)에 남겨야 한다(SHALL). 받는 사람이 둘 이상이면 거부한다. 시한이 지났을 때 그 요청이 아직 열려 있으면 보낸 쪽 메일함에 kind `status`, label `follow-up`, refs에 요청 ID를 단 알림 메시지를 한 번 넣어 깨우고 타이머를 지워야 한다(MUST). 닫혔으면 알리지 않고 타이머만 지운다. 역할 세션의 알림기와 `orai inbox`가 시한 지난 타이머를 처리하고, 같은 타이머의 알림은 여러 번 생기지 않는다.
+
+#### Scenario: 시한까지 닫히지 않았다
+- **GIVEN** `orai todo engineer add-x --follow-up 1h`로 보낸 todo가 1시간 뒤에도 수락만 받았다
+- **WHEN** 시한이 지난 뒤 보낸 쪽 알림기가 메일함을 본다
+- **THEN** 보낸 쪽에 label `follow-up`인 알림 메시지 하나가 새 메시지로 들어오고 타이머는 사라진다
+
+#### Scenario: 시한 전에 닫혔다
+- **GIVEN** `--follow-up 1h`로 보낸 todo에 30분 뒤 `상태: 완료`가 왔다
+- **WHEN** 시한이 지난 뒤 처리한다
+- **THEN** 알림 메시지는 생기지 않고 타이머는 사라진다
+
+#### Scenario: 여러 받는 사람
+- **WHEN** `orai todo engineer,reviewer add-x --follow-up 1h`를 실행한다
+- **THEN** 보내지 않고 종료 코드 2로 끝난다

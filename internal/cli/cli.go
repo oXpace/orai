@@ -238,6 +238,11 @@ setup.migrations lists what an older Orai left behind that no other check report
 checks that already report such a leftover (project, shelf.registration,
 shelf.engine) say that ` + "`orai setup`" + ` in a terminal settles it.
 
+hook.codex asks Codex (codex app-server, read-only, up to 5 seconds) whether it
+trusts the Orai hook, only when a Codex role has run on this computer.
+guide.<role> compares each role guide with its upstream branch as of the last
+fetch; orai never fetches.
+
 What --deep verifies is set in orai.toml:
   [integrations.shelf.smoke]      lex / vec: two queries; expect: the document
                                  (path from the project folder) both must return
