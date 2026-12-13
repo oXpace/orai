@@ -23,12 +23,23 @@ type Notified struct {
 	Provider string `json:"provider"`
 	PID      int    `json:"pid"`
 	Nonce    string `json:"nonce"`
+	// ReRing marks an ID announced once more because it stayed unreceived.
+	ReRing bool `json:"re_ring,omitempty"`
 }
 
 // Ledger appends what a notifier just announced to the role's notified ledger. It is
 // written after the announcement and never fails it: the ledger is evidence for `orai
 // trace`, not part of delivery.
 func Ledger(files state.RoleFiles, provider, nonce string, ids []string, now time.Time) {
+	ledger(files, provider, nonce, ids, now, false)
+}
+
+// LedgerReRing is Ledger for IDs announced once more (re_ring: true).
+func LedgerReRing(files state.RoleFiles, provider, nonce string, ids []string, now time.Time) {
+	ledger(files, provider, nonce, ids, now, true)
+}
+
+func ledger(files state.RoleFiles, provider, nonce string, ids []string, now time.Time, again bool) {
 	if len(ids) == 0 {
 		return
 	}
@@ -44,7 +55,7 @@ func Ledger(files state.RoleFiles, provider, nonce string, ids []string, now tim
 	at := now.UTC().Format(time.RFC3339)
 	var lines []byte
 	for _, id := range ids {
-		line, _ := json.Marshal(Notified{ID: id, At: at, Provider: provider, PID: os.Getpid(), Nonce: nonce})
+		line, _ := json.Marshal(Notified{ID: id, At: at, Provider: provider, PID: os.Getpid(), Nonce: nonce, ReRing: again})
 		lines = append(append(lines, line...), '\n')
 	}
 	_, _ = file.Write(lines) // one write, so lines from one announcement stay together

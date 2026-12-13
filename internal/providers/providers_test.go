@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/state"
@@ -205,5 +206,46 @@ func TestCodexNotifierShowsUserMail(t *testing.T) {
 	n.Step()
 	if len(shown) != 1 || shown[0] != "user에게 새 메시지 2건 (dev)" {
 		t.Fatalf("shown %v", shown)
+	}
+}
+
+// 시나리오: 받지 않은 알림 / 그 사이에 받았다 (Codex)
+func TestCodexRingsAnUnreceivedNoticeOnceMore(t *testing.T) {
+	saved := ReRingAfter
+	t.Cleanup(func() { ReRingAfter = saved })
+	ReRingAfter = 30 * time.Millisecond
+	h := newHarness(t, true, "run-one")
+	h.pending = [][]string{{"a", "b"}, {"a", "b"}, {"a"}, {"a"}, {"a"}}
+	n := h.notifier()
+	n.Step() // a, b announced
+	n.Step() // too soon: nothing
+	if len(h.calls) != 1 {
+		t.Fatalf("calls before the delay: %q", h.calls)
+	}
+	time.Sleep(40 * time.Millisecond)
+	n.Step() // b was received meanwhile; a rings once more
+	n.Step()
+	time.Sleep(40 * time.Millisecond)
+	n.Step() // never a third time
+	if len(h.calls) != 2 || !strings.Contains(h.calls[1], "IDs: a") || strings.Contains(h.calls[1], "b") {
+		t.Fatalf("calls %q", h.calls)
+	}
+	records, _, _ := ReadLedger(h.files, "a")
+	if len(records) != 2 || records[0].ReRing || !records[1].ReRing {
+		t.Fatalf("ledger %+v", records)
+	}
+	if again, _, _ := ReadLedger(h.files, "b"); len(again) != 1 {
+		t.Fatalf("b was received and must not ring again: %+v", again)
+	}
+}
+
+func TestReRingOffAtZero(t *testing.T) {
+	saved := ReRingAfter
+	t.Cleanup(func() { ReRingAfter = saved })
+	ReRingAfter = 0
+	var r ReRing
+	r.Announced([]string{"a"}, time.Now().Add(-time.Hour))
+	if due := r.Due([]string{"a"}, time.Now()); len(due) != 0 {
+		t.Fatalf("due %v", due)
 	}
 }

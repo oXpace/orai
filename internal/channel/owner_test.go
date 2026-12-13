@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oXpace/orai/internal/providers"
 	"github.com/oXpace/orai/internal/state"
 )
 
@@ -289,5 +290,28 @@ func TestAnUnreadableRoleStateDoesNotRetireTheChannel(t *testing.T) {
 	mail.set("m1")
 	if got := a.notification(3 * time.Second); got != "새 메시지\nIDs: m1" {
 		t.Fatalf("notification %q", got)
+	}
+}
+
+// Scenario: 받지 않은 알림 (Claude)
+func TestTheChannelRingsAnUnreceivedNoticeOnceMore(t *testing.T) {
+	fastRetry(t)
+	saved := providers.ReRingAfter
+	t.Cleanup(func() { providers.ReRingAfter = saved })
+	providers.ReRingAfter = 300 * time.Millisecond
+	s := startWith(t, nil)
+	s.initialize()
+	s.rpc("tools/call", map[string]any{"name": "channel_ready", "arguments": map[string]any{}}, 3)
+	s.waitState("ready", true)
+	s.mail.set([]string{"m1"}, nil)
+	if first := s.next(3 * time.Second); first == nil {
+		t.Fatal("no first notification")
+	}
+	again := s.next(3 * time.Second)
+	if again == nil || again["params"].(map[string]any)["content"] != "새 메시지\nIDs: m1" {
+		t.Fatalf("second notification %v", again)
+	}
+	if third := s.next(time.Second); third != nil {
+		t.Fatalf("rang a third time: %v", third)
 	}
 }

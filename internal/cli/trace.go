@@ -225,8 +225,11 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 			continue
 		}
 		for _, rec := range records {
-			notified = append(notified, map[string]any{"recipient": r, "at": rec.At, "provider": rec.Provider,
-				"pid": rec.PID, "nonce": rec.Nonce})
+			entry := map[string]any{"recipient": r, "at": rec.At, "provider": rec.Provider, "pid": rec.PID, "nonce": rec.Nonce}
+			if rec.ReRing {
+				entry["re_ring"] = true
+			}
+			notified = append(notified, entry)
 		}
 		if ledger != providers.LedgerRecord {
 			notes = append(notes, r+": "+map[string]string{
@@ -359,7 +362,11 @@ func evidenceLine(key string, e map[string]any) string {
 		}
 		return line
 	case "notification":
-		return fmt.Sprintf("%v: %v · %v pid %v · 실행 %v", e["recipient"], e["at"], e["provider"], e["pid"], e["nonce"])
+		line := fmt.Sprintf("%v: %v · %v pid %v · 실행 %v", e["recipient"], e["at"], e["provider"], e["pid"], e["nonce"])
+		if e["re_ring"] == true {
+			line += " · 받지 않아 다시 알림"
+		}
+		return line
 	case "receipt":
 		return fmt.Sprintf("%v: %v", e["recipient"], e["at"])
 	case "reply":

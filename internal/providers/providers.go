@@ -218,6 +218,7 @@ type CodexNotifier struct {
 
 	delivered map[string]bool
 	passive   func(string) bool
+	reRing    ReRing
 	// notified is each pending ID queued into the thread and when it first was (Unix
 	// seconds); lastNotified is the latest. Written with every delivery record.
 	notified     map[string]float64
@@ -271,16 +272,25 @@ func (n *CodexNotifier) deliver(current map[string]any) (bool, error) {
 		n.passive = CachedPassive(n.Passive)
 	}
 	announce := Wakes(fresh, n.passive)
+	thread, _ := current["session_id"].(string)
 	if len(announce) == 0 {
 		Record(&n.notified, &n.lastNotified, pending, nil, 0)
+		// Nothing new to wake for; one still unreceived long after its notice rings once more.
+		if again := n.reRing.Due(ids, time.Now()); len(again) > 0 {
+			if err := n.Queue(thread, Notice(again)); err != nil {
+				return false, err
+			}
+			LedgerReRing(n.Files, "codex", n.Nonce, again, time.Now())
+			return true, nil
+		}
 		return false, nil // nothing, or only passive messages: no turn for them alone
 	}
-	thread, _ := current["session_id"].(string)
 	if err := n.Queue(thread, Notice(announce)); err != nil {
 		Record(&n.notified, &n.lastNotified, pending, nil, 0)
 		return false, err // delivered stays unchanged, so the next step retries
 	}
 	Ledger(n.Files, "codex", n.Nonce, announce, time.Now())
+	n.reRing.Announced(announce, time.Now())
 	n.delivered = Remember(ids, fresh, announce)
 	Record(&n.notified, &n.lastNotified, pending, announce, float64(time.Now().Unix()))
 	return true, nil
