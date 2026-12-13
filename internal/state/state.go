@@ -79,6 +79,9 @@ func WriteReplace(path string, data []byte, mode os.FileMode) error {
 
 // SyncDir flushes a directory so that a rename or link into it survives a crash; the
 // file's own fsync does not cover its directory entry.
+// DirSync flushes an open directory; tests replace it to make the flush fail.
+var DirSync = func(d *os.File) error { return d.Sync() }
+
 func SyncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
@@ -87,7 +90,7 @@ func SyncDir(dir string) error {
 	defer d.Close()
 	// Some filesystems (network and FUSE mounts) cannot fsync a directory. The write
 	// itself succeeded, so that is not a reason to fail it.
-	if err := d.Sync(); err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, syscall.ENOTSUP) {
+	if err := DirSync(d); err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, syscall.ENOTSUP) {
 		return err
 	}
 	return nil

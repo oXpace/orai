@@ -184,3 +184,25 @@ func TestBuiltInSearchNotesAMissingFolder(t *testing.T) {
 		t.Fatalf("search: %+v", r)
 	}
 }
+
+// 시나리오: 본문을 인자로 보낸다 (이슈 12) — the positional body is what lands in inbox/new.
+func TestSendDeliversThePositionalBody(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	asRole(t, p, "lead")
+	if r := run("", "send", "dev", "확인 부탁"); r.code != 0 {
+		t.Fatalf("send: %+v", r)
+	}
+	files, err := filepath.Glob(filepath.Join(p.MailRoot(), "agents", "dev", "inbox", "new", "*.md"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("dev inbox/new: %v %v", files, err)
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, found := strings.Cut(string(data), "\n---\n")
+	if !found || strings.TrimSpace(body) != "확인 부탁" {
+		t.Fatalf("body in inbox/new is %q (file %q)", body, data)
+	}
+}
