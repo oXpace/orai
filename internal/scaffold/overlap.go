@@ -44,7 +44,8 @@ const (
 
 // FindOverlaps reads (never changes) the project's and the user's agent guidance for
 // blocks, skills and hooks that overlap Orai's: CodeGraph's instruction block and
-// prompt hook, OpenSpec's skills and AMQ's skills.
+// prompt hook and AMQ's skills. OpenSpec's skills are OpenSpec's own (it owns its steps;
+// role sessions send its questions as Orai messages), so they are not an overlap.
 func FindOverlaps(root string) []Overlap {
 	var found []Overlap
 	dirs := []string{root}
@@ -70,7 +71,6 @@ func FindOverlaps(root string) []Overlap {
 		}
 		for _, skills := range []string{filepath.Join(base, ".claude", "skills"), filepath.Join(base, ".codex", "skills"), filepath.Join(base, ".agents", "skills")} {
 			for _, prefix := range []struct{ glob, what string }{
-				{"openspec*", "OpenSpec skills (the Orai skill covers every OpenSpec step)"},
 				{"amq-*", "AMQ skills (Orai sends and receives mail itself; role sessions do not use amq)"},
 			} {
 				matches, _ := filepath.Glob(filepath.Join(skills, prefix.glob))

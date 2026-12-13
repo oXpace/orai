@@ -23,6 +23,7 @@ func TestOverlapCheckFindsAndOnlyReports(t *testing.T) {
 	block := "# mine\n<!-- CODEGRAPH_START -->\n## CodeGraph\n<!-- CODEGRAPH_END -->\n"
 	files := map[string]string{
 		filepath.Join(home, ".claude", "CLAUDE.md"):                              block,
+		filepath.Join(home, ".claude", "skills", "amq-cli", "SKILL.md"):          "x",
 		filepath.Join(home, ".claude", "skills", "openspec-propose", "SKILL.md"): "x",
 		filepath.Join(home, ".claude", "settings.json"):                          `{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"codegraph prompt-hook"}]}]}}`,
 		filepath.Join(root, "AGENTS.md"):                                         block,
@@ -35,10 +36,13 @@ func TestOverlapCheckFindsAndOnlyReports(t *testing.T) {
 	if c.Status != doctor.Degraded {
 		t.Fatalf("status %+v", c)
 	}
-	for _, want := range []string{"CLAUDE.md: CodeGraph", "AGENTS.md: CodeGraph", "openspec-propose", "UserPromptSubmit", "`orai setup` in a terminal"} {
+	for _, want := range []string{"CLAUDE.md: CodeGraph", "AGENTS.md: CodeGraph", "amq-cli", "UserPromptSubmit", "`orai setup` in a terminal"} {
 		if !strings.Contains(c.Reason+c.NextAction, want) {
 			t.Errorf("check lacks %q: %+v", want, c)
 		}
+	}
+	if strings.Contains(c.Reason+c.NextAction, "openspec") {
+		t.Errorf("OpenSpec's own skills are reported as an overlap: %+v", c)
 	}
 	for path, text := range files {
 		if data, _ := os.ReadFile(path); string(data) != text {

@@ -183,3 +183,22 @@ func Supersede(root mail.Root, me string, s Supersession) (mail.SendResult, erro
 		Labels: []string{SettledThrough}, Notify: mail.NotifyPassive, Subject: "superseded-by " + mail.ShortID(s.New),
 		Context: map[string]any{SupersededByKey: s.New, SettlementReasonKey: s.Reason}})
 }
+
+// CloseWith is the command that closes a request received as h, with the placeholders a
+// role fills in (AMQ prints "Close with:" the same way); "" for a message that is not a
+// request.
+func CloseWith(h mail.Header, body string) string {
+	id := mail.ShortID(h.ID)
+	switch h.Kind {
+	case "question":
+		return "orai reply " + id + " '<답>'"
+	case "todo":
+		return "orai todo done " + id + " --file <보고> | orai todo reject " + id + " '<이유>'"
+	case "review_request":
+		if reviewLine.MatchString(firstLine(body)) {
+			return "orai review approve " + id + " | orai review changes " + id + " '<고칠 것>'"
+		}
+		return "orai reply " + id + " '<판정>'"
+	}
+	return ""
+}

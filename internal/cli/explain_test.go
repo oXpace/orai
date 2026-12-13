@@ -130,3 +130,23 @@ func TestSettleSupersededBy(t *testing.T) {
 		t.Fatalf("recipient after supersede: %+v", r)
 	}
 }
+
+// 시나리오: 받은 요청마다 닫는 명령 (Q2)
+func TestInboxNamesTheClosingCommand(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	root := mail.Root(p.MailRoot())
+	q, _ := root.Send("lead", []string{"dev"}, "왜?", mail.SendOptions{Kind: "question"})
+	todo, _ := root.Send("lead", []string{"dev"}, "todo: a\n\n할 일", mail.SendOptions{Kind: "todo", Thread: "todo/a"})
+	root.Send("lead", []string{"dev"}, "참고", mail.SendOptions{Kind: "status"})
+	asRole(t, p, "dev")
+	r := run("", "inbox")
+	if r.code != 0 || !strings.Contains(r.out, "닫기: orai reply "+mail.ShortID(q.ID)) ||
+		!strings.Contains(r.out, "닫기: orai todo done "+mail.ShortID(todo.ID)) || strings.Count(r.out, "닫기:") != 2 {
+		t.Fatalf("inbox: %+v", r)
+	}
+	if r := run("", "inbox", mail.ShortID(q.ID), "--again"); !strings.Contains(r.out, "닫기: orai reply ") {
+		t.Fatalf("inbox ID: %+v", r)
+	}
+}

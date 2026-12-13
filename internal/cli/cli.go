@@ -102,7 +102,7 @@ in a terminal:
   setup first asks, one numbered question at a time: pin this Orai with mise, add roles
   (when none are declared), change the document search engine (this computer only, or
   the whole project), add [integrations.openspec] or [integrations.codegraph], remove
-  other tools' guidance that repeats Orai's (OpenSpec and AMQ skills, CodeGraph's block
+  other tools' guidance that repeats Orai's (AMQ skills, CodeGraph's block
   and prompt hook; items in your own folders affect every project), and apply what an
   older Orai left behind. Every default keeps things as they are, so Enter throughout
   does what a non-interactive setup does. It then shows the whole plan once and changes
@@ -493,7 +493,13 @@ func inboxOne(root mail.Root, me, id string, again bool) (any, func(io.Writer) e
 			Header          mail.Header `json:"header"`
 		}{true, result.ReceivedAt, alreadyReceivedNotice, result.Header}, func(w io.Writer) error { return printAlreadyReceived(w, result) }, nil
 	}
-	return result, func(w io.Writer) error { return printMessage(w, result.Header, result.Body, "") }, nil
+	return result, func(w io.Writer) error {
+		if err := printMessage(w, result.Header, result.Body, ""); err != nil {
+			return err
+		}
+		printCloseWith(w, result.Header, result.Body)
+		return nil
+	}, nil
 }
 
 // recipients reads the recipient argument of send: one name, or several joined with
