@@ -39,7 +39,8 @@ func fakeOpenSpec(t *testing.T, version, report string) string {
 echo "$* telemetry=${OPENSPEC_TELEMETRY:-unset}" >> "` + bin + `/calls.log"
 case "$1" in
 --version) echo "` + version + `" ;;
-init) mkdir -p openspec/changes/archive openspec/specs ;;
+init) mkdir -p openspec/changes/archive openspec/specs
+  case "$*" in *"--scope global"*) mkdir -p "$HOME/.claude/skills/openspec" "$HOME/.agents/skills/openspec" ;; esac ;;
 validate) cat <<'JSON'
 ` + report + `
 JSON
@@ -51,6 +52,7 @@ esac
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("OPENSPEC_TELEMETRY", "")
+	t.Setenv("HOME", t.TempDir())
 	return filepath.Join(bin, "calls.log")
 }
 
@@ -82,10 +84,10 @@ func TestMissingBinaryBlocksDoctorAndSetupOnlySkips(t *testing.T) {
 	}
 }
 
-// 시나리오: 처음 setup / 스킬 없이 준비된 프로젝트의 진단
-// Setup runs init once, without skills, with telemetry off; the next setup and the
-// diagnosis see it as set up.
-func TestSetupInitializesWithoutSkillsOnce(t *testing.T) {
+// 시나리오: 처음 setup / 준비된 프로젝트의 진단
+// Setup runs init once, with OpenSpec's skills in the user's folders and telemetry off;
+// the next setup and the diagnosis see it as set up.
+func TestSetupInitializesWithGlobalSkillsOnce(t *testing.T) {
 	p := writeProject(t, declared)
 	log := fakeOpenSpec(t, "2.1.1", `{"items": []}`)
 
@@ -93,8 +95,14 @@ func TestSetupInitializesWithoutSkillsOnce(t *testing.T) {
 		t.Fatal(line)
 	}
 	got := calls(t, log)
-	if !strings.Contains(got, "init --tools none") || !strings.Contains(got, "telemetry=0") {
-		t.Fatalf("init was not run without skills and with telemetry off:\n%s", got)
+	if !strings.Contains(got, "init --tools claude,codex --scope global") || !strings.Contains(got, "telemetry=0") {
+		t.Fatalf("init was not run with global skills and with telemetry off:\n%s", got)
+	}
+	home, _ := os.UserHomeDir()
+	for _, rel := range openspec.SkillDirs {
+		if _, err := os.Stat(filepath.Join(home, rel)); err != nil {
+			t.Errorf("no %s after setup", rel)
+		}
 	}
 	if line := openspec.SetupStep(p); line != "openspec: already set up" {
 		t.Fatal(line)
@@ -182,11 +190,35 @@ func TestSetupLeavesInstalledOpenSpecSkillsAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	openspec.SetupStep(p)
-	if !strings.Contains(calls(t, log), "init --tools none") {
+	if !strings.Contains(calls(t, log), "init --tools claude,codex --scope global") {
 		t.Fatalf("an installed skill was taken for a set up project:\n%s", calls(t, log))
 	}
 	if data, _ := os.ReadFile(skill); string(data) != "the user's" {
 		t.Fatalf("the skill changed: %q", data)
+	}
+}
+
+// 시나리오: 이 컴퓨터에 OpenSpec 스킬이 없다
+// A project set up by an older Orai (init --tools none) or on another computer has
+// openspec/changes but no skills here: doctor says so and setup installs them.
+func TestSetupInstallsMissingSkillsInASetUpProject(t *testing.T) {
+	p := writeProject(t, declared)
+	log := fakeOpenSpec(t, "2.4.1", `{"items": []}`)
+	if err := os.MkdirAll(filepath.Join(p.Root, "openspec", "changes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	checks := openspec.Diagnose(p, false)
+	if len(checks) != 1 || checks[0].Status != doctor.Degraded || !strings.Contains(checks[0].Reason, "skills") || !strings.Contains(checks[0].NextAction, "orai setup") {
+		t.Fatalf("%+v", checks)
+	}
+	if line := openspec.SetupStep(p); !strings.Contains(line, "installed its skills") {
+		t.Fatal(line)
+	}
+	if !strings.Contains(calls(t, log), "init --tools claude,codex --scope global") {
+		t.Fatalf("calls:\n%s", calls(t, log))
+	}
+	if checks := openspec.Diagnose(p, false); checks[0].Status != doctor.Healthy {
+		t.Fatalf("%+v", checks)
 	}
 }
 

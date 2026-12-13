@@ -138,9 +138,12 @@ options:
 specs:
   A new orai.toml declares [integrations.openspec]. When OpenSpec 2 or later is
   installed (` + "`npm install -g @fission-ai/openspec@latest`" + `), setup writes a starter
-  openspec/config.yaml with test-first rules (only when there is none) and runs
-  ` + "`openspec init --tools none`" + ` once (the Orai skill covers its workflow). Role sessions get
-  OPENSPEC_TELEMETRY=0 unless the table says telemetry = true. Remove the table to opt out.
+  openspec/config.yaml with test-first rules (only when there is none), keeps the Orai
+  lifecycle block at its end (orai-report: a role session reports finished work), and
+  runs ` + "`openspec init --tools claude,codex --scope global`" + ` when the project or this
+  computer lacks it: OpenSpec's skills go to ~/.claude/skills and ~/.agents/skills. Role
+  sessions get OPENSPEC_TELEMETRY=0 unless the table says telemetry = true. Remove the
+  table to opt out.
 
 code graph:
   With [integrations.codegraph], role sessions and the codegraph server they get run

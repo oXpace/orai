@@ -9,7 +9,8 @@
 | 다른 역할·사용자와 메시지 주고받기 | `orai inbox`, `orai send`, `orai reply` | `.agents/skills/orai/SKILL.md` |
 | 테스트·빌드를 프로젝트에 하나씩 실행하고 결과 공유 | `orai job run`, `orai job show` | `.agents/skills/orai/SKILL.md` |
 | 세션을 바꾸기 전 다음 세션에 인계 | `orai handoff` | `.agents/skills/orai/SKILL.md` |
-| 기능 작업을 시작·인계·보고할 때 (스펙과 테스트 우선) | OpenSpec (`openspec/`가 있을 때), 프로젝트 테스트 | `.agents/skills/orai/references/workflow.md` |
+| 역할 사이에서 일을 맡기고 받고 보고할 때 | `orai todo`, `orai review` | `.agents/skills/orai/references/roles.md` (메시지 형식·정리: `.agents/skills/orai/references/messages.md`) |
+| 스펙 단계(탐색·제안·구현·보관) | OpenSpec (`openspec/`가 있을 때) | OpenSpec 스킬. 역할 세션에서 묻는 곳은 `.agents/skills/orai/SKILL.md`의 "OpenSpec과 함께" |
 | 도구 상태 확인·복구, 메시지가 어디서 멈췄는지 보기 | `orai doctor`, `orai trace` | `.agents/skills/orai/references/diagnosis.md` |
 
 - **기록할 곳**: `openspec/specs`에는 요구와 동작 계약만, change에는 설계·기술 결정과 구현 단계만 적는다. 실검증·재검증·테스트 보강·버그는 프로젝트의 이슈 트래커(GitHub 이슈 등)에 둔다.

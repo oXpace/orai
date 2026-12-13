@@ -12,7 +12,7 @@ Orai는 Codex와 Claude Code 같은 코딩 에이전트 CLI를 **역할 세션**
 - **에이전트용 명령**: `orai search`(문서·내 메일함·코드를 한 번에 찾아 글로 출력), `orai read`(찾은 파일 줄이나 메시지 원문), `orai inbox`·`send`·`reply`(메시지), `orai todo`·`review`(작업 맡기기와 검토), `orai handoff`(다음 세션에 인계). 출력이 글이라 어느 provider든 모델이 결과를 그대로 본다.
 - **작업은 mise task로**: `orai job run <task>`가 프로젝트의 mise task를 모든 worktree를 통틀어 하나씩 실행하고, 결과와 그때의 코드 상태를 job ID로 남겨 역할끼리 나눈다.
 - **문서 검색(shelf)과 코드 그래프**: 프로젝트 문서 폴더를 내장 키워드 검색으로 찾는다. 설치, 서버, 색인이 없고 고친 문서가 바로 검색된다. 의미 검색이 필요한 프로젝트는 QMD를 선택해 켤 수 있다. 코드 그래프(엔진 CodeGraph)는 프로젝트별로 격리해 설정·진단·복구하며, 역할의 작업 폴더에서 MCP 서버 `codegraph`로 연결돼 스스로 따라간다.
-- **스펙과 테스트 우선**: 새 프로젝트는 [OpenSpec](https://github.com/Fission-AI/OpenSpec)을 스펙 계층으로 쓴다. `setup`이 OpenSpec을 스킬 없이 준비하고 테스트 우선 시작 규칙을 넣으며, Orai 스킬이 스펙 확인 → 실패 테스트 먼저 → 검증 범위를 나눈 보고와 역할 사이 인계를 안내하고, OpenSpec 스킬이 없어도 제안부터 보관까지 할 수 있게 한다. OpenSpec 스킬을 따로 설치했다면 단계 요청은 그 스킬이 받는다.
+- **스펙과 테스트 우선**: 새 프로젝트는 [OpenSpec](https://github.com/Fission-AI/OpenSpec)을 스펙 계층으로 쓴다. `setup`이 OpenSpec을 준비하고 OpenSpec 스킬을 사용자 폴더에 한 번 깔며 테스트 우선 시작 규칙을 넣는다. 스펙 단계는 OpenSpec 스킬이, 역할 사이 인계·보고와 역할 세션에서 묻기를 메시지로 바꾸는 법은 Orai 스킬이 안내한다.
 - **한 번에 준비**: 빈 폴더에서 `orai setup` 한 번으로 저장소, 설정, 에이전트 지침, 메일함, shelf, 코드 그래프까지 준비한다.
 - **역할은 프로젝트가 정한다**: 이름·개수·provider를 `orai setup --role lead=codex --role dev=claude`처럼 고르고, 나중에도 같은 명령으로 추가한다.
 - **기본 역할 흐름**: `--preset manager-engineer`는 리더(기본은 사용자), 매니저, 엔지니어의 흐름을 지침으로 넣는다. 리더가 스펙을 정하고, 매니저가 `todo`로 배정하고, 엔지니어가 설계·테스트를 `review_request`로 검토받아 구현하고, 매니저가 검수한다. 정하기 어려운 것은 리더에게 `decision`으로 올린다.
@@ -58,8 +58,8 @@ orai setup --role lead=codex --role dev=claude
 | `AGENTS.md` | Orai 블록: 목적, 할 일별 도구와 스킬 진입점, 설정 위치. `orai:begin`~`orai:end` 사이만 관리하고 나머지는 그대로 둔다 | 한다 |
 | `CLAUDE.md` | 없을 때만 `@AGENTS.md` 한 줄로 만든다 | 한다 |
 | `.agents/skills/orai/`, `.claude/skills/orai` | Orai 명령의 실행법을 담은 스킬(`SKILL.md`: 찾기·읽기와 메시지, `references/`: 검색 결과 자세히 읽기, 스펙과 테스트로 일하기, 상태 확인·복구)과 Claude Code용 링크 | 한다 |
-| `openspec/config.yaml` | `[integrations.openspec]`이 있고 파일이 없을 때만 만드는 OpenSpec 설정. 테스트 우선 시작 규칙이 들어 있고 이후 프로젝트가 고쳐 쓴다 | 한다 |
-| `openspec/` | OpenSpec이 설치돼 있을 때 `setup`이 실행하는 `openspec init --tools none`의 결과(스펙과 변경 폴더). OpenSpec 스킬은 만들지 않는다 | 한다 |
+| `openspec/config.yaml` | `[integrations.openspec]`이 있고 파일이 없을 때 만드는 OpenSpec 설정. 테스트 우선 시작 규칙이 들어 있고 이후 프로젝트가 고쳐 쓴다. 끝의 `# orai:begin` 블록(lifecycle 동작 `orai-report`)만 `setup`이 관리한다 | 한다 |
+| `openspec/` | OpenSpec이 설치돼 있을 때 `setup`이 실행하는 `openspec init --tools claude,codex --scope global`의 결과(스펙과 변경 폴더). OpenSpec 스킬은 프로젝트가 아니라 `~/.claude/skills`·`~/.agents/skills`에 깔린다 | 한다 |
 | `.gitignore` | Orai 블록: `/.orai/`, `/orai.local.toml`, `/.agent-mail/`, `/.codegraph/`, 역할 작업 폴더 | 한다 |
 | `.agents/.gitignore` | 0.9 이전 버전이 역할 지침을 빼려고 쓴 블록. 있으면 빈 블록으로 줄인다 | 한다 |
 | `.agents/roles/<역할>.md` | 역할 지침. 팀이 함께 고쳐 쓰고 커밋한다(`orai.local.toml`에만 있는 역할의 지침은 `.git/info/exclude`로 뺀다). 끝의 Orai 블록(협업 수칙)만 `setup`이 갱신하고, 커밋하지 않은 지침이 있으면 `git add` 명령을 알린다 | 한다 |
@@ -129,7 +129,7 @@ orai inbox --as user                           # 검수 결과, decision 요청�
 orai reply <ID> --as user '결정: 선택지 B로 간다'
 ```
 
-리더(또는 리더가 맡긴 세션)는 OpenSpec change에 흐름·기능·확인할 사항을 적어 커밋한다. 그 뒤 흐름은 역할 지침과 스킬의 "역할 사이에서"가 안내한다. 역할은 `orai todo accept|reject|block|done`으로 답하고(`상태:` 줄이 붙는다), `orai review`로 커밋을 검토받고, 테스트와 빌드는 `orai job run`으로 하나씩 돌려 job ID로 결과를 나눈다.
+리더(또는 리더가 맡긴 세션)는 OpenSpec change에 흐름·기능·확인할 사항을 적어 커밋한다. 그 뒤 흐름은 역할 지침과 스킬의 `references/roles.md`가 안내한다. 역할은 `orai todo reject|block|done`으로 답하고(수락 `accept`는 선택)(`상태:` 줄이 붙는다), `orai review`로 커밋을 검토받고, 테스트와 빌드는 `orai job run`으로 하나씩 돌려 job ID로 결과를 나눈다.
 
 | 하고 싶은 것 | 방법 |
 |---|---|
@@ -215,7 +215,7 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | 저장소 | 관계 |
 |---|---|
 | [avivsinai/agent-message-queue](https://github.com/avivsinai/agent-message-queue) | AMQ. 메일함 디스크 형식(schema 1)을 맞추고 교차 호환을 테스트한다 |
-| [Fission-AI/OpenSpec](https://github.com/Fission-AI/OpenSpec) | 스펙 계층. 스킬 문구 일부를 줄여 옮겼다(MIT) |
+| [Fission-AI/OpenSpec](https://github.com/Fission-AI/OpenSpec) | 스펙 계층과 단계 스킬, lifecycle 확장점 |
 | [colbymchenry/codegraph](https://github.com/colbymchenry/codegraph) | 코드 그래프 엔진. `orai code`와 `codegraph` MCP |
 | [tobi/qmd](https://github.com/tobi/qmd) | 선택형 의미 검색 엔진(`engine = "qmd"`) |
 | [dhha22/wikimap](https://github.com/dhha22/wikimap) | 내장 키워드 검색의 랭킹 방식(절 단위 결과, IDF, 제목 가중치, 한글 꼬리 자르기)을 Go로 옮겨 왔다(MIT) |
@@ -228,4 +228,4 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 
 [MIT](LICENSE) © 2026 oXpace
 
-Orai는 Codex CLI, Claude Code, QMD, CodeGraph, OpenSpec을 번들하거나 재배포하지 않는다. 사용자가 설치한 실행 파일을 별도 프로세스로 호출할 뿐이며, OpenSpec 스킬에서 줄여 옮긴 작업 흐름 문구만 MIT 고지(`references/openspec-license.txt`)와 함께 배포한다. wikimap(MIT)에서는 랭킹 방식만 Go로 다시 구현했다. 각 도구의 라이선스와 약관(Claude Code는 Anthropic 상용 약관)은 사용자에게 그대로 적용된다.
+Orai는 Codex CLI, Claude Code, QMD, CodeGraph, OpenSpec을 번들하거나 재배포하지 않는다. 사용자가 설치한 실행 파일을 별도 프로세스로 호출할 뿐이다. wikimap(MIT)에서는 랭킹 방식만 Go로 다시 구현했다. 각 도구의 라이선스와 약관(Claude Code는 Anthropic 상용 약관)은 사용자에게 그대로 적용된다.
