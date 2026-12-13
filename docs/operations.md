@@ -45,6 +45,18 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise.toml`의 버전을 이전 번호로 바꾸고 `orai setup`을 다시 실행한다.
 
+### 0.10.1 → 0.11.0
+
+| 대상 | 해야 할 일 |
+|---|---|
+| 역할 이름 `trace` | `orai trace`가 생겨 예약어가 됐다. 그 이름의 역할이 있으면 `orai.toml`을 읽지 못하고 `orai doctor`·`orai setup`이 알린다. 새 이름을 정해 `orai.toml`(또는 `orai.local.toml`)을 고친 뒤 `orai role rename trace <새 이름>` |
+| 역할 세션 | `orai setup`으로 스킬을 갱신하고 실행 중인 역할을 다시 연다. 새 작업 흐름(턴을 끝내기 전 `orai inbox --open` 확인, 수락만 하고 끝내지 않기)과 세션 문맥의 `답할 요청 N건` 줄은 다시 연 세션부터 적용된다 |
+| `orai doctor` 종료 코드 | `hook.codex`(Codex hook을 신뢰하지 않음)와 `guide.<역할>`(역할 지침이 추적 브랜치보다 뒤처짐·로컬 수정)이 degraded가 될 수 있어, 전에 깨끗하던 doctor가 종료 코드 1이 될 수 있다. `hook.codex`는 다음에 Codex 역할을 열 때 `/hooks`에서 신뢰하고, `guide.<역할>`은 `git pull` 또는 로컬 수정을 정리한다. 지침 비교는 마지막 fetch 기준이며 Orai는 fetch하지 않는다. 상태 파일이 있는 Codex 역할이 있으면 doctor가 `codex app-server`를 최대 5초 띄운다 |
+| user 데스크톱 알림 | 역할이 실행 중이면 `user` 메일함 도착을 데스크톱에 알린다. macOS는 처음에 `osascript`(스크립트 편집기) 알림 허용을 물을 수 있고, 거부하면 알림이 뜨지 않는다(시스템 설정 → 알림). Linux는 `notify-send`가 있어야 한다. 끄는 설정은 없다 |
+| 스크립트에서 `send`·`todo` | 여러 받는 사람 가운데 일부에게만 배달되면 이제 종료 코드 1과 `delivery`(`--json`)를 낸다. 성공(0)만 보던 스크립트는 확인한다 |
+| `orai trace`의 알림 단계 | 알린 기록(`.orai/roles/<역할>.notified.jsonl`)은 0.11.0으로 실행한 역할이 알린 것부터 남는다. 그 전 메시지에 알림 근거가 없는 것은 정상이다 |
+| 내릴 때 | `--follow-up` 타이머(메일함 `follow-ups/`)와 `settled-through` 표식은 0.10.x가 처리하지 않는다. 내리면 타이머가 알리지 않고, 표식으로 닫은 요청이 `--open`에 다시 보인다 |
+
 ### 0.10.0 → 0.10.1
 
 | 대상 | 해야 할 일 |

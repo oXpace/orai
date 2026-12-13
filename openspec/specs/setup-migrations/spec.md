@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-setup-migrations. Update Purpose after archive.
+Orai를 올릴 때 예전 버전이 남긴 것(낡은 설정, 등록, 서버, 색인, 예약어가 된 이름 등)을 파일과 프로세스 상태로 감지해, `orai doctor`가 알리고 대화형 `orai setup`이 항목마다 물어 적용하거나 할 일을 안내하게 한다. 사용자가 버전별 이행 절차를 기억하지 않아도 되게 하는 것이 목적이다.
 
 ## Requirements
 

@@ -299,6 +299,21 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 ## 검증 기록
 
+### 2026-12-13, 0.11.0 (macOS)
+
+0.11.0 범위(계획서 `.agents/notes/0.11.0-plan.md`의 A·B·D 묶음)를 PR 116(작업 흐름 문구), PR 117(열린 요청 확장), PR 120(진단 묶음)으로 이 Mac에서 구현했다. change마다 계약 테스트를 먼저 두었고, change 8개는 릴리스 준비에서 `openspec archive`로 보관했다. 원천과 변환은 위의 "작업을 다음 단계로 잇는 문구", "열린 요청 확장", "진단 묶음" 절에 있다.
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check`(gofmt, go vet, `go test -race`, 빌드한 바이너리의 종단 테스트) | fake provider·notifier·Codex probe·데스크톱 알림, 임시 메일함·git 저장소 | 통과(macOS, CI macos-15·ubuntu-24.04) |
+| 스펙 | `openspec validate --all --strict`(2.4.0) | 통과 후 보관 |
+| Codex hook 신뢰 | 실제 Codex 0.177.3 `app-server`의 `hooks/list` | Orai hook을 `trusted`(`source: sessionFlags`)로 답함. 임시 프로젝트에서 빌드한 `orai doctor`의 `hook.codex` healthy |
+| 지침 비교, `orai trace` | 임시 프로젝트, 빌드한 바이너리 | 뒤처진 지침은 `guide.<역할>` degraded와 status `지침` 줄, 같은 지침은 healthy. trace 단계 출력과 못 찾은 ID의 종료 코드 3 |
+| 데스크톱 알림 명령 | 실제 `osascript -e 'display notification …'` | 종료 코드 0. 화면 표시는 보지 않음 |
+| OpenSpec lifecycle 필드 | 설치본 OpenSpec 2.4.0의 `instructions apply|archive --json` | `lifecycle.before`·`completed`·`handling` 확인(2.3.0 자체는 실행 안 함) |
+
+미검증(이슈 #119): 실제 역할 세션이 남기는 알린 기록과 데스크톱 알림의 화면 표시·macOS 알림 허용, Linux `notify-send`, Codex의 untrusted·modified 응답(AMQ 소스 기준), 실제 `amq`가 쓴 닫는 label·`settled-through` 표식·follow-up 타이머와의 교차, 실제 역할 세션이 새 작업 흐름대로 턴을 끝내는지, #82의 원인.
+
 ### 2026-11-30, `orai job`과 `orai todo`·`orai review` (macOS, 0.8.0 개발 중)
 
 브랜치 `claude/project-thread-8r17bm`의 빌드를 격리한 HOME과 임시 프로젝트에서 실행했다.

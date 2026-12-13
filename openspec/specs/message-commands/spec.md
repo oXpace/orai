@@ -145,7 +145,7 @@
 - **THEN** 보내지 않고 두 전체 ID를 알린다
 
 ### Requirement: 여러 받는 사람에게 한 번에 보낸다
-`orai send`의 받는 사람 자리에 쉼표로 여럿을 주면 한 메시지를 모두에게 배달해야 한다(SHALL). 하나라도 선언되지 않은 받는 사람이면 아무에게도 보내지 않고, 둘 이상인데 `--thread`가 없으면 거부해야 한다(MUST). 일부만 배달됐으면 성공으로 보고하지 않는다.
+`orai send`의 받는 사람 자리에 쉼표로 여럿을 주면 한 메시지를 모두에게 배달해야 한다(SHALL). 하나라도 선언되지 않은 받는 사람이면 아무에게도 보내지 않고, 둘 이상인데 `--thread`가 없으면 거부해야 한다(MUST). 일부만 배달됐으면 성공으로 보고하지 않는다. 그때 결과에는 메시지 ID와 `delivery`(배달된 받는 사람 `delivered`, 실패한 받는 사람 `failed`, 시도하지 않은 받는 사람 `pending`, 오류 `error`)를 내고 종료 코드 1로 끝나야 하며(MUST), 다시 보내지 않는다. `orai todo`와 `orai reply`도 같은 결과를 낸다.
 
 #### Scenario: 두 역할에게 보내기
 - **GIVEN** 역할 `manager`와 `engineer`가 선언돼 있다
@@ -155,6 +155,11 @@
 #### Scenario: thread 없이 여럿
 - **WHEN** `orai send manager,engineer '결과'`를 실행한다
 - **THEN** 아무에게도 보내지 않고 종료 코드 2로 끝난다
+
+#### Scenario: 일부만 배달됐다
+- **GIVEN** `manager,engineer,reviewer` 가운데 engineer의 메일함에 쓸 수 없다
+- **WHEN** `orai send manager,engineer,reviewer --thread t '…' --json`을 실행한다
+- **THEN** 결과의 `delivery`가 delivered `manager`, failed `engineer`, pending `reviewer`이고 종료 코드는 1이며, 보낸 쪽 사본이 남는다
 
 ### Requirement: 여러 ID를 한 번에 받는다
 `orai inbox`에 ID를 여럿 주면 ID마다 받거나, 이미 받았다고 하거나, 찾을 수 없다고 알려야 한다(SHALL). 찾지 못한 ID가 있어도 나머지는 처리하고 종료 코드 1로 끝나야 한다(MUST). ID가 하나일 때의 출력은 바뀌지 않는다.
@@ -219,17 +224,61 @@
 - **THEN** `orai inbox --open --sent`에 남은 요청이 없다
 
 ### Requirement: 여러 수신자에게 보낸 요청은 수신자마다 판정한다
-둘 이상에게 보낸 todo·review_request는 수신자마다 그 수신자가 보낸 답으로 판정해 모두 닫았을 때만 닫혀야 하고, 그 전에는 닫은 수와 남은 수신자의 상태를 보여야 한다(MUST). `orai inbox --open --sent`와 `orai todo list`가 같은 판정을 쓴다. 여럿에게 보낸 question은 답 하나로 닫힌다.
+둘 이상에게 보낸 todo·review_request는 수신자마다 그 수신자가 보낸 답으로 판정해 모두 닫았을 때만 닫혀야 하고, 그 전에는 닫은 수와 수신자마다의 상태(닫은 수신자는 닫은 답의 상태)를 보여야 한다(MUST). `orai inbox --open --sent`와 `orai todo list`가 같은 판정을 쓴다. `--open --sent --json`은 보낸 요청마다 `recipients`(이름 `name`, 상태 `status`, 닫힘 `closed`, 최근 회신 시각 `answered_at`)를 내야 한다(SHALL). 이 컴퓨터에 배달되지 않았다고 기록된 수신자는 `배달 안 됨`으로 보이고 닫힘 판정에서 빠진다. 여럿에게 보낸 question은 답 하나로 닫힌다.
 
 #### Scenario: 여러 수신자에게 보낸 todo
 - **GIVEN** `engineer,user`에게 보낸 todo에 engineer만 `상태: 완료`로 답했다
 - **WHEN** 보낸 쪽이 `orai inbox --open --sent`와 `orai todo list`를 실행한다
-- **THEN** 그 todo가 `2명 중 1명 닫힘 · user 답 없음`으로 남고, user도 완료나 반려로 답하면 목록에서 빠진다
+- **THEN** 그 todo가 `2명 중 1명 닫힘 · engineer 완료 · user 답 없음`으로 남고, user도 완료나 반려로 답하면 목록에서 빠진다
+
+#### Scenario: 수신자별 JSON
+- **GIVEN** `engineer,user`에게 보낸 todo에 engineer만 `상태: 완료`로 답했다
+- **WHEN** 보낸 쪽이 `orai inbox --open --sent --json`을 실행한다
+- **THEN** 그 요청의 `recipients`에 engineer(`완료`, closed true, 회신 시각)와 user(`답 없음`, closed false)가 있다
+
+#### Scenario: 배달되지 않은 수신자
+- **GIVEN** `engineer,reviewer`에게 보낸 todo가 reviewer에게 배달되지 않았고, engineer가 완료로 답했다
+- **WHEN** 보낸 쪽이 `orai inbox --open --sent`를 실행한다
+- **THEN** 그 todo는 목록에 없다
 
 ### Requirement: 열린 요청을 조건으로 좁혀 본다
-`orai inbox --open`은 `--kind`, `--thread`, `--before`·`--since`(날짜 `2026-12-01`이나 `14d` 같은 나이), `--limit N`(오래된 것부터 N개)으로 목록을 좁혀야 한다(SHALL). 요청이 아닌 kind는 거부한다.
+`orai inbox --open`은 `--kind`, `--thread`, `--before`·`--since`(날짜 `2026-12-01`이나 `14d` 같은 나이), `--stale <기간>`(`3d`, `12h`, `30m`), `--limit N`(가장 오래 머문 것부터 N개)으로 목록을 좁혀야 한다(SHALL). 요청이 아닌 kind는 거부한다.
 
 #### Scenario: 조건으로 좁혀 보기
 - **GIVEN** 받은 열린 question 여럿과 todo 하나
 - **WHEN** `orai inbox --open --kind todo`를 실행한다
 - **THEN** 그 todo만 나온다
+
+#### Scenario: 오래 머문 요청만
+- **GIVEN** 보낸 todo 둘 가운데 하나는 4일 전에 수락 회신을 받았고 하나는 오늘 보냈다
+- **WHEN** `orai inbox --open --sent --stale 3d`를 실행한다
+- **THEN** 4일 전에 수락한 todo만 나온다
+
+### Requirement: AMQ 닫는 label도 닫는 답이다
+열린 요청 판정은 받는 쪽이 보낸 회신에 AMQ가 쓰는 닫는 label이 있으면 그 요청을 그 받는 쪽에 대해 닫힌 것으로 봐야 한다(SHALL). todo는 `done`·`merged`·`closed`·`wontfix`, review_request는 `done`·`merged`·`closed`, question은 `done`·`closed`다.
+
+#### Scenario: AMQ done label로 닫았다
+- **GIVEN** 보낸 todo에 받은 쪽이 label `done`을 단 status로 답했다(AMQ에서 보낸 답)
+- **WHEN** 양쪽이 `orai inbox --open`과 `orai inbox --open --sent`를 실행한다
+- **THEN** 그 todo는 어느 목록에도 없다
+
+### Requirement: 열린 요청은 머문 시간을 보인다
+`orai inbox --open`은 요청마다 마지막 회신(답이 없으면 보낸 때)부터 지난 시간을 상태와 함께 보이고, 가장 오래 머문 요청부터 정렬해야 한다(SHALL). `--json`은 그 기준 시각을 `since`로 낸다.
+
+#### Scenario: 수락 뒤 머문 todo
+- **GIVEN** 보낸 todo에 3일 전 `상태: 수락` 회신만 왔다
+- **WHEN** 보낸 쪽이 `orai inbox --open --sent`를 실행한다
+- **THEN** 그 줄의 상태가 `수락 · 3일`이고, JSON의 `since`가 수락 회신의 시각이다
+
+### Requirement: 요청자는 보낸 요청을 메일 표식으로 정리한다
+`orai inbox --settle --before <날짜|나이>`는 자기가 보낸 열린 요청 가운데 그보다 먼저 보낸 것을 (thread, 받는 사람)마다 묶어, 받는 사람에게 kind `decision`, label `settled-through`, `notify: passive`, refs에 그 묶음의 가장 늦은 요청을 단 메시지 하나를 보내야 한다(SHALL). `--to`, `--thread`로 좁히고, `--dry-run`이면 묶음과 건수만 보이고 보내지 않는다. 요청자에게서 같은 thread로 온 `settled-through` 표식은 그 표식이 가리킨 요청과 그보다 먼저 보낸 같은 쌍의 요청을 양쪽 `--open`에서 닫아야 한다(MUST). 다른 받는 사람의 요청은 그대로다.
+
+#### Scenario: 오래된 보낸 요청 정리
+- **GIVEN** engineer에게 thread `change/a`로 보낸 열린 todo 둘과 reviewer에게 보낸 열린 question 하나가 모두 20일 전 것이다
+- **WHEN** `orai inbox --settle --before 14d --dry-run`을 실행한 뒤 `--dry-run` 없이 다시 실행한다
+- **THEN** 미리 보기는 묶음 둘과 요청 셋을 보이고 아무것도 보내지 않으며, 실행하면 표식 메시지 두 개가 가고 보낸 쪽 `--open --sent`와 engineer·reviewer의 `--open`에서 그 요청들이 빠진다
+
+#### Scenario: 받는 사람으로 좁힌다
+- **GIVEN** engineer와 reviewer에게 보낸 오래된 열린 요청이 있다
+- **WHEN** `orai inbox --settle --before 14d --to engineer`를 실행한다
+- **THEN** engineer에게만 표식이 가고 reviewer에게 보낸 요청은 열려 있다
