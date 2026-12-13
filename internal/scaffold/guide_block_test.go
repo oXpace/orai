@@ -92,8 +92,8 @@ func TestDiagnoseReportsStaleGuidanceWithoutFixingIt(t *testing.T) {
 		t.Fatalf("fresh setup: %+v", c)
 	}
 
-	skill := filepath.Join(root, ".agents/skills/orai/references/workflow.md")
-	older := strings.Replace(scaffold.Template("skill-workflow.md"), "## 역할 사이에서", "## 예전 절", 1)
+	skill := filepath.Join(root, ".agents/skills/orai/references/roles.md")
+	older := strings.Replace(scaffold.Template("skill-roles.md"), "## 기본 흐름", "## 예전 절", 1)
 	guide := filepath.Join(root, ".agents/roles/engineer.md")
 	data, _ := os.ReadFile(guide)
 	olderGuide := strings.Replace(string(data), guideBlock(), scaffold.Markers["md"].Begin+"\n예전 블록\n"+scaffold.Markers["md"].End+"\n", 1)
@@ -105,7 +105,7 @@ func TestDiagnoseReportsStaleGuidanceWithoutFixingIt(t *testing.T) {
 
 	c := scaffold.Diagnose(root)
 	if c.Status != doctor.Degraded || !strings.Contains(c.NextAction, "orai setup") ||
-		!strings.Contains(c.Reason, ".agents/skills/orai/references/workflow.md") || !strings.Contains(c.Reason, ".agents/roles/engineer.md") {
+		!strings.Contains(c.Reason, ".agents/skills/orai/references/roles.md") || !strings.Contains(c.Reason, ".agents/roles/engineer.md") {
 		t.Fatalf("stale guidance: %+v", c)
 	}
 	if now, _ := os.ReadFile(skill); string(now) != older {

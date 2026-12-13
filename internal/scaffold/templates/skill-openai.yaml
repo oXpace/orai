@@ -1,0 +1,7 @@
+# orai:generated — `orai setup`이 관리한다. Codex가 스킬 목록에 보이는 이름과 설명이다.
+interface:
+  display_name: "Orai"
+  short_description: "역할 메시지·검색·job·진단"
+  default_prompt: "Use $orai to receive the new Orai messages and act on them."
+policy:
+  allow_implicit_invocation: true

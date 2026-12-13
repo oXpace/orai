@@ -18,30 +18,6 @@
 - **WHEN** `orai setup`을 실행한다
 - **THEN** `openspec/` 파일을 만들지 않고 doctor의 `openspec`은 not-configured다
 
-### Requirement: setup은 스킬 없이 한 번 init한다
-`[integrations.openspec]`이 있고 OpenSpec 2.0 이상이 설치돼 있으며 `openspec/changes`가 없으면, `orai setup`은 OpenSpec 스킬을 만들지 않도록 `openspec init --tools none`을 실행해야 한다(SHALL). `openspec/changes`가 있으면 다시 실행하지 않는다. 이미 있는 OpenSpec 스킬은 대화형 setup에서 사용자가 고르고 진행을 확인했을 때만 백업으로 옮기고, 그 밖에는 지우거나 고치지 않는다(MUST).
-
-#### Scenario: 처음 setup
-- **GIVEN** OpenSpec 2.1.1이 설치되고 `openspec/changes`가 없다
-- **WHEN** `orai setup`을 실행한다
-- **THEN** `--tools none`을 포함한 init이 한 번 실행되고 `openspec-*` 스킬이 생기지 않는다
-- **AND** 다시 `orai setup`을 실행하면 init이 실행되지 않는다
-
-#### Scenario: 이미 설치된 OpenSpec 스킬
-- **GIVEN** 프로젝트에 `.agents/skills/openspec-propose`가 있다
-- **WHEN** 비대화형으로 `orai setup`을 실행한다
-- **THEN** 그 스킬의 파일이 그대로 남는다
-
-#### Scenario: 대화형에서 걷어낸다
-- **GIVEN** 프로젝트에 `.agents/skills/openspec-propose`가 있다
-- **WHEN** 대화형 setup에서 그 항목을 걷어내고 진행한다
-- **THEN** 그 폴더는 `.orai/backups/<시각>/` 아래에 있다
-
-#### Scenario: 스킬 없이 준비된 프로젝트의 진단
-- **GIVEN** `openspec/changes`가 있고 OpenSpec 스킬이 없다
-- **WHEN** `orai doctor`를 실행한다
-- **THEN** `openspec`이 healthy다
-
 ### Requirement: OpenSpec이 없어도 setup은 실패하지 않는다
 OpenSpec이 설치돼 있지 않으면 `orai setup`은 OpenSpec 단계를 건너뛰고 설치 안내를 남겨야 하며(SHALL), `orai doctor`는 `openspec`을 blocked로 보고해야 한다(SHALL). 1.x는 unsupported로 보고하고 실행하지 않아야 한다(MUST).
 
@@ -52,14 +28,6 @@ OpenSpec이 설치돼 있지 않으면 `orai setup`은 OpenSpec 단계를 건너
 #### Scenario: 1.x가 설치돼 있다
 - **WHEN** OpenSpec 1.x가 있는 상태로 `orai setup`을 실행한다
 - **THEN** init을 실행하지 않고 doctor가 `openspec`을 unsupported로 보고한다
-
-### Requirement: config.yaml은 없을 때만 만든다
-`[integrations.openspec]`이 있고 `openspec/config.yaml`이 없으면 setup은 테스트 우선 시작 규칙(`context`, `rules`, `operations`)으로 만들어야 한다(SHALL). 파일이 있으면 바이트 하나도 바꾸지 않아야 한다(MUST).
-
-#### Scenario: 이미 있는 config.yaml
-- **GIVEN** 사용자가 고친 `openspec/config.yaml`
-- **WHEN** `orai setup`을 여러 번 실행한다
-- **THEN** 파일 내용이 그대로다
 
 ### Requirement: 역할 세션의 텔레메트리는 기본으로 끈다
 Orai가 시작하는 역할 세션과 Orai가 실행하는 OpenSpec 명령은 `OPENSPEC_TELEMETRY=0`을 받아야 한다(SHALL). `[integrations.openspec]`에 `telemetry = true`가 있으면 넣지 않는다.
@@ -88,3 +56,36 @@ Orai가 시작하는 역할 세션과 Orai가 실행하는 OpenSpec 명령은 `O
 - **GIVEN** `openspec/`가 있고 `[integrations.openspec]`이 없다
 - **WHEN** `orai setup`이나 `orai doctor`를 실행한다
 - **THEN** `[integrations.openspec]`을 넣으라는 안내가 나온다
+
+### Requirement: setup은 OpenSpec 스킬을 전역으로 설치한다
+`[integrations.openspec]`이 있고 OpenSpec 2.0 이상이 설치돼 있으면, `orai setup`은 `openspec/changes`가 없거나 이 컴퓨터에 OpenSpec 스킬(`~/.claude/skills/openspec`, `~/.agents/skills/openspec`)이 없을 때 `openspec init --tools claude,codex --scope global`을 실행해야 한다(SHALL). 둘 다 있으면 실행하지 않는다. 프로젝트의 스킬 폴더에 이미 있는 OpenSpec 스킬은 지우거나 고치지 않는다(MUST). `orai doctor`는 프로젝트는 준비됐는데 스킬이 없으면 degraded와 `orai setup`을 알려야 한다(SHALL).
+
+#### Scenario: 처음 setup
+- **GIVEN** OpenSpec 2.4.1이 설치되고 `openspec/changes`가 없다
+- **WHEN** `orai setup`을 실행한다
+- **THEN** `--tools claude,codex --scope global`을 포함한 init이 한 번 실행되고 스킬이 사용자 폴더에 생긴다
+- **AND** 다시 `orai setup`을 실행하면 init이 실행되지 않는다
+
+#### Scenario: 이 컴퓨터에 스킬이 없다
+- **GIVEN** `openspec/changes`가 있고 사용자 폴더에 OpenSpec 스킬이 없다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** `openspec`이 degraded이고 다음 단계가 `orai setup`이다
+- **AND** `orai setup`을 실행하면 init이 실행되고 doctor가 healthy다
+
+#### Scenario: 프로젝트에 설치된 OpenSpec 스킬
+- **GIVEN** 프로젝트에 `.agents/skills/openspec-propose`가 있다
+- **WHEN** `orai setup`을 실행한다
+- **THEN** 그 스킬의 파일이 그대로 남는다
+
+### Requirement: config.yaml에 Orai lifecycle 동작을 둔다
+`[integrations.openspec]`이 있으면 setup은 `openspec/config.yaml` 끝의 Orai 표식 블록에 lifecycle 동작 `orai-report`(`change.apply.completed`, `auto`: Orai 역할 세션일 때만 받은 todo에 완료를 보고)를 두어야 한다(SHALL). 파일이 없으면 테스트 우선 시작 규칙과 블록으로 만든다. 블록 밖의 내용은 바꾸지 않아야 한다(MUST). 블록 밖에 최상위 `lifecycle:`이 있으면 블록을 더하지 않고 그 사실을 알려야 한다(MUST).
+
+#### Scenario: 이미 있는 config.yaml
+- **GIVEN** 사용자가 고친 `openspec/config.yaml`에 `lifecycle:`이 없다
+- **WHEN** `orai setup`을 두 번 실행한다
+- **THEN** 끝에 Orai 블록이 한 번 생기고 블록 밖 내용은 그대로이며, 두 번째 실행은 파일을 바꾸지 않는다
+
+#### Scenario: 프로젝트가 자기 lifecycle을 가진다
+- **GIVEN** `openspec/config.yaml`에 최상위 `lifecycle:`이 있다
+- **WHEN** `orai setup`을 실행한다
+- **THEN** 파일이 그대로이고 setup 출력이 직접 더하는 법을 알린다

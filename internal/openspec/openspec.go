@@ -1,8 +1,9 @@
 // Package openspec connects OpenSpec (Fission-AI/OpenSpec), the project's spec layer.
-// OpenSpec owns the spec format and its CLI; the Orai skill carries the workflow. Orai
-// declares it in orai.toml, runs `openspec init` without skills once during setup, keeps OpenSpec's
-// telemetry off in role sessions unless the project turns it on, and diagnoses its state.
-// Orai never edits installed OpenSpec skills or OpenSpec's global files.
+// OpenSpec owns the spec format, its CLI and the skills for its steps. Orai declares it
+// in orai.toml, runs `openspec init` with OpenSpec's skills installed for every project
+// on this computer (global scope), keeps OpenSpec's telemetry off in role sessions
+// unless the project turns it on, and diagnoses its state. Orai never edits OpenSpec's
+// skills itself.
 package openspec
 
 import (
@@ -35,9 +36,33 @@ const (
 	MinMajor = 2
 )
 
-// InitArgs is `openspec init` without skills: the Orai skill covers every step, and no
-// tool means nothing is written to project or global skill folders.
-var InitArgs = []string{"init", "--tools", "none", "--no-animation", "--no-copilot-cloud"}
+// InitArgs is `openspec init` with OpenSpec's skills for Claude Code and Codex in the
+// user's folders (~/.claude/skills, ~/.agents/skills): one copy for every project,
+// refreshed by `openspec update` after OpenSpec is upgraded. Nothing goes into the
+// project's skill folders. Run again in a project that is set up, it adds the skills
+// and keeps the project's files.
+var InitArgs = []string{"init", "--tools", "claude,codex", "--scope", "global", "--no-animation", "--no-copilot-cloud"}
+
+// SkillDirs are where InitArgs puts OpenSpec's entry skill, relative to the home folder.
+var SkillDirs = []string{".claude/skills/openspec", ".agents/skills/openspec"}
+
+// home is the user's home folder; tests swap it.
+var home = os.UserHomeDir
+
+// missingSkills lists the SkillDirs that are not there ("" for none).
+func missingSkills() []string {
+	h, err := home()
+	if err != nil || h == "" {
+		return nil
+	}
+	var missing []string
+	for _, rel := range SkillDirs {
+		if _, err := os.Stat(filepath.Join(h, filepath.FromSlash(rel))); err != nil {
+			missing = append(missing, "~/"+rel)
+		}
+	}
+	return missing
+}
 
 // lookPath resolves a binary on PATH; tests swap it.
 var lookPath = exec.LookPath
@@ -135,8 +160,14 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 			"OpenSpec is not set up in this project yet (no "+Changes+")", "`orai setup`")
 		return []doctor.Check{c.WithDetail(detail)}
 	}
+	if missing := missingSkills(); len(missing) > 0 {
+		c := doctor.New(Component, doctor.Degraded,
+			fmt.Sprintf("OpenSpec %s is set up here, but its skills are not installed for this computer (%s)", ver, strings.Join(missing, ", ")),
+			"`orai setup` (runs `openspec init --tools claude,codex --scope global`)")
+		return []doctor.Check{c.WithDetail(detail)}
+	}
 	checks := []doctor.Check{doctor.New(Component, doctor.Healthy,
-		fmt.Sprintf("OpenSpec %s, workflow in the Orai skill", ver), "").WithDetail(detail)}
+		fmt.Sprintf("OpenSpec %s, its skills installed for every project", ver), "").WithDetail(detail)}
 
 	if !deep {
 		return append(checks, doctor.New(Component+".specs", doctor.NotChecked, "spec validation runs with --deep", ""))
@@ -179,8 +210,9 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	return append(checks, doctor.New(Component+".specs", doctor.Healthy, fmt.Sprintf("%d spec(s) valid", len(report.Items)), ""))
 }
 
-// SetupStep is `orai setup`'s OpenSpec step: `openspec init` without skills once,
-// skipping (never failing the whole setup) when the tool is missing or too old.
+// SetupStep is `orai setup`'s OpenSpec step: `openspec init` with the global skills when
+// the project is not set up or this computer lacks the skills, skipping (never failing
+// the whole setup) when the tool is missing or too old.
 // OpenSpec keeps an existing openspec/config.yaml, so the starter rules setup wrote
 // before this step stay.
 func SetupStep(p *project.Project) string {
@@ -195,7 +227,8 @@ func SetupStep(p *project.Project) string {
 	if err != nil {
 		return "openspec: skipped (OpenSpec is not installed: `npm install -g @fission-ai/openspec@latest`, then `orai setup`)"
 	}
-	if initialized(p.Root) {
+	ready := initialized(p.Root)
+	if ready && len(missingSkills()) == 0 {
 		return "openspec: already set up"
 	}
 	env := Env(cfg)
@@ -209,7 +242,10 @@ func SetupStep(p *project.Project) string {
 	if _, err := run(append([]string{binary}, InitArgs...), p.Root, env, 120*time.Second); err != nil {
 		return "openspec: init failed: " + err.Error()
 	}
-	return "openspec: set up (specs in " + config.OpenSpecSpecs + ", workflow in the Orai skill)"
+	if ready {
+		return "openspec: installed its skills for every project on this computer (~/.claude/skills, ~/.agents/skills)"
+	}
+	return "openspec: set up (specs in " + config.OpenSpecSpecs + ", its skills in ~/.claude/skills and ~/.agents/skills)"
 }
 
 // undeclaredHint is said when a project keeps OpenSpec files but does not declare it:

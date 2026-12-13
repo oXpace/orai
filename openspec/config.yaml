@@ -38,3 +38,19 @@ rules:
 #     archive:
 #       guidance:
 #         - Summarize the archive outcome before finishing
+
+# orai:begin (managed by `orai setup`)
+lifecycle:
+  actions:
+    orai-report:
+      title: Orai 역할에 완료 보고
+      description: 역할 세션에서 구현이 끝나면 맡긴 역할에게 완료를 보고한다
+      instructions: |
+        Orai 역할 세션(환경변수 ORAI_ROLE이 있다)에서만 한다. 아니면 아무것도 하지 않는다.
+        이 change로 받은 열린 todo(`orai inbox --open`)가 있으면 검증한 뒤 `orai todo done <ID> --file <보고>`로 보고한다.
+        보고 형식은 .agents/skills/orai/references/roles.md의 "보고 형식"이다. 받은 todo가 없으면 하지 않는다.
+  triggers:
+    - on: change.apply.completed
+      action: orai-report
+      mode: auto
+# orai:end

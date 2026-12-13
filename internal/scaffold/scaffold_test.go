@@ -989,8 +989,8 @@ func TestSkillTemplateHasFrontmatterAndGeneratedMarker(t *testing.T) {
 		t.Fatalf("skill.md does not start with frontmatter: %q", text[:min(40, len(text))])
 	}
 	for _, file := range scaffold.SkillFiles {
-		if !strings.Contains(scaffold.Template(file.Template), scaffold.Generated) {
-			t.Fatalf("%s missing Generated marker %q", file.Template, scaffold.Generated)
+		if !strings.Contains(scaffold.Template(file.Template), "orai:generated") {
+			t.Fatalf("%s missing the orai:generated marker", file.Template)
 		}
 	}
 }
@@ -1147,7 +1147,7 @@ func TestTheAgentsBlockIsAnEntryPoint(t *testing.T) {
 		}
 	}
 	skill := scaffold.Template("skill.md")
-	for _, kept := range []string{"orai inbox <ID>", "orai reply <받은-ID>", "orai search", "orai read <메시지-ID>", "already received", "--again", "--headers", "본문을 끝까지 읽고",
+	for _, kept := range []string{"orai inbox <ID>", "orai reply <ID>", "orai search", "orai read <메시지-ID>", "already received", "본문을 끝까지 읽고",
 		"--as user", "## 세션 시작", "ORAI_*"} {
 		if !strings.Contains(skill, kept) {
 			t.Errorf("the skill lost %q", kept)
@@ -1522,23 +1522,6 @@ func TestNewProjectDeclaresOpenSpecWithTestFirstStarterRules(t *testing.T) {
 	}
 	if again, _ := mustPlan(t, root, "", scaffold.DefaultBranch); len(again) != 0 {
 		t.Fatalf("not idempotent: %+v", again)
-	}
-}
-
-// The config.yaml is the project's once it exists: never rewritten, even from scratch.
-func TestOpenSpecConfigIsNeverRewritten(t *testing.T) {
-	root := resolvePath(t, t.TempDir())
-	if err := os.MkdirAll(filepath.Join(root, config.OpenSpecDir), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	own := []byte("schema: spec-driven\n")
-	if err := os.WriteFile(filepath.Join(root, scaffold.OpenSpecConfig), own, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	actions, _ := mustPlan(t, root, "", scaffold.DefaultBranch)
-	mustApply(t, root, actions)
-	if got, _ := os.ReadFile(filepath.Join(root, scaffold.OpenSpecConfig)); string(got) != string(own) {
-		t.Fatalf("config.yaml was rewritten:\n%s", got)
 	}
 }
 

@@ -9,27 +9,6 @@ import (
 	"github.com/oXpace/orai/internal/scaffold"
 )
 
-// 시나리오: todo 인계 지침 / 지난 맥락 찾기 / 선행 change
-func TestWorkflowAssignsWorkByChangeThread(t *testing.T) {
-	_, section, found := strings.Cut(scaffold.Template("skill-workflow.md"), "\n## 역할 사이에서\n")
-	if !found {
-		t.Fatal("no hand-off section")
-	}
-	for _, want := range []string{
-		"orai todo <역할> <이름>:<번호>",
-		"`change: <이름> task: 1.2`",
-		"순서 id",
-		"thread가 `change/<이름>`인 메시지만",
-		"`x-after`",
-		"보관된 뒤",
-		"시나리오만",
-	} {
-		if !strings.Contains(section, want) {
-			t.Errorf("hand-off lacks %q", want)
-		}
-	}
-}
-
 // 시나리오: 역할 지침
 func TestRoleGuidesSayWhoAssignsChanges(t *testing.T) {
 	for name, want := range map[string]string{
@@ -39,22 +18,6 @@ func TestRoleGuidesSayWhoAssignsChanges(t *testing.T) {
 	} {
 		if !strings.Contains(scaffold.Template(name), want) {
 			t.Errorf("%s lacks %q", name, want)
-		}
-	}
-}
-
-// 시나리오: 기본 흐름 / todo 흐름 지침 / change 없는 todo / 의사결정 요청
-func TestWorkflowLaysOutTheLeaderManagerEngineerFlow(t *testing.T) {
-	_, section, _ := strings.Cut(scaffold.Template("skill-workflow.md"), "\n## 역할 사이에서\n")
-	for _, want := range []string{
-		"리더", "매니저", "엔지니어", "사용자 메일함 `user`",
-		"기술 설계와 테스트 설계", "orai review <매니저> <이름>", "서브에이전트", "검수",
-		"`상태: 수락`", "`상태: 반려`", "`상태: 막힘`", "`상태: 완료`",
-		"`todo/<짧은 이름>`", "`todo: <짧은 이름>`",
-		"--kind decision --thread decision/<주제>", "선택지, 추천과 근거", "orai send user",
-	} {
-		if !strings.Contains(section, want) {
-			t.Errorf("hand-off lacks %q", want)
 		}
 	}
 }
@@ -134,21 +97,10 @@ func TestNoLeaderKeyMeansNoLeaderLine(t *testing.T) {
 	}
 }
 
-// 시나리오: 병합·보관 (각 역할이 직접 한다, 2026-11-29 사용자 결정)
-func TestWorkflowHasTheManagerMergeAndArchive(t *testing.T) {
-	_, section, _ := strings.Cut(scaffold.Template("skill-workflow.md"), "\n## 역할 사이에서\n")
-	if !strings.Contains(section, "| 8. 병합·보관 | 매니저 |") || strings.Contains(section, "리더에게 병합할") {
-		t.Error("hand-off does not give merge and archive to the manager")
-	}
-	if !strings.Contains(scaffold.Template("manager.md"), "직접 기준 브랜치에 병합하고") {
-		t.Error("manager guide does not merge")
-	}
-}
-
 // 시나리오: 생성된 스킬 (job)
 func TestSkillExplainsJobs(t *testing.T) {
 	skill := scaffold.Template("skill.md")
-	for _, want := range []string{"orai job run <task>", "끝날 때까지 기다린다", "백그라운드 실행", "orai job show <job-ID>"} {
+	for _, want := range []string{"orai job run <mise task>", "앞 job이 끝날 때까지 기다린다", "백그라운드로 돌린다", "orai job show <ID>"} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("skill lacks %q", want)
 		}
