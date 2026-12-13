@@ -103,7 +103,7 @@ func TestALeftoverShelfRegistrationIsOwnedByItsCheck(t *testing.T) {
 		t.Fatalf("found %+v", found)
 	}
 	checks := Annotate([]doctor.Check{doctor.New("shelf.registration", doctor.Degraded, "x", "Remove that entry")}, found)
-	if !strings.Contains(checks[0].NextAction, "`orai setup` in a terminal") {
+	if !strings.Contains(checks[0].NextAction, "`orai setup` settles it") {
 		t.Fatalf("owner check %+v", checks[0])
 	}
 	if c := Check(found); c.Status != doctor.Healthy {
@@ -194,11 +194,11 @@ func TestOnlyTheGuidedSetupAppliesLeftovers(t *testing.T) {
 	none := func(*project.Project) []doctor.Check { return nil }
 
 	var out bytes.Buffer
-	if _, err := setup.Run(root, scaffold.Options{}, false, false, &out, nil, none); err != nil {
+	if _, err := setup.Run(root, scaffold.Options{}, true, false, &out, nil, none); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(path); string(data) != codex || !strings.Contains(out.String(), "shelf-registration-left") {
-		t.Fatalf("non-interactive: %q\n%s", data, out.String())
+		t.Fatalf("dry run: %q\n%s", data, out.String())
 	}
 
 	guide := func(input string) (*setup.Guide, *bytes.Buffer) {
@@ -208,15 +208,17 @@ func TestOnlyTheGuidedSetupAppliesLeftovers(t *testing.T) {
 			UsesQMD: func(*project.Project) bool { return false }}, &b
 	}
 	g, b := guide(strings.Repeat("\n", 20))
+	g.Auto = true
 	if _, err := setup.RunGuided(root, scaffold.Options{}, false, g, nil, none); err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(path); string(data) != codex || !strings.Contains(b.String(), "Left from an older Orai") {
-		t.Fatalf("Enter applied it: %q\n%s", data, b.String())
+	if data, _ := os.ReadFile(path); string(data) != "" {
+		t.Fatalf("the non-interactive setup did not apply it: %q\n%s", data, b.String())
 	}
-	// roles, engine, the OpenSpec and code graph tables: Enter; the leftover: apply;
-	// summary: proceed.
-	g, b = guide("\n\n\n\n2\n\n")
+	write(t, path, codex)
+	// roles, engine, the OpenSpec and code graph tables: Enter; the leftover: apply
+	// (the default); summary: proceed.
+	g, b = guide("\n\n\n\n\n\n")
 	if _, err := setup.RunGuided(root, scaffold.Options{}, false, g, nil, none); err != nil {
 		t.Fatalf("%v\n%s", err, b.String())
 	}

@@ -45,6 +45,7 @@
 | `README.md` | 설명, 프로젝트에 추가하는 법, 기본 사용, 상태 요약, 문서 인덱스 |
 | `docs/architecture.md` | 책임·경계, 식별·상태·메일함·데이터 흐름, 진단 모델, 패키지 지도 |
 | `docs/operations.md` | 설치·실행·중지·진단·복구·검증 절차 |
+| `install.md` | 에이전트용 설치 절차. 명령은 `docs/cli.md`를 따른다 |
 | `docs/cli.md` | 생성 문서: 명령 표(`internal/cli/commands.go`)에서 만든 `--help` 원문. 손으로 고치지 않는다 |
 | `docs/compatibility.md` | 플랫폼, 도구 버전·capability·설치 출처, 라이선스 |
 | `docs/history.md` | 추출 원천 SHA, 알려진 장애, 변환 내역, 검증 기록 |

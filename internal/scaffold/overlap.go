@@ -151,7 +151,7 @@ func OverlapCheck(root string) doctor.Check {
 	}
 	return doctor.New(component, doctor.Degraded,
 		"guidance repeated in every session (extra tokens): "+strings.Join(what, "; "),
-		strings.Join(how, "; ")+". `orai setup` in a terminal asks about each one and removes the ones you pick, keeping a backup; nothing else changes these files. Without asking: `orai setup --apply "+strings.Join(ids, ",")+"`"+
+		strings.Join(how, "; ")+". `orai setup` removes the project's items (in a terminal it asks about each), keeping a backup; items in your own folders only when you pick them. Named: `orai setup --apply "+strings.Join(ids, ",")+"`"+
 			map[bool]string{true: " (items in your own folders also need --user-scope)", false: ""}[user]).WithDetail(map[string]any{"overlaps": found, "apply_ids": ids})
 }
 

@@ -295,7 +295,7 @@ func Check(found []setup.Leftover) doctor.Check {
 		return doctor.New(Component, doctor.Healthy, "nothing left from older Orai versions", "")
 	}
 	return doctor.New(Component, doctor.Degraded, "left from older Orai versions: "+strings.Join(names, "; "),
-		"`orai setup` in a terminal asks about each one and applies the ones you pick, keeping a backup"+applyHint(found)).
+		"`orai setup` applies them (in a terminal it asks about each), keeping a backup"+applyHint(found)).
 		WithDetail(map[string]any{"leftovers": detail})
 }
 
@@ -320,9 +320,9 @@ func Annotate(checks []doctor.Check, found []setup.Leftover) []doctor.Check {
 		}
 		switch {
 		case c.NextAction == "":
-			checks[i].NextAction = "`orai setup` in a terminal settles it, keeping a backup" + hint
-		case !strings.Contains(c.NextAction, "`orai setup` in a terminal"):
-			checks[i].NextAction = c.NextAction + "; or `orai setup` in a terminal settles it, keeping a backup" + hint
+			checks[i].NextAction = "`orai setup` settles it, keeping a backup" + hint
+		case !strings.Contains(c.NextAction, "`orai setup` settles"):
+			checks[i].NextAction = c.NextAction + "; or `orai setup` settles it, keeping a backup" + hint
 		}
 	}
 	return checks

@@ -20,8 +20,10 @@ import (
 )
 
 // The interactive setup asks every question first, shows the whole plan once, and
-// changes nothing before the person picks "proceed". Every default keeps things as they
-// are, so pressing Enter throughout gives what the non-interactive setup gives.
+// changes nothing before the person picks "proceed". Every default is the recommended
+// change (2026-12-13: a default that keeps things as they are need not be asked), and
+// the non-interactive setup takes every default (Guide.Auto), so both give the same
+// result. Items in the user's own folders default to "keep": they affect every project.
 
 // releaseVersion matches a released Orai's version; a development build (dev, or a
 // pseudo-version from a checkout) is never pinned.
@@ -44,12 +46,17 @@ type Guide struct {
 	StopShelf func(*project.Project) error
 	// Migrations finds the version leftovers (add-setup-migrations); may be nil.
 	Migrations func(root string) []Leftover
+	// Auto takes every default without asking: the non-interactive setup.
+	Auto bool
 }
 
 // choose asks question with numbered options and returns the picked one (from 0). An
 // empty line picks def; anything else not on the list asks again; the input ending is
 // ErrCancelled.
 func (g *Guide) choose(question string, options []string, def int) (int, error) {
+	if g.Auto {
+		return def, nil
+	}
 	for {
 		fmt.Fprintln(g.Out, "\n"+question)
 		for i, option := range options {
@@ -86,6 +93,9 @@ func (g *Guide) Choose(question string, options []string, def int) (int, error) 
 
 // line reads one line; the input ending is ErrCancelled.
 func (g *Guide) line(prompt string) (string, error) {
+	if g.Auto {
+		return "", nil
+	}
 	fmt.Fprint(g.Out, prompt)
 	text, err := g.In.ReadString('\n')
 	if err != nil && text == "" {
@@ -146,7 +156,7 @@ func (g *Guide) ask(root string, base scaffold.Options) (*answers, error) {
 		default:
 			spec := scaffold.InstallSpec
 			pick, err := g.choose("This project's mise.toml does not list Orai. Add it (latest), so everyone on it installs Orai with `mise install`?",
-				[]string{"Leave it out", "Add it (`mise use " + spec + "`)"}, 0)
+				[]string{"Leave it out", "Add it (`mise use " + spec + "`)"}, 1)
 			if err != nil {
 				return nil, err
 			}
@@ -239,7 +249,7 @@ func (g *Guide) ask(root string, base scaffold.Options) (*answers, error) {
 				continue
 			}
 			pick, err := g.choose("orai.toml does not declare "+table.what+". Add ["+table.name+"]?",
-				[]string{"Leave it out", "Add it"}, 0)
+				[]string{"Leave it out", "Add it"}, 1)
 			if err != nil {
 				return nil, err
 			}
@@ -291,8 +301,12 @@ func (g *Guide) ask(root string, base scaffold.Options) (*answers, error) {
 				if o.Kind == scaffold.OverlapBlock {
 					what += ". `codegraph install --refresh` or `codegraph upgrade` may write it back"
 				}
+				def := 1
+				if user {
+					def = 0 // every project reads it: removed only when a person picks it
+				}
 				pick, err := g.choose(fmt.Sprintf("%s (%s)\n  %s\nRemove it? A backup is kept, and `orai setup --restore` puts it back.", item, where, what),
-					[]string{"Keep it", "Remove it"}, 0)
+					[]string{"Keep it", "Remove it"}, def)
 				if err != nil {
 					return nil, err
 				}
@@ -389,7 +403,9 @@ func RunGuided(root string, opts scaffold.Options, tools bool, g *Guide,
 			actions = nil
 			a.notes = append(a.notes, "the rest of setup runs once orai.toml reads again")
 		}
-		g.summary(root, a, actions)
+		if !g.Auto {
+			g.summary(root, a, actions)
+		}
 		pick, err := g.choose("Go ahead?", []string{"Proceed", "Choose again", "Cancel"}, 0)
 		if err != nil {
 			return 1, err
@@ -430,6 +446,9 @@ func RunGuided(root string, opts scaffold.Options, tools bool, g *Guide,
 			mark(out, "✓", style.Green, "Applied: "+action.Description)
 		}); err != nil {
 			return 1, err
+		}
+		if len(actions) == 0 && len(a.edits) == 0 && len(a.fixes) == 0 && len(a.remove) == 0 && a.pin == "" && !a.stop {
+			mark(out, "✓", style.Green, "Files already current.")
 		}
 		if a.stop {
 			if p, err := project.Load(root); err == nil {
