@@ -46,6 +46,16 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise.toml`의 버전을 이전 번호로 바꾸고 `orai setup`을 다시 실행한다.
 
+### 0.11.0 → 0.12.0
+
+| 대상 | 해야 할 일 |
+|---|---|
+| Codex 역할 | 이제 `-c` 대신 `.codex/config.toml`의 Orai 블록으로 설정한다. 처음 실행하면 Codex가 `/hooks`에서 "Orai session context" hook 검토를 한 번 묻는다. 신뢰해야 대화가 기록되고 알림이 온다(`orai doctor`의 `hook.codex`). 저장소가 `.codex/config.toml`을 추적하면 실행이 멈추므로 추적을 끊고 무시 목록에 넣는다. 프로젝트를 Codex에서 신뢰하지 않으면 이 파일을 읽지 않는다 |
+| 역할 이름 `handoff` | `orai handoff`가 생겨 예약어가 됐다. 그 이름의 역할이 있으면 새 이름으로 바꾼 뒤 `orai role rename handoff <새 이름>` |
+| 역할 세션 | `orai setup`으로 스킬과 역할 블록을 갱신한다. 실행 중인 역할은 규칙이 바뀌었다는 passive 메시지를 한 번 받는다. 새 시작 문구와 `-c` 없는 Codex 실행은 다시 연 세션부터 적용된다 |
+| OpenSpec 스킬 | 이제 doctor와 setup이 겹침으로 알리지 않는다. OpenSpec 단계는 OpenSpec 스킬이 맡고, 역할 세션은 그 스킬의 질문을 Orai 메시지로 보낸다(역할 블록) |
+| 스크립트 | 형식은 고정하지 않는다. `inbox` 글 출력에 `닫기:` 줄이 생겼고, `orai trace --json`은 못 찾으면 `searched`를 싣는다 |
+
 ### 0.10.1 → 0.11.0
 
 | 대상 | 해야 할 일 |

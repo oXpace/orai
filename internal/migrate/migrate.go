@@ -56,7 +56,7 @@ func Find(root string) []setup.Leftover {
 	if err != nil {
 		var cfgErr *config.Error
 		if errors.As(err, &cfgErr) && strings.Contains(err.Error(), "reserved word") {
-			found = append(found, setup.Leftover{ID: "role-name-reserved", Since: "0.7.0, 0.8.0, 0.11.0", Owner: "project",
+			found = append(found, setup.Leftover{ID: "role-name-reserved", Since: "0.7.0, 0.8.0, 0.11.0, 0.12.0", Owner: "project",
 				Summary: "a role is named with a word Orai now reserves for a command (" + err.Error() + ")",
 				Plan:    "pick a new name, change it in orai.toml (or orai.local.toml), then `orai role rename <old> <new>`"})
 		}
