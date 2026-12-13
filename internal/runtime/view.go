@@ -13,6 +13,7 @@ import (
 	"github.com/oXpace/orai/internal/openspec"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/state"
+	oraiwork "github.com/oXpace/orai/internal/work"
 )
 
 // What a person reads: a short summary when a run starts and ends, and a table for the
@@ -233,6 +234,9 @@ func statusRole(p *project.Project, name string, out io.Writer, work progressCac
 			run = "멈춤 · " + blockedAdvice
 		}
 	}
+	if !item.Running && item.LastHookRun != nil {
+		notify = "마지막 hook 실행 " + oraiwork.FormatAge(time.Since(*item.LastHookRun)) + " 전 (신뢰 상태: orai doctor)"
+	}
 	talk := "-"
 	if id, _ := item.SessionID.(string); id != "" {
 		talk = shortID(id)
@@ -259,6 +263,9 @@ func statusRole(p *project.Project, name string, out io.Writer, work progressCac
 			}
 			rows = append(rows, [2]string{"작업", workLine(*item.Changes, all)})
 		}
+	}
+	if item.Guide != nil && item.Guide.Drifted() {
+		rows = append(rows, [2]string{"지침", guideDriftText(*item.Guide) + " → orai doctor"})
 	}
 	if sync, ok := map[string]string{"looking": "자동 sync: 이 역할이 확인", "standing by": "자동 sync: 다른 역할이 확인",
 		"off": "자동 sync 꺼짐 (orai shelf sync)"}[item.AutoSync]; ok {

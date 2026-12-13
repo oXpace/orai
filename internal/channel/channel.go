@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/desktop"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/providers"
 	"github.com/oXpace/orai/internal/state"
@@ -34,6 +35,9 @@ type Channel struct {
 	Watch                func(ctx context.Context, wake func()) error
 	// Passive reports whether a pending ID carries notify: passive (nil: none does).
 	Passive func(id string) bool
+	// UserNotice, when set, shows the user mailbox's new mail on the desktop; only the
+	// channel that notifies for its role runs it.
+	UserNotice *providers.UserNotice
 
 	out       io.Writer
 	outMu     sync.Mutex
@@ -80,6 +84,11 @@ func FromEnv(version string) (*Channel, error) {
 		},
 		Watch:   func(ctx context.Context, wake func()) error { return root.Watch(ctx, role, Fallback, wake) },
 		Passive: func(id string) bool { return root != "" && root.Passive(role, id) },
+		UserNotice: &providers.UserNotice{Files: state.RoleFiles{Dir: dir, Role: config.UserHandle}, Provider: "claude", Nonce: nonce,
+			Pending: func() ([]string, error) { return root.Pending(config.UserHandle) },
+			Passive: func(id string) bool { return root.Passive(config.UserHandle, id) },
+			Sender:  func(id string) string { return root.Sender(config.UserHandle, id) },
+			Show:    desktop.Notifier()},
 	}, nil
 }
 
@@ -393,12 +402,14 @@ func (c *Channel) poll(ctx context.Context) {
 				"content": providers.ChannelNotice(announce),
 				"meta":    map[string]any{"source": "orai", "role": c.Role, "pending_count": strconv.Itoa(len(ids))},
 			}})
+			providers.Ledger(c.files(), "claude", c.Nonce, announce, time.Now())
 		}
 		announced = providers.Remember(ids, fresh, announce)
 		if c.record(current, announce) {
 			c.writeState()
 		}
 		c.setError("")
+		c.UserNotice.Step()
 	}
 }
 

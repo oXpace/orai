@@ -129,6 +129,13 @@ func (f RoleFiles) Lock() string          { return filepath.Join(f.Dir, f.Role+"
 func (f RoleFiles) CodexDelivery() string { return filepath.Join(f.Dir, f.Role+".delivery.json") }
 func (f RoleFiles) ClaudeChannel() string { return filepath.Join(f.Dir, f.Role+".channel.json") }
 
+// Notified is the role's notified ledger (one JSON line per announced ID); its one
+// rotated copy is the same path with ".1".
+func (f RoleFiles) Notified() string { return filepath.Join(f.Dir, f.Role+".notified.jsonl") }
+
+// Hook records the role's last SessionStart hook capture; it outlives launches and --fresh.
+func (f RoleFiles) Hook() string { return filepath.Join(f.Dir, f.Role+".hook.json") }
+
 // ChannelLock is held by the one Claude channel that notifies for the role.
 func (f RoleFiles) ChannelLock() string { return filepath.Join(f.Dir, f.Role+".channel.lock") }
 

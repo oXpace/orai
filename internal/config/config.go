@@ -42,6 +42,7 @@ var (
 		"version": true, "help": true, "_capture": true, "_channel": true, UserHandle: true, "orai": true, "all": true,
 		"init": true, "inbox": true, "send": true, "reply": true, "qmd": true, "codegraph": true,
 		"search": true, "read": true, "code": true, "openspec": true, "job": true, "todo": true, "review": true, "role": true,
+		"trace": true,
 	}
 	NamePattern       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 	sessionPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)

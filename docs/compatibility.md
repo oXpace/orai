@@ -39,7 +39,7 @@ Go 의존성의 정본은 `go.mod`와 `go.sum`이다. mise는 Go 버전과 task�
 
 | 도구 | 확인 버전 | 설치 출처(확인) | Orai가 쓰는 capability | doctor 검사 |
 |---|---|---|---|---|
-| Codex CLI | 0.171.0 | Homebrew cask `codex` | `resume <UUID>`, `queue --thread --message`, `-c hooks.SessionStart`(`clear`는 다음 입력 때 전달. 신뢰는 컴퓨터에 한 칸, hash에 명령이 들어가므로 0.10.0부터 고정 명령 `command -v orai … exec orai _capture`를 넘긴다), `-c mcp_servers.*`, `--add-dir` | 도움말 + `codex login status` |
+| Codex CLI | 0.171.0 | Homebrew cask `codex` | `resume <UUID>`, `queue --thread --message`, `-c hooks.SessionStart`(`clear`는 다음 입력 때 전달. 신뢰는 컴퓨터에 한 칸, hash에 명령이 들어가므로 0.10.0부터 고정 명령 `command -v orai … exec orai _capture`를 넘긴다), `-c mcp_servers.*`, `--add-dir`, `app-server`의 `initialize`·`hooks/list {cwds}`(항목의 `eventName`·`command`·`trustStatus`, 0.177.3에서 trusted 응답 확인. untrusted·modified는 AMQ 소스 기준이며 미확인) | 도움말 + `codex login status`. 실행한 Codex 역할이 있으면 `hooks/list`로 hook 신뢰(`hook.codex`) |
 | Claude Code | 2.1.325 | 네이티브 설치 (`~/.local/share/claude/versions`) | `--session-id`, `--resume`, `--settings`, `--mcp-config`, `--dangerously-load-development-channels server:orai`, `--name`, `--effort` | 도움말 + `claude auth status` (channel 플래그는 도움말에 없어 실행 시 확인). `--deep`은 `claude mcp get shelf`의 출력(`URL:` 줄)으로 같은 이름의 다른 서버를 찾는다 |
 | QMD | 2.8.3 | npm `@tobilu/qmd` (mise `npm:` 설치, Node 26.13.1로 확인) | `--index`, `QMD_CONFIG_DIR`/`INDEX_PATH`, `collection show`, `update`, `embed`, `mcp --http --daemon --host --port`, `mcp stop`, `update`(`node_modules`·`.git`·`.cache`·`vendor`·`dist`·`build` 폴더, 점으로 시작하는 이름, 공백뿐인 파일은 색인하지 않는다), 묶음 패턴은 `splitGlobMask` 뒤 fast-glob 3.3.3·picomatch 4.0.5로 읽는다(`!(…)` 조각과 `!` 제외 항목, 2026-12-01 확인), MCP `status`(문서가 없는 묶음은 목록에서 빠진다)/`query`(`searches` lex+vec, 결과의 `file`·`line`·`snippet`·`context`)/`get`, `context list`/`add`/`rm` | 포트·MCP·식별·색인·폴더 설명, `--deep`에서 검색. `orai search`도 같은 `query`를 쓴다 |
 | CodeGraph | 1.6.2 | 번들 설치 `~/.codegraph/versions/v1.6.2` (npm 설치 아님) | `status --json`(`pendingChanges`, `index.reindexRecommended`: 1.6.6·1.6.7은 올린 뒤 재색인을 권한다), 환경변수 `CODEGRAPH_TELEMETRY=0`(사용 보고 끄기, 그 프로세스가 띄운 daemon까지), `query --json --limit --path`(`node.name`·`kind`·`filePath`·`startLine`·`endLine`·`signature`·`docstring`), `init <경로>`, `sync <경로>`, `serve --mcp --path`(역할 세션 주입). 새 worktree는 이웃의 `.codegraph/codegraph.db`와 `-wal`만 복사한 뒤 `sync`로 맞춘다(1.6.2: 색인에 절대경로가 없고 sync가 파일 내용으로 비교함을 2026-12-01 확인. `writer.pid`는 경로 없이 pid만 적어, 복사하면 원본 서버를 쓰기 잠금 보유자로 보고 읽기 전용으로 뜬다). 도구 호출의 `projectPath`로 서버 하나가 다른 worktree의 색인에 답한다(2026-12-01 확인, 하위 세션 안내에 쓴다). `install`은 쓰지 않는다 | `status --json`, 역할 worktree 그래프 유무, `--deep`에서 심볼 조회. 2026-11-22 Linux에서 1.6.0 출력 형식 확인 |
@@ -58,6 +58,10 @@ QMD의 MCP 응답은 검색 결과를 둘로 나눠 싣는다. 글(`content[].te
 Orai는 서버와 provider 사이에 끼지 않으므로 MCP로는 이 차이를 메우지 못한다. 그래서 에이전트 지침은 `orai search`와 `orai read`를 쓰게 한다. 셸 출력은 provider가 모델에 그대로 넘기므로 발췌, 폴더 설명, 본문이 Codex에도 간다(이것을 실제 provider로 확인하지는 않았다). MCP `shelf`는 계속 연결되며 Claude Code에서는 그대로 써도 된다. 역할 세션(TUI)에서 같은지는 확인하지 않았다.
 
 과거 기록(Pockets 문서): AMQ 0.77.3, Codex 0.154.0, Claude Code 2.1.268. 현재 지원 버전과 같다고 가정하지 않는다.
+
+### 데스크톱 알림
+
+`user` 메일함 알림은 macOS의 `osascript`(`display notification`)와 Linux의 `notify-send`(PATH에 있을 때만)를 쓴다. 둘 다 없거나 다른 플랫폼이면 알림을 띄우지 않는다. 2026-12-12 기준 실제 알림 표시는 자동 테스트하지 않았다(함수를 바꿔 끼운 테스트만).
 
 ### AMQ (선택, 필요 없음)
 

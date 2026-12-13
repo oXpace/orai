@@ -97,9 +97,16 @@ func Diagnose(p *project.Project) []doctor.Check {
 	default:
 		checks = append(checks, doctor.New("mail", doctor.Healthy, "mailboxes present at "+shown(p, string(root)), "").WithCore())
 	}
+	var guides []doctor.Check
 	for _, name := range p.Config.RoleNames() {
 		role := p.Config.Roles[name]
 		files := p.RoleFiles(name)
+		if role.Guide != "" {
+			// Whether or not the role is ready to run, its next session reads this copy.
+			if info, err := os.Stat(filepath.Join(p.Root, role.Guide)); err == nil && !info.IsDir() {
+				guides = append(guides, guideCheck(p, role))
+			}
+		}
 		detail := map[string]any{"provider": role.Provider, "running": state.Locked(files)}
 		cwd, err := RoleWorktree(p, role)
 		if err == nil {
@@ -144,6 +151,10 @@ func Diagnose(p *project.Project) []doctor.Check {
 			continue
 		}
 		checks = append(checks, doctor.New("role."+name, doctor.Healthy, reason, "").WithDetail(detail))
+	}
+	checks = append(checks, guides...)
+	if check, ok := hookTrustCheck(p); ok {
+		checks = append(checks, check)
 	}
 	if check, ok := leftover(p); ok {
 		checks = append(checks, check)

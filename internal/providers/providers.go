@@ -213,6 +213,8 @@ type CodexNotifier struct {
 	Queue   func(thread, message string) error
 	// Passive reports whether a pending ID carries notify: passive (nil: none does).
 	Passive func(id string) bool
+	// UserNotice, when set, shows the user mailbox's new mail on the desktop.
+	UserNotice *UserNotice
 
 	delivered map[string]bool
 	passive   func(string) bool
@@ -248,6 +250,7 @@ func (n *CodexNotifier) Step() {
 		status["last_notified_at"] = n.lastNotified
 	}
 	_ = state.WriteJSON(n.Files.CodexDelivery(), status)
+	n.UserNotice.Step()
 }
 
 func (n *CodexNotifier) deliver(current map[string]any) (bool, error) {
@@ -277,6 +280,7 @@ func (n *CodexNotifier) deliver(current map[string]any) (bool, error) {
 		Record(&n.notified, &n.lastNotified, pending, nil, 0)
 		return false, err // delivered stays unchanged, so the next step retries
 	}
+	Ledger(n.Files, "codex", n.Nonce, announce, time.Now())
 	n.delivered = Remember(ids, fresh, announce)
 	Record(&n.notified, &n.lastNotified, pending, announce, float64(time.Now().Unix()))
 	return true, nil
