@@ -35,57 +35,7 @@ import (
 
 const exitUsage = 2
 
-var commands = map[string]bool{"setup": true, "run": true, "status": true, "doctor": true, "msg": true, "shelf": true,
-	"search": true, "read": true, "inbox": true, "send": true, "reply": true, "code": true, "job": true, "todo": true, "review": true, "role": true, "trace": true, "handoff": true,
-	"_capture": true, "_channel": true, "help": true, "version": true}
-
 var shelfActions = map[string]bool{"init": true, "recover": true, "sync": true, "refresh": true, "check": true, "stop": true}
-
-const help = `usage: orai [--project PATH] <command> ...
-
-Run Codex and Claude Code as role sessions with exact resume, notifications and
-diagnostics. ` + "`orai <role>`" + ` is short for ` + "`orai run <role>`" + `.
-
-what agents use (inside role sessions or not):
-  search <words or a question> [--in docs,mail,code] [--limit N] [--json]
-                        Search the documents, your mailbox and the code graph at once
-  read <path[:N[-M]] | message ID>...
-                        Print a file's lines or a received/sent message
-  inbox [ID] [--again] [--headers] [--limit N] [--json]
-  send <role|user> [BODY | --body TEXT | --file PATH] [--kind K] [--thread T] [--json]
-  reply <ID> [BODY | --body TEXT | --file PATH] [--kind K] [--json]
-                        Messages (outside a role session add --as user; the body
-                        defaults to piped stdin). ` + "`orai msg inbox|send|reply`" + ` is the same
-  todo <role> <change>[:<task>] | todo accept|reject|block|done <ID> | todo list
-  review <role> <change> | review approve|changes <ID>
-                        Hand work over and review it; Orai writes the message format
-  job run <task> | job list | job show <ID>
-                        Run a mise task one job at a time per project and keep its result
-
-setting up and operating:
-  setup [--role NAME=PROVIDER ...] [--preset NAME[:SLOT=ROLE,...]] [--dry-run] [--no-tools]
-                        Set up this project, or add roles to it (safe to re-run)
-  run <role> [--fresh] [--dry-run] [--quiet]
-                        Start or exactly resume a role
-  role rename <old> <new> | role remove <name>
-                        Carry what a renamed or removed role left (after editing orai.toml)
-  status [role] [--json]
-                        Role processes, delivery readiness, pending mail
-  doctor [--deep] [--json]
-                        Read-only diagnosis with next steps
-  trace <message ID> [--json]
-                        Follow one message: stored, delivered, notified, received, replied
-  handoff [--work NAME] <note> | handoff --show|--list|--close
-                        Leave a short note to the role's next session, read or end it
-  shelf init|recover|sync|refresh|check|stop
-                        The optional QMD engine for docs search (meaning search)
-  code init|sync|check  Code graph (CodeGraph) for the project and role worktrees
-
-options:
-  --project PATH        project directory (default: nearest orai.toml above the current directory)
-  --version             print the version
-  -h, --help            show this help; ` + "`orai <command> --help`" + ` explains one command
-`
 
 const setupHelp = `usage: orai setup [--role NAME=PROVIDER[:WORKTREE] ... [--local]] [--preset NAME[:SLOT=ROLE,...]]
                   [--branch NAME] [--dry-run] [--no-tools] [--interactive | --no-interactive]
@@ -431,12 +381,6 @@ outside role sessions (a desktop app, a plain claude or codex):
 
 More: ` + doctor.DocsURL + `/operations.md
 `
-
-// commandHelp is what `orai <command> --help` prints.
-var commandHelp = map[string]string{
-	"setup": setupHelp, "run": runHelp, "status": statusHelp, "doctor": doctorHelp, "msg": msgHelp, "shelf": shelfHelp,
-	"search": searchHelp, "read": readHelp, "inbox": msgHelp, "send": msgHelp, "reply": msgHelp, "code": codeHelp, "job": jobHelp, "todo": todoHelp, "review": reviewHelp, "role": roleHelp, "trace": traceHelp, "handoff": handoffHelp,
-}
 
 func init() {
 	setup.Leftovers = migrate.Find

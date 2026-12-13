@@ -22,6 +22,7 @@
 | 테스트 | `mise run test` (race 검사기, 빌드한 바이너리의 종단 테스트 포함) |
 | CI와 같은 검사 | `mise run check` |
 | 빌드 | `mise run build` → `dist/orai` |
+| 생성 문서 | `mise run gen` (명령 표 → `docs/cli.md`) |
 | 이 checkout 진단 | `mise run doctor` |
 
 외부 의존성을 늘리지 않는다(현재 `BurntSushi/toml`, `fsnotify`). 테스트에서 바꿔 끼워야 하는 동작은 패키지 수준 함수 변수로 노출한다.
@@ -44,6 +45,7 @@
 | `README.md` | 설명, 프로젝트에 추가하는 법, 기본 사용, 상태 요약, 문서 인덱스 |
 | `docs/architecture.md` | 책임·경계, 식별·상태·메일함·데이터 흐름, 진단 모델, 패키지 지도 |
 | `docs/operations.md` | 설치·실행·중지·진단·복구·검증 절차 |
+| `docs/cli.md` | 생성 문서: 명령 표(`internal/cli/commands.go`)에서 만든 `--help` 원문. 손으로 고치지 않는다 |
 | `docs/compatibility.md` | 플랫폼, 도구 버전·capability·설치 출처, 라이선스 |
 | `docs/history.md` | 추출 원천 SHA, 알려진 장애, 변환 내역, 검증 기록 |
 | `docs/release.md` | 배포 단계, 버전 정책, 릴리스 절차 |
@@ -59,7 +61,7 @@
 
 | 바뀐 것 | 함께 고칠 곳 |
 |---|---|
-| 명령·옵션 추가·변경 | 그 명령의 `--help`, 최상위 `orai --help` 요약 줄, `docs/operations.md`의 해당 절, README의 사용·시나리오 표 |
+| 명령·옵션 추가·변경 | 그 명령의 `--help`(usage 블록이 최상위 `orai --help`가 된다), `internal/cli/commands.go` 명령 표, `mise run gen`(→ `docs/cli.md`), `docs/operations.md`의 해당 절, README의 사용·시나리오 표 |
 | 에이전트가 쓰는 명령이나 흐름 | 스킬·지침 템플릿(`internal/scaffold/templates/`), 이어서 `go run ./cmd/orai setup --no-tools` |
 | 책임·경계·데이터 흐름 | `docs/architecture.md`의 정의와 경계, 해당 흐름 절, 패키지 지도 |
 | 외부 도구(mise, Codex, Claude Code, OpenSpec, CodeGraph, QMD)를 쓰는 방식 | `docs/compatibility.md`, README·architecture의 소개 |
@@ -68,7 +70,7 @@
 
 - 하네스는 Go와 mise 위에 짓는다. 설치·버전 고정·작업 실행에 mise가 이미 하는 일을 Orai에 다시 만들지 않고, 새 기능이 mise를 쓰면 문서 소개에도 드러낸다.
 - 지운 동작을 설명하는 문장은 `rg`로 찾아 함께 지운다. 버전·형식을 약속하는 문구(1.0 진입 조건, 하위 호환 보장)는 쓰지 않는다([docs/release.md](docs/release.md#버전-정책)).
-- `internal/cli/docs_test.go`가 일부를 자동으로 잡는다: 모든 명령이 `--help`와 운영 안내에 있는지, 각 명령 `--help`의 옵션이 운영 안내에 있는지, 사용자 문서에 버전 약속 문구가 없는지. 나머지(설명이 맞는지, 지운 동작)는 위 표로 확인한다.
+- `internal/cli/docs_test.go`가 일부를 자동으로 잡는다: `docs/cli.md`가 생성 결과와 같은지, 명령 `--help`가 정의한 옵션이 usage 블록(=최상위 도움말)에 있는지, 모든 명령이 `--help`와 운영 안내에 있는지, 각 명령 `--help`의 옵션이 운영 안내에 있는지, 사용자 문서에 버전 약속 문구가 없는지. 나머지(설명이 맞는지, 지운 동작)는 위 표로 확인한다.
 
 <!-- orai:begin (managed by `orai setup`; edit outside this block) -->
 ## Orai

@@ -16,10 +16,10 @@ import (
 	"github.com/oXpace/orai/internal/work"
 )
 
-const todoHelp = `usage: orai todo <role|user>[,<role>...] <change>[:<task>] [BODY | --body TEXT | --file PATH]
-       orai todo <role|user>[,<role>...] --name <short name> (BODY | --body TEXT | --file PATH)
+const todoHelp = `usage: orai todo <role|user>[,<role>...] <change>[:<task>] [BODY | --body TEXT | --file PATH] [--follow-up D]
+       orai todo <role|user>[,<role>...] --name <short name> (BODY | --body TEXT | --file PATH) [--follow-up D]
        orai todo accept|reject|block|done <ID> [BODY | --body TEXT | --file PATH]
-       orai todo list [--json]
+       orai todo list [--all] [--json]
        orai todo --batch <file|-> [--json]
 
 Hand work over and answer it; Orai writes the format (kind todo, the thread, the first
@@ -62,7 +62,7 @@ is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still 
 reach a role named like an action here (list, accept, reject, block, done).
 `
 
-const reviewHelp = `usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--again <ID>]
+const reviewHelp = `usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--again <ID>] [--follow-up D]
        orai review approve|changes <ID> [BODY | --body TEXT | --file PATH]
 
 Ask for a review of committed work and give the verdict; Orai writes the format.

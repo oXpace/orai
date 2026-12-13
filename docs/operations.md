@@ -1,6 +1,6 @@
 # 운영 안내
 
-이 문서는 설치, 초기화, 시작·중지, 진단, 복구 절차를 소유한다. 설계 근거는 [아키텍처](architecture.md), 버전 요구는 [호환성](compatibility.md)을 따른다. 에이전트가 읽는 실행법은 `orai setup`이 배포하는 스킬 `.agents/skills/orai/`에 있다.
+이 문서는 설치, 초기화, 시작·중지, 진단, 복구 절차를 소유한다. 설계 근거는 [아키텍처](architecture.md), 버전 요구는 [호환성](compatibility.md)을 따른다. 명령과 옵션의 원문은 [CLI](cli.md)(생성 문서)에 있다. 에이전트가 읽는 실행법은 `orai setup`이 배포하는 스킬 `.agents/skills/orai/`에 있다.
 
 ## 설치
 

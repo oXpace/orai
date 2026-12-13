@@ -210,7 +210,7 @@ orai run <role>
 | 패키지 | 책임 |
 |---|---|
 | `cmd/orai` | 진입점 (빌드한 바이너리의 종단 테스트 포함) |
-| `internal/cli` | 인자 파싱, `orai <role>` 별칭, 출력, 종료 코드 |
+| `internal/cli` | 인자 파싱, `orai <role>` 별칭, 출력, 종료 코드, 명령 표(`commands.go`: `--help`와 `docs/cli.md`의 원천) |
 | `internal/project` | 프로젝트 루트·worktree 해석, ID, 이동·복사 감지, setup 대상 |
 | `internal/config` | `orai.toml` schema 검증 |
 | `internal/state` | 원자적 저장, 역할 lock, 이전 상태 이력 |
