@@ -163,9 +163,33 @@ func (f RoleFiles) Archive(value map[string]any) error {
 
 var ErrRunning = errors.New("already running")
 
-// RoleLock takes the role's exclusive lock. The returned file *is* the lock; pass it
-// to the child so the lock lives as long as the provider does.
+// endedRun reports a role whose last run recorded its end (status "stopped"): a lock
+// still held then belongs to a process that outlived it, such as a daemon the provider
+// started that inherited the lock (#141), not to a run.
+func endedRun(f RoleFiles) bool {
+	value, err := ReadJSON(f.State())
+	if err != nil || value == nil {
+		return false
+	}
+	status, _ := value["status"].(string)
+	return status == "stopped"
+}
+
+// RoleLock takes the role's exclusive lock. The returned file *is* the lock; the
+// launching orai holds it for as long as it waits for the provider. A lock left held
+// by a process that outlived an ended run is stale: the lock file is replaced, so the
+// leftover keeps an unlinked file and the new run locks the new one.
 func RoleLock(f RoleFiles) (*os.File, error) {
+	file, err := lockOnce(f)
+	if err != nil && errors.Is(err, ErrRunning) && endedRun(f) {
+		if rerr := os.Remove(f.Lock()); rerr == nil || errors.Is(rerr, fs.ErrNotExist) {
+			return lockOnce(f)
+		}
+	}
+	return file, err
+}
+
+func lockOnce(f RoleFiles) (*os.File, error) {
 	if err := PrivateDirs(f.Dir); err != nil {
 		return nil, err
 	}
@@ -180,7 +204,13 @@ func RoleLock(f RoleFiles) (*os.File, error) {
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		file.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, fmt.Errorf("%s is %w; use its existing terminal", f.Role, ErrRunning)
+			hint := "use its existing terminal"
+			if value, _ := ReadJSON(f.State()); value != nil {
+				if pid, ok := value["owner_pid"].(float64); ok && pid > 0 {
+					hint = fmt.Sprintf("use its existing terminal (orai pid %d); if that terminal is gone, end that process", int(pid))
+				}
+			}
+			return nil, fmt.Errorf("%s is %w; %s", f.Role, ErrRunning, hint)
 		}
 		return nil, err
 	}
@@ -195,7 +225,7 @@ func Locked(f RoleFiles) bool {
 	}
 	defer file.Close()
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return errors.Is(err, syscall.EWOULDBLOCK)
+		return errors.Is(err, syscall.EWOULDBLOCK) && !endedRun(f)
 	}
 	_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
 	return false

@@ -724,7 +724,9 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	cmd := exec.Command(binary, args[1:]...)
 	cmd.Dir, cmd.Env = cwd, env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.ExtraFiles = []*os.File{lock} // the lock lives as long as the provider does
+	// The lock stays with this process, which waits for the provider. It is not handed
+	// to the provider: a daemon the provider starts would inherit it and keep the role
+	// "running" after the run ended (#141).
 	signals := make(chan os.Signal, 4)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(signals)
