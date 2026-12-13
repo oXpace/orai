@@ -572,7 +572,11 @@ func jobCites(p *project.Project, o options) ([]string, error) {
 			}
 			return nil, fmt.Errorf("--job %s: %w", id, err)
 		}
-		lines = append(lines, fmt.Sprintf("job: %s %s %s (%s)", v.ID, v.Task, v.Status, codeNote(v)))
+		note := codeNote(v)
+		if v.ChangedWhileWaiting != nil && *v.ChangedWhileWaiting {
+			note += "; the code changed while it waited"
+		}
+		lines = append(lines, fmt.Sprintf("job: %s %s %s (%s)", v.ID, v.Task, v.Status, note))
 	}
 	return lines, nil
 }

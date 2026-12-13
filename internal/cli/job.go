@@ -15,13 +15,15 @@ import (
 	"github.com/oXpace/orai/internal/runtime"
 )
 
-const jobHelp = `usage: orai job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--json] [-- ARGS...]
+const jobHelp = `usage: orai job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--require-same-source] [--json] [-- ARGS...]
        orai job list [--json]
        orai job show <ID> [--json]
+       orai job cancel <ID> [--json]
 
 Run a mise task of this worktree as a job: one job at a time for the whole project
-(every worktree), so tests and builds of different roles do not collide, and the result
-is kept with the code it ran on so other roles can read it.
+(every worktree) unless orai.toml declares lanes, so tests and builds of different roles
+do not collide, and the result is kept with the code it ran on so other roles can read
+it.
 
   run <task>            run exactly that task (and what it depends on) from the mise
                         tasks of the current folder, then wait until it ends. No
@@ -31,18 +33,39 @@ is kept with the code it ran on so other roles can read it.
                         -- ARGS); the job records them
   --timeout D           limit of the run itself (default 60m), e.g. 10m
   --wait-timeout D      give up waiting for the slot after D (default: no limit)
+  --require-same-source
+                        end without running the task when the code at the start is
+                        not the code when it was asked for (HEAD or files changed
+                        while it waited): result source_mismatch. Without it the job
+                        runs on the code as it is then and records that it changed
   list                  every job of the project and its result
-  show <ID>             one job: result, the end of its log, and whether its worktree
-                        still holds the same code
+  show <ID>             one job: result, summary, the end of its log, and whether its
+                        worktree still holds the same code
+  cancel <ID>           end a waiting or running job: the task's whole process group
+                        gets TERM, then KILL after 10s. Waits for the job to end
 
 results: passed (exit 0), failed, changed (the code changed while it ran), timeout,
-wait_timeout, interrupted, error (exit 1). A long job outlives a tool's time limit: run
+wait_timeout, interrupted, cancelled, source_mismatch, error (exit 1). A long job outlives a tool's time limit: run
 it with the calling tool's background execution. Records stay in .orai/jobs.
 Send the job ID with ` + "`orai send`" + ` or ` + "`orai reply`" + ` to share a result.
+
+lanes and summary, in orai.toml (orai.local.toml may change them for this computer):
+  [jobs]
+  summary = "job-summary"      # a mise task run after each job (30s limit) with
+                               # ORAI_JOB_ID, ORAI_JOB_TASK, ORAI_JOB_STATUS, ORAI_JOB_LOG;
+                               # its first 30 lines are kept as the summary. Its
+                               # failure is shown and never changes the result
+  [jobs.lanes.build]
+  slots = 2                    # jobs of this lane that run at once, one per worktree
+  tasks = ["test", "build"]    # the tasks of this lane (a task is in one lane)
+  [jobs.lanes.device]
+  tasks = ["test-android-ui"]  # slots = 1
+  Tasks no lane names run in the lane "default" (one slot unless
+  [jobs.lanes.default] says slots). Lanes do not wait for each other.
 `
 
 func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
-	spec := map[string]bool{"json": false, "timeout": true, "wait-timeout": true}
+	spec := map[string]bool{"json": false, "timeout": true, "wait-timeout": true, "require-same-source": false}
 	return withProject(argv, spec, func(p *project.Project, o options) (int, error) {
 		if len(o.args) == 0 {
 			fmt.Fprint(stdout, jobHelp)
@@ -53,8 +76,8 @@ func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
 		if o.dash > 0 {
 			o.dash-- // still counts the positionals before --
 		}
-		if action != "run" && (o.has("timeout") || o.has("wait-timeout")) {
-			return exitUsage, usagef("--timeout and --wait-timeout go with `orai job run`")
+		if action != "run" && (o.has("timeout") || o.has("wait-timeout") || o.flag("require-same-source")) {
+			return exitUsage, usagef("--timeout, --wait-timeout and --require-same-source go with `orai job run`")
 		}
 		switch action {
 		case "run":
@@ -95,8 +118,29 @@ func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
 			}
 			printJobView(stdout, p, v)
 			return 0, nil
+		case "cancel":
+			if len(o.args) != 1 {
+				return exitUsage, usagef("usage: orai job cancel <ID> [--json]")
+			}
+			v, err := job.Cancel(p, o.args[0], stdout)
+			if err != nil {
+				var usage *job.UsageError
+				if errors.As(err, &usage) {
+					return exitUsage, usagef("%s", usage.Error())
+				}
+				return 1, err
+			}
+			if o.flag("json") {
+				return 0, printJSON(stdout, v)
+			}
+			fmt.Fprintf(stdout, "job %s: %s%s\n", v.ID, v.Status, jobDetail(&v.Record))
+			if v.LockHeld {
+				fmt.Fprintf(stdout, "what it started still holds the job slot; find it with: lsof %s\n", job.SlotPath(p, &v.Record))
+				return 1, nil
+			}
+			return 0, nil
 		}
-		return exitUsage, usagef("usage: orai job run|list|show ... (`orai job --help`)")
+		return exitUsage, usagef("usage: orai job run|list|show|cancel ... (`orai job --help`)")
 	})
 }
 
@@ -109,7 +153,7 @@ func jobRun(p *project.Project, o options, stdout, stderr io.Writer) (int, error
 	if len(named) != 1 {
 		return exitUsage, usagef("usage: orai job run <task> [-- ARGS...] (exactly one task name; no patterns; arguments for the task go after --)")
 	}
-	opt := job.Options{Task: named[0], Args: taskArgs}
+	opt := job.Options{Task: named[0], Args: taskArgs, RequireSameSource: o.flag("require-same-source")}
 	for name, target := range map[string]*time.Duration{"timeout": &opt.Timeout, "wait-timeout": &opt.WaitTimeout} {
 		if !o.has(name) {
 			continue
@@ -173,6 +217,9 @@ func jobDetail(r *job.Record) string {
 	if r.Status == job.Changed {
 		parts = append(parts, "the worktree's code changed while it ran")
 	}
+	if r.ChangedWhileWaiting != nil && *r.ChangedWhileWaiting && r.Status != job.SourceMismatch {
+		parts = append(parts, "the code changed while it waited")
+	}
 	if r.Error != "" {
 		parts = append(parts, r.Error)
 	}
@@ -227,6 +274,13 @@ func printJobView(out io.Writer, p *project.Project, v job.View) {
 		fmt.Fprintf(out, "  role:     %s\n", v.Role)
 	}
 	fmt.Fprintf(out, "  worktree: %s\n", v.Worktree)
+	if v.Lane != "" {
+		fmt.Fprintf(out, "  lane:     %s", v.Lane)
+		if v.Slot > 0 {
+			fmt.Fprintf(out, " (slot %d)", v.Slot)
+		}
+		fmt.Fprintln(out)
+	}
 	fmt.Fprintf(out, "  created:  %s\n", v.CreatedAt)
 	if v.StartedAt != "" {
 		fmt.Fprintf(out, "  started:  %s (limit %s)\n", v.StartedAt, v.DeadlineAt)
@@ -243,9 +297,18 @@ func printJobView(out io.Writer, p *project.Project, v job.View) {
 	}
 	fmt.Fprintf(out, "  %s\n", codeNote(v))
 	if v.LockHeld && job.Terminal(v.Status) {
-		fmt.Fprintf(out, "  the job slot is still held by what it started; find it with: lsof %s\n", job.RunLockPath(p))
+		fmt.Fprintf(out, "  the job slot is still held by what it started; find it with: lsof %s\n", job.SlotPath(p, &v.Record))
+	}
+	if v.QueuedSource != nil && v.Source != nil && *v.QueuedSource != *v.Source {
+		fmt.Fprintf(out, "  asked on: %s (the code changed while it waited)\n", v.QueuedSource.Head)
 	}
 	fmt.Fprintf(out, "  log:      %s\n", v.Log)
+	if len(v.Summary) > 0 {
+		fmt.Fprintf(out, "\n--- summary ---\n%s\n", strings.Join(v.Summary, "\n"))
+	}
+	if v.SummaryError != "" {
+		fmt.Fprintf(out, "  summary failed: %s\n", v.SummaryError)
+	}
 	if tail := logTail(v.Log, 20); tail != "" {
 		fmt.Fprintf(out, "\n--- last lines of the log ---\n%s", tail)
 	}

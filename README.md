@@ -10,7 +10,7 @@ Orai는 Codex와 Claude Code 같은 코딩 에이전트 CLI를 **역할 세션**
 - **프로젝트 메일함**: 역할 사이의 메시지를 프로젝트 안의 메일함으로 주고받는다. 디스크 형식이 [AMQ](https://github.com/avivsinai/agent-message-queue)와 같아 `amq`로도 읽을 수 있지만, AMQ 설치는 필요 없다.
 - **알림만 전달**: 새 메시지를 파일 변경 이벤트로 즉시 감지해 ID만 Codex queue나 Claude 로컬 MCP channel로 알린다. 메시지를 대신 소비하지 않는다.
 - **에이전트용 명령**: `orai search`(문서·내 메일함·코드를 한 번에 찾아 글로 출력), `orai read`(찾은 파일 줄이나 메시지 원문), `orai inbox`·`send`·`reply`(메시지), `orai todo`·`review`(작업 맡기기와 검토), `orai handoff`(다음 세션에 인계). 출력이 글이라 어느 provider든 모델이 결과를 그대로 본다.
-- **작업은 mise task로**: `orai job run <task>`가 프로젝트의 mise task를 모든 worktree를 통틀어 하나씩 실행하고, 결과와 그때의 코드 상태를 job ID로 남겨 역할끼리 나눈다.
+- **작업은 mise task로**: `orai job run <task>`가 프로젝트의 mise task를 모든 worktree를 통틀어 하나씩(레인을 두면 레인마다) 실행하고, 결과와 그때의 코드 상태를 job ID로 남겨 역할끼리 나눈다.
 - **문서 검색(shelf)과 코드 그래프**: 프로젝트 문서 폴더를 내장 키워드 검색으로 찾는다. 설치, 서버, 색인이 없고 고친 문서가 바로 검색된다. 의미 검색이 필요한 프로젝트는 QMD를 선택해 켤 수 있다. 코드 그래프(엔진 CodeGraph)는 프로젝트별로 격리해 설정·진단·복구하며, 역할의 작업 폴더에서 MCP 서버 `codegraph`로 연결돼 스스로 따라간다.
 - **스펙과 테스트 우선**: 새 프로젝트는 [OpenSpec](https://github.com/Fission-AI/OpenSpec)을 스펙 계층으로 쓴다. `setup`이 OpenSpec을 준비하고 OpenSpec 스킬을 사용자 폴더에 한 번 깔며 테스트 우선 시작 규칙을 넣는다. 스펙 단계는 OpenSpec 스킬이, 역할 사이 인계·보고와 역할 세션에서 묻기를 메시지로 바꾸는 법은 Orai 스킬이 안내한다.
 - **한 번에 준비**: 빈 폴더에서 `orai setup` 한 번으로 저장소, 설정, 에이전트 지침, 메일함, shelf, 코드 그래프까지 준비한다.
@@ -150,6 +150,8 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 세션을 바꾸기 전 다음 세션에 남기기 | `orai handoff --work <이름> --file <인계>`, 새 세션은 `orai handoff --show` |
 | doctor가 알린 정리를 묻지 않고 적용 | `orai setup --apply <ID>[,…]` (`--dry-run`으로 먼저 보기) |
 | task에 인자 넘기기 | `orai job run test -- --device pixel` |
+| 빌드와 기기 테스트를 따로 돌리기(레인), 잘못 띄운 job 끝내기 | `orai.toml`의 `[jobs.lanes.*]`(`orai job --help`), `orai job cancel <job-ID>` |
+| 요청한 코드로만 돌리기 | `orai job run test --require-same-source` |
 | 역할마다 진행 중인 change와 task 진행률 | `orai status` |
 | 역할을 더하기 | `orai setup --role reviewer=claude` |
 | 역할 이름 바꾸기·지우기 | `orai.toml`의 표를 고친 뒤 `orai role rename <옛> <새>`(메일함·대화·지침을 옮긴다) 또는 `orai role remove <이름>`(`.orai/archive`에 보관) |

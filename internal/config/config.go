@@ -147,6 +147,40 @@ type Codegraph struct {
 // in Orai's own runs of the tool unless the project turns it on.
 type OpenSpec struct{ Telemetry bool }
 
+// Jobs declares how `orai job run` shares the project: lanes with their own slots, the
+// tasks each lane runs, and a task that summarizes a finished job's log.
+type Jobs struct {
+	Summary string          // a mise task; "" for none
+	Lanes   map[string]Lane // "default" takes the tasks no lane names
+}
+
+// Lane is a set of job slots: Slots jobs of its tasks run at once, one per worktree
+// when Slots is more than one.
+type Lane struct {
+	Slots int
+	Tasks []string
+}
+
+// DefaultLane runs the tasks no lane names, one at a time unless it is declared.
+const DefaultLane = "default"
+
+// LaneOf names the lane of task and its slot count.
+func (j *Jobs) LaneOf(task string) (string, int) {
+	if j != nil {
+		for name, lane := range j.Lanes {
+			for _, t := range lane.Tasks {
+				if t == task {
+					return name, lane.Slots
+				}
+			}
+		}
+		if lane, ok := j.Lanes[DefaultLane]; ok {
+			return DefaultLane, lane.Slots
+		}
+	}
+	return DefaultLane, 1
+}
+
 // DocOwners maps a path pattern (a git glob from the project root, such as
 // "internal/cli/**") to the documents that describe what it matches: when the paths
 // change and the documents do not, doctor names the documents ([docs.owners]).
@@ -171,6 +205,7 @@ type Config struct {
 	Codegraph *Codegraph
 	OpenSpec  *OpenSpec
 	DocOwners DocOwners // nil when orai.toml has no [docs.owners]
+	Jobs      *Jobs     // nil when orai.toml has no [jobs]
 	// LocalFile is the local settings file that was applied over orai.toml ("" when
 	// there is none), and LocalKeys the settings it set, as dotted paths such as
 	// "roles.pm.model" (a table the shared file lacks is named once, as a whole).
@@ -347,6 +382,64 @@ func filePattern(value any, where string) (string, error) {
 	return pattern, nil
 }
 
+// parseJobs reads [jobs]: summary and [jobs.lanes.<name>] (slots, tasks).
+func parseJobs(value any) (*Jobs, error) {
+	t, err := table(value, "jobs", "summary", "lanes")
+	if err != nil {
+		return nil, err
+	}
+	jobs := &Jobs{Lanes: map[string]Lane{}}
+	if jobs.Summary, err = optionalText(t, "summary", "jobs.summary"); err != nil {
+		return nil, err
+	}
+	raw, ok := t["lanes"]
+	if !ok {
+		return jobs, nil
+	}
+	lanes, isTable := raw.(map[string]any)
+	if !isTable {
+		return nil, errorf("jobs.lanes must be a table of lanes, such as [jobs.lanes.device]")
+	}
+	owner := map[string]string{}
+	for name, value := range lanes {
+		where := "jobs.lanes." + quoteKey(name)
+		if !NamePattern.MatchString(name) {
+			return nil, errorf("%s: lane names must match %s", where, NamePattern)
+		}
+		l, err := table(value, where, "slots", "tasks")
+		if err != nil {
+			return nil, err
+		}
+		lane := Lane{Slots: 1}
+		if raw, present := l["slots"]; present {
+			n, isInt := raw.(int64)
+			if !isInt || n < 1 || n > 64 {
+				return nil, errorf("%s.slots must be a whole number from 1 to 64", where)
+			}
+			lane.Slots = int(n)
+		}
+		if raw, present := l["tasks"]; present {
+			items, isList := raw.([]any)
+			if !isList {
+				return nil, errorf("%s.tasks must be a list of mise task names", where)
+			}
+			for _, item := range items {
+				task, _ := item.(string)
+				if strings.TrimSpace(task) == "" {
+					return nil, errorf("%s.tasks must be a list of mise task names", where)
+				}
+				if other, taken := owner[task]; taken && other != name {
+					return nil, errorf("task %q is in two lanes: %s and %s", task, other, name)
+				}
+				owner[task] = name
+				lane.Tasks = append(lane.Tasks, task)
+			}
+		}
+		jobs.Lanes[name] = lane
+	}
+	return jobs, nil
+}
+
 // parseDocs reads [docs]: owners maps path patterns to the documents that describe them.
 func parseDocs(value any) (DocOwners, error) {
 	d, err := table(value, "docs", "owners")
@@ -518,7 +611,7 @@ var identity = []string{"schema", "name", "session"}
 // local file's values are laid over it key by key: a table is merged into the shared
 // table of the same name, and anything else replaces the shared value. The result is
 // validated as a whole, exactly like a single file. Nothing can be removed this way,
-// and neither file holds a list, so there is no rule for merging one.
+// and a list (a lane's tasks) is replaced as a whole.
 func Overlay(shared, local []byte) (*Config, error) {
 	var base, over map[string]any
 	if err := toml.Unmarshal(shared, &base); err != nil {
@@ -535,7 +628,7 @@ func Overlay(shared, local []byte) (*Config, error) {
 			return nil, errorf("%s: `%s` belongs in orai.toml (the project's mailbox and index are named from it)", LocalName, key)
 		}
 	}
-	if _, err := table(over, LocalName, "leader", "roles", "integrations"); err != nil {
+	if _, err := table(over, LocalName, "leader", "roles", "integrations", "jobs"); err != nil {
 		return nil, err
 	}
 	var keys []string
@@ -570,7 +663,7 @@ func overlay(base, over map[string]any, prefix string, keys *[]string) map[strin
 
 // validate checks a decoded declaration (one file, or two already merged).
 func validate(raw map[string]any) (*Config, error) {
-	t, err := table(raw, "orai.toml", "schema", "name", "session", "leader", "roles", "integrations", "docs")
+	t, err := table(raw, "orai.toml", "schema", "name", "session", "leader", "roles", "integrations", "docs", "jobs")
 	if err != nil {
 		return nil, err
 	}
@@ -650,6 +743,11 @@ func validate(raw map[string]any) (*Config, error) {
 				}
 				cfg.OpenSpec.Telemetry = on
 			}
+		}
+	}
+	if raw, ok := t["jobs"]; ok {
+		if cfg.Jobs, err = parseJobs(raw); err != nil {
+			return nil, err
 		}
 	}
 	if raw, ok := t["docs"]; ok {

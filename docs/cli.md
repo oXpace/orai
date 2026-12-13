@@ -33,10 +33,11 @@ what agents use (inside role sessions or not):
   review <role|user> <change> [BODY | --body TEXT | --file PATH] [--again <ID>] [--follow-up D]
   review approve|changes <ID> [BODY | --body TEXT | --file PATH]
                         Ask for a review and give the verdict
-  job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--json] [-- ARGS...]
+  job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--require-same-source] [--json] [-- ARGS...]
   job list [--json]
   job show <ID> [--json]
-                        Run a mise task one job at a time per project and keep its result
+  job cancel <ID> [--json]
+                        Run a mise task as a job, one at a time per lane, and keep its result
   handoff [--work NAME] [BODY | --body TEXT | --file PATH]
   handoff --show [--work NAME] [--json]
   handoff --list [--json]
@@ -284,13 +285,15 @@ line is 판정: 승인|수정 요청. A role named approve or changes is reached
 ## orai job
 
 ```text
-usage: orai job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--json] [-- ARGS...]
+usage: orai job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--require-same-source] [--json] [-- ARGS...]
        orai job list [--json]
        orai job show <ID> [--json]
+       orai job cancel <ID> [--json]
 
 Run a mise task of this worktree as a job: one job at a time for the whole project
-(every worktree), so tests and builds of different roles do not collide, and the result
-is kept with the code it ran on so other roles can read it.
+(every worktree) unless orai.toml declares lanes, so tests and builds of different roles
+do not collide, and the result is kept with the code it ran on so other roles can read
+it.
 
   run <task>            run exactly that task (and what it depends on) from the mise
                         tasks of the current folder, then wait until it ends. No
@@ -300,14 +303,35 @@ is kept with the code it ran on so other roles can read it.
                         -- ARGS); the job records them
   --timeout D           limit of the run itself (default 60m), e.g. 10m
   --wait-timeout D      give up waiting for the slot after D (default: no limit)
+  --require-same-source
+                        end without running the task when the code at the start is
+                        not the code when it was asked for (HEAD or files changed
+                        while it waited): result source_mismatch. Without it the job
+                        runs on the code as it is then and records that it changed
   list                  every job of the project and its result
-  show <ID>             one job: result, the end of its log, and whether its worktree
-                        still holds the same code
+  show <ID>             one job: result, summary, the end of its log, and whether its
+                        worktree still holds the same code
+  cancel <ID>           end a waiting or running job: the task's whole process group
+                        gets TERM, then KILL after 10s. Waits for the job to end
 
 results: passed (exit 0), failed, changed (the code changed while it ran), timeout,
-wait_timeout, interrupted, error (exit 1). A long job outlives a tool's time limit: run
+wait_timeout, interrupted, cancelled, source_mismatch, error (exit 1). A long job outlives a tool's time limit: run
 it with the calling tool's background execution. Records stay in .orai/jobs.
 Send the job ID with `orai send` or `orai reply` to share a result.
+
+lanes and summary, in orai.toml (orai.local.toml may change them for this computer):
+  [jobs]
+  summary = "job-summary"      # a mise task run after each job (30s limit) with
+                               # ORAI_JOB_ID, ORAI_JOB_TASK, ORAI_JOB_STATUS, ORAI_JOB_LOG;
+                               # its first 30 lines are kept as the summary. Its
+                               # failure is shown and never changes the result
+  [jobs.lanes.build]
+  slots = 2                    # jobs of this lane that run at once, one per worktree
+  tasks = ["test", "build"]    # the tasks of this lane (a task is in one lane)
+  [jobs.lanes.device]
+  tasks = ["test-android-ui"]  # slots = 1
+  Tasks no lane names run in the lane "default" (one slot unless
+  [jobs.lanes.default] says slots). Lanes do not wait for each other.
 ```
 
 ## orai handoff
