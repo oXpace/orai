@@ -264,7 +264,7 @@ func statusRole(p *project.Project, name string, out io.Writer, work progressCac
 			rows = append(rows, [2]string{"작업", workLine(*item.Changes, all)})
 		}
 	}
-	if item.Guide != nil && item.Guide.Drifted() {
+	if item.Guide != nil && item.Guide.Drifted() && !item.Guide.setupOnly() {
 		rows = append(rows, [2]string{"지침", guideDriftText(*item.Guide) + " → orai doctor"})
 	}
 	if sync, ok := map[string]string{"looking": "자동 sync: 이 역할이 확인", "standing by": "자동 sync: 다른 역할이 확인",

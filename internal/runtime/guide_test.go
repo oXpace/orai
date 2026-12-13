@@ -118,8 +118,44 @@ func TestGuideDriftAgainstTheTrackingBranch(t *testing.T) {
 	if d := guideDrift(f.p.Root, role.Guide); !d.Local || d.Behind {
 		t.Fatalf("local: %+v", d)
 	}
-	if c := guideCheck(f.p, role); c.Status != doctor.Degraded || !strings.Contains(c.Reason, "has local changes") {
+	if c := guideCheck(f.p, role); c.Status != doctor.Degraded || !strings.Contains(c.Reason, "docs/lead.md has uncommitted changes") ||
+		strings.Contains(c.Reason, "is has") || !strings.Contains(c.NextAction, "git commit") {
 		t.Fatalf("local check: %+v", c)
+	}
+
+	// Committed and not pushed: push.
+	git(t, f.p.Root, "commit", "-q", "-am", "guide here")
+	if c := guideCheck(f.p, role); c.Status != doctor.Degraded || !strings.Contains(c.Reason, "has commits not pushed to origin/trunk") ||
+		!strings.Contains(c.NextAction, "git push") || strings.Contains(c.NextAction, "git commit") {
+		t.Fatalf("unpushed check: %+v", c)
+	}
+	git(t, f.p.Root, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+}
+
+// 시나리오: setup이 Orai 블록만 고쳤다 (#136)
+func TestGuideWithOnlyTheSetupBlockChangedAsksForACommit(t *testing.T) {
+	f := newFixture(t)
+	role := f.p.Config.Roles["lead"]
+	guideRepo(t, f)
+	path := filepath.Join(f.p.Root, "docs/lead.md")
+	os.WriteFile(path, []byte("v1\n\n<!-- orai:begin (managed) -->\nold block\n<!-- orai:end -->\n"), 0o644)
+	git(t, f.p.Root, "commit", "-q", "-am", "block")
+	git(t, f.p.Root, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+	os.WriteFile(path, []byte("v1\n\n<!-- orai:begin (managed) -->\nnew block from setup\n<!-- orai:end -->\n"), 0o644)
+
+	c := guideCheck(f.p, role)
+	if c.Status != doctor.Healthy || !strings.Contains(c.Reason, "updated its Orai block") || !strings.Contains(c.NextAction, "git commit docs/lead.md") ||
+		strings.Contains(c.NextAction, "push") {
+		t.Fatalf("setup block check: %+v", c)
+	}
+	if strings.Contains(RecoveryContext(f.p, role), "역할 지침 docs/lead.md:") {
+		t.Fatal("the session is told about a block the project folder already has")
+	}
+
+	// An edit outside the block is the project's: degraded as before.
+	os.WriteFile(path, []byte("v2\n\n<!-- orai:begin (managed) -->\nnew block from setup\n<!-- orai:end -->\n"), 0o644)
+	if c := guideCheck(f.p, role); c.Status != doctor.Degraded {
+		t.Fatalf("edit outside the block: %+v", c)
 	}
 
 	// Untracked guide: unknown.

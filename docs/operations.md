@@ -512,7 +512,7 @@ smoke_symbol = "ValidateSaved"                  # 색인에 반드시 있어야 
 
 **낡은 지침(`guidance`).** AGENTS.md의 Orai 블록, 스킬 파일, 역할 지침의 Orai 블록이 실행 중인 Orai가 만들 내용과 다르면 degraded이고 그 파일을 알린다. Orai를 올린 뒤나 생성 파일을 손으로 고쳤을 때 나온다. `orai setup`이 그 파일과 블록만 다시 쓰고 원본을 `.orai/backups/`에 남긴다.
 
-**역할 지침 뒤처짐(`guide.<역할>`).** 역할 지침을 worktree에서 고쳐 올렸는데 프로젝트 폴더를 갱신하지 않았으면 "is behind origin/trunk (as of the last fetch)"로 알린다(status와 세션 안내는 "origin/trunk보다 뒤처짐 (마지막 fetch 기준)"). 그 폴더를 쓰는 다른 역할을 확인한 뒤 프로젝트 폴더에서 `git pull`하면 다음 세션부터 새 지침으로 열린다. Orai는 fetch·pull을 하지 않으므로, 원격의 최신 상태를 보려면 먼저 `git fetch`한다. `orai status`의 `지침` 칸과 세션을 열 때의 안내도 같은 내용을 보인다.
+**역할 지침 뒤처짐(`guide.<역할>`).** 역할 지침을 worktree에서 고쳐 올렸는데 프로젝트 폴더를 갱신하지 않았으면 "is behind origin/trunk (as of the last fetch)"로 알린다(status와 세션 안내는 "origin/trunk보다 뒤처짐 (마지막 fetch 기준)"). 그 폴더를 쓰는 다른 역할을 확인한 뒤 프로젝트 폴더에서 `git pull`하면 다음 세션부터 새 지침으로 열린다. Orai는 fetch·pull을 하지 않으므로, 원격의 최신 상태를 보려면 먼저 `git fetch`한다. `orai status`의 `지침` 칸과 세션을 열 때의 안내도 같은 내용을 보인다. 프로젝트 폴더에서 고쳤으면 커밋하지 않은 수정("has uncommitted changes" → 커밋한 뒤 push)과 올리지 않은 커밋("has commits not pushed" → push)을 나눠 알린다. `orai setup`이 Orai 블록만 갱신한 것은 문제가 아니다: 역할은 이미 새 블록을 읽고, doctor는 Optional에 커밋할 파일만 보인다.
 
 **Codex hook 신뢰(`hook.codex`).** 이 컴퓨터에서 실행한 Codex 역할이 있으면 Codex에게 Orai SessionStart hook의 신뢰 상태를 묻는다. degraded(untrusted·modified)면 다음에 Codex 역할을 열 때 `/hooks`에서 Orai hook을 신뢰한다. "unknown"은 Codex가 답하지 않았다는 뜻이며 신뢰됐다는 뜻이 아니다. 함께 보이는 마지막 hook 실행 시각은 그때 hook이 돌았다는 것만 뜻한다. 멈춘 Codex 역할의 `orai status` 알림 칸에도 그 시각이 보인다.
 

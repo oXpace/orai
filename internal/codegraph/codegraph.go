@@ -158,10 +158,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	}
 	if truthy(index["reindexRecommended"]) {
 		detail["builtWithVersion"] = index["builtWithVersion"]
-		c := doctor.New(Component, doctor.Degraded,
-			fmt.Sprintf("index was built by codegraph %s; %s is %s and recommends a reindex",
-				plain(index["builtWithVersion"]), binary, plain(status["version"])),
-			rebuild)
+		c := doctor.New(Component, doctor.Degraded, "codegraph recommends a reindex: "+reindexReason(index, status, binary), rebuild)
 		return []doctor.Check{c.WithDetail(detail)}
 	}
 
@@ -294,6 +291,34 @@ func orZero(value any) any {
 }
 
 // staleWorktrees lists the built role worktrees whose `codegraph status --json` says
+// reindexReason says why CodeGraph asks for a rebuild, from what its status names:
+// frameworks found since the index was built, a newer extraction, or a newer version.
+func reindexReason(index, status map[string]any, binary string) string {
+	var reasons []string
+	if changed, ok := index["frameworksChangedSinceIndex"].(map[string]any); ok {
+		for _, kind := range []string{"added", "removed"} {
+			if list, ok := changed[kind].([]any); ok && len(list) > 0 {
+				var names []string
+				for _, v := range list {
+					names = append(names, plain(v))
+				}
+				reasons = append(reasons, "frameworks "+kind+" since the index was built ("+strings.Join(names, ", ")+")")
+			}
+		}
+	}
+	built, current := plain(index["builtWithExtractionVersion"]), plain(index["currentExtractionVersion"])
+	if built != current && index["currentExtractionVersion"] != nil {
+		reasons = append(reasons, "the index was extracted with version "+built+", this codegraph extracts with "+current)
+	}
+	if v, now := plain(index["builtWithVersion"]), plain(status["version"]); index["builtWithVersion"] != nil && v != now {
+		reasons = append(reasons, "the index was built by codegraph "+v+"; "+binary+" is "+now)
+	}
+	if len(reasons) == 0 {
+		return "its status gives no reason"
+	}
+	return strings.Join(reasons, "; ")
+}
+
 // reindexRecommended (CodeGraph asks for a rebuild after some upgrades). A folder whose
 // status fails or carries no such value is not judged.
 func staleWorktrees(p *project.Project, binary string) []string {

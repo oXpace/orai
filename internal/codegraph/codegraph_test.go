@@ -254,3 +254,20 @@ func TestCodegraphReindexRecommendedNamesTheBinaryItRan(t *testing.T) {
 		t.Fatalf("next action = %q, want %q", checks[0].NextAction, want)
 	}
 }
+
+// #136: CodeGraph also asks for a rebuild when frameworks changed; the reason names it
+// instead of comparing two equal versions.
+func TestCodegraphReindexReasonNamesChangedFrameworks(t *testing.T) {
+	status := completeStatus()
+	status["version"] = "1.6.7"
+	status["index"] = map[string]any{"state": "complete", "reindexRecommended": true, "builtWithVersion": "1.6.7",
+		"builtWithExtractionVersion": 30, "currentExtractionVersion": 30,
+		"frameworksChangedSinceIndex": map[string]any{"added": []any{"go"}, "removed": []any{}}}
+	data, _ := json.Marshal(status)
+	p := codegraphProject(t, string(data), "[]")
+	checks := codegraph.Diagnose(p, false)
+	if len(checks) != 1 || checks[0].Status != doctor.Degraded || !strings.Contains(checks[0].Reason, "frameworks added since the index was built (go)") ||
+		strings.Contains(checks[0].Reason, "built by codegraph") {
+		t.Fatalf("checks = %+v", checks)
+	}
+}
