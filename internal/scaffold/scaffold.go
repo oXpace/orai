@@ -1062,7 +1062,7 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 					Path: p, Data: []byte(text), Mode: 0o644})
 			case err != nil:
 			case ownLifecycle(string(data)):
-				notes = append(notes, OpenSpecConfig+" declares its own lifecycle, so Orai adds none; to report finished work from role sessions, add the orai-report action under it as docs/operations.md (OpenSpec) shows")
+				notes = append(notes, OpenSpecConfig+" declares its own lifecycle, so Orai adds none; to report finished work from role sessions and check owned documents before archiving, add the orai-report and orai-docs actions under it as docs/operations.md (OpenSpec) shows")
 			default:
 				current := string(data)
 				updated, valid := ManagedBlock(&current, lifecycle, "hash")

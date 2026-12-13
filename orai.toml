@@ -21,3 +21,14 @@ expect = "docs/architecture.md"
 smoke_symbol = "ValidateSaved"
 
 [integrations.openspec]
+
+# Which documents describe which paths (AGENTS.md's "기능을 바꿀 때 함께 갱신할 곳"):
+# `orai doctor` names a document whose paths changed after it last did.
+[docs.owners]
+"internal/cli/**" = ["docs/operations.md", "README.md"]
+"internal/migrate/**" = ["docs/operations.md"]
+"internal/tools/**" = ["docs/compatibility.md"]
+"internal/upgrade/**" = ["docs/compatibility.md", "docs/operations.md"]
+"internal/runtime/**" = ["docs/architecture.md"]
+"internal/mail/**" = ["docs/architecture.md"]
+".github/workflows/release.yml" = ["docs/release.md"]

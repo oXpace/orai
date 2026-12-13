@@ -17,6 +17,7 @@ Orai는 Codex와 Claude Code 같은 코딩 에이전트 CLI를 **역할 세션**
 - **역할은 프로젝트가 정한다**: 이름·개수·provider를 `orai setup --role lead=codex --role dev=claude`처럼 고르고, 나중에도 같은 명령으로 추가한다.
 - **기본 역할 흐름**: `--preset manager-engineer`는 리더(기본은 사용자), 매니저, 엔지니어의 흐름을 지침으로 넣는다. 리더가 스펙을 정하고, 매니저가 `todo`로 배정하고, 엔지니어가 설계·테스트를 `review_request`로 검토받아 구현하고, 매니저가 검수한다. 정하기 어려운 것은 리더에게 `decision`으로 올린다.
 - **지침을 최신으로**: 버전을 올린 뒤 `orai doctor`가 낡은 지침(`guidance`)을 알리고, `orai setup`이 스킬과 AGENTS.md의 Orai 블록만 갱신한다. 역할 지침은 프로젝트가 쓰고 Orai는 고치지 않는다.
+- **문서를 기능에 맞게**: `orai.toml`의 `[docs.owners]`에 경로와 그것을 설명하는 문서를 적으면, 경로가 바뀌고 문서가 그대로일 때 `orai doctor`가 문서를 알린다. OpenSpec change를 보관하기 전에도 확인한다.
 - **진단**: `orai doctor`가 구성요소별 상태와, 남은 조치를 실행할 명령으로 순서대로 보여준다(`--json`은 기계용). 지운 역할이 남긴 메일함과 받지 않은 메시지도 알린다.
 - **플랫폼**: macOS(Apple Silicon)가 우선이고 그다음 Linux다. Windows는 예정이고 Intel Mac은 지원하지 않는다.
 
