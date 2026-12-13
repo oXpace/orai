@@ -153,7 +153,7 @@ func contains(list []string, value string) bool {
 }
 
 // installHint is the next step when the tool is missing. Orai never installs it.
-const installHint = "Install it (`npm install -g @colbymchenry/codegraph`), then `orai code init`"
+const installHint = "Install it (`orai setup`, or `mise use -g codegraph`), then `orai code init`"
 
 // MCPServers returns the code graph MCP server for a role, served from the role's own
 // checkout. It is empty when the code graph is not configured, the tool is missing, or

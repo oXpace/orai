@@ -18,22 +18,22 @@ Orai는 Go 단일 실행 파일이다. 릴리스는 darwin/arm64, linux/amd64, l
 | 도구 | 버전 | 출처 |
 |---|---|---|
 | mise | 2026.10.0에서 확인 (`min_version` 2026.9.0). 역할 환경은 2026.12.6에서 `.miserc.local.toml`의 `env`, `MISE_ENV`가 그보다 위, `mise env --json`, `hook-env -s bash`, main checkout 신뢰가 linked worktree로 이어짐, `MISE_PARANOID`·신뢰 없음은 오류, `MISE_YES`는 신뢰를 자동 승인함을 확인. `orai job`은 2026.11.14에서 `tasks ls --local --json`, `run --timeout`(SIGTERM 뒤 5초에 SIGKILL), task 종료 코드 전달, 실행 자리 fd 상속을 확인 | 사용자 설치 |
-| Go | 1.27.1 | `core:go`, `mise.lock` |
+| Go | 1.27.1에서 확인(`mise.toml`은 latest, 언어 버전은 `go.mod`) | `core:go` |
 | Orai (소비 프로젝트) | 프로젝트 `mise.toml` 고정 | `github:oXpace/orai` (mise github backend, GitHub Release의 바이너리) |
 
 Go 의존성의 정본은 `go.mod`와 `go.sum`이다. mise는 Go 버전과 task만 관리한다. 0.1.0은 Python 패키지(`pypi:oXpace/orai`)였고 0.2.0부터 Go 바이너리다.
 
 ## 외부 도구 (사용자 설치, Orai는 설치·업그레이드하지 않음)
 
-`orai doctor`가 없는 도구마다 아래 설치 명령을 안내한다.
+`orai setup`의 도구 단계가 켠 연동의 도구 중 PATH에 없는 것을 mise 전역 설정에 더해 설치한다(`mise use -g`, 버전 없음 = latest). 두 모드가 같고, 더한 것을 출력에 적는다. 이미 PATH에 있는 도구는 어디서 왔든 그대로 둔다. Codex와 Claude Code는 설치하지 않는다.
 
 | 도구 | 설치 | 필요한 경우 |
 |---|---|---|
-| Codex CLI | `npm install -g @openai/codex` 또는 `brew install --cask codex`, 이후 `codex login` | provider가 `codex`인 역할이 있을 때 |
-| Claude Code | `curl -fsSL https://claude.ai/install.sh \| bash` 또는 `npm install -g @anthropic-ai/claude-code`, 이후 `claude auth login` | provider가 `claude`인 역할이 있을 때 |
-| QMD | `npm install -g @tobilu/qmd` (Node 22 이상) | `engine = "qmd"`로 의미 검색을 켤 때 (선택) |
-| CodeGraph | `npm install -g @colbymchenry/codegraph` | `[integrations.codegraph]`를 쓸 때 (선택) |
-| OpenSpec | `npm install -g @fission-ai/openspec@latest` (Node 22.20 이상) 또는 단일 바이너리·Homebrew | `[integrations.openspec]`를 쓸 때 (선택, 새 프로젝트 기본). 2.0 이상 |
+| Codex CLI | 사용자가 설치, 이후 `codex login` | provider가 `codex`인 역할이 있을 때 |
+| Claude Code | 사용자가 설치, 이후 `claude auth login` | provider가 `claude`인 역할이 있을 때 |
+| QMD | `mise use -g 'npm:@tobilu/qmd[node=24]'` (실행 Node를 24로 고정해 프로젝트 Node와 무관) | `engine = "qmd"`로 의미 검색을 켤 때 (선택) |
+| CodeGraph | `mise use -g codegraph` (registry의 aqua, 자체 런타임 번들) | `[integrations.codegraph]`를 쓸 때 (선택) |
+| OpenSpec | `mise use -g github:Fission-AI/OpenSpec` (독립 바이너리, Node 불필요. 실패하면 `npm:@fission-ai/openspec`) | `[integrations.openspec]`를 쓸 때 (선택, 새 프로젝트 기본). 2.0 이상 |
 
 2026-11-22 macOS 27.2.1 arm64 호스트에서 확인했다. 2026-11-29에 Codex CLI 0.172.0(매니저)과 Claude Code 2.1.332(엔지니어), OpenSpec 2.2.0으로 로그인한 실제 역할 세션의 기본 흐름을 확인했다([이력](history.md#2026-11-29-기본-역할-흐름의-실제-세션-macos)). `/clear`의 세션 ID 교체는 Codex 0.171.0(모의 모델)과 Claude Code 2.1.330(미로그인)으로 확인했다([이력](history.md#2026-11-22-clear-따라가기-macos)).
 
@@ -69,9 +69,12 @@ Orai는 서버와 provider 사이에 끼지 않으므로 MCP로는 이 차이를
 
 ### 설치 방식 선택 근거
 
-- **Codex / Claude / CodeGraph**: mise registry에 aqua backend(`aqua:openai/codex`, `aqua:anthropics/claude-code`, `aqua:colbymchenry/codegraph`)가 있다. 다만 사용 중인 전역 설치를 가리지 않도록 이 저장소의 `mise.toml`에는 넣지 않는다. 버전 고정이 필요한 파일럿 프로젝트에서는 해당 프로젝트의 `mise.toml`에 pin하는 방식을 권장한다.
+- **`npm install -g`를 쓰지 않는다**: 그때 활성인 Node 버전 안에 깔려 Node를 바꾸면 사라지고, 남은 사본이 mise 것을 가린다(2026-12-13 실험). doctor `install.path`가 그런 사본과 mise 것보다 앞선 다른 사본을 알리고 지우는 명령을 보인다.
+- **전역 설치**: 데이터(`openspec/`, `.codegraph/`, QMD 색인)가 프로젝트에 있으므로 도구는 컴퓨터에 한 벌이면 된다(2026-12-13 결정).
+- **OpenSpec**: 2.4.0 Release의 attestation은 npm 태그에 묶여 mise가 검증에 실패한다. 2.4.1은 통과한다(mise 2026.12.6). 24시간 대기 중에는 이전 버전이 골라질 수 있어 실패하면 npm backend로 받는다. attestation 검증은 끄지 않는다.
+- **Codex / Claude**: 사용자가 고른 방식으로 설치한다(2026-12-13 결정). doctor는 없거나 로그인이 안 된 것만 알린다.
 - **CodeGraph 이름 주의**: upstream은 `colbymchenry/codegraph`이고 npm 이름은 `@colbymchenry/codegraph`다. 이름이 같은 다른 도구를 설치하지 않는다.
-- **QMD**: npm 패키지이며 네이티브 빌드 스크립트(`node-llama-cpp` 등)를 실행한다. 일회성 전역 `npm install -g`에만 기대지 않는다. 고정이 필요하면 `mise use npm:@tobilu/qmd@2.8.3`처럼 버전을 지정해 설치하고, 설치 후 `orai doctor`로 확인한다.
+- **QMD**: npm 패키지이며 네이티브 빌드 스크립트(`node-llama-cpp` 등)를 실행한다. mise `npm:` backend는 Node 버전 밖에 깔리고, `[node=24]`가 실행 Node를 고정한다(전역 Node를 22로 바꿔도 실행됨을 확인).
 
 ## 라이선스
 

@@ -280,6 +280,9 @@ func Check(p *project.Project) []doctor.Check {
 			notes = append(notes, "mise also reads platform files for "+name+" (auto_env)")
 		}
 		reason := "role " + name + " uses the mise environment " + name + " (" + File(name) + ")"
+		if _, err := os.Stat(filepath.Join(p.Root, File(name))); err != nil {
+			reason = "role " + name + " selects the mise environment " + name + "; no " + File(name) + " yet gives it values of its own"
+		}
 		if !own {
 			reason += " in its role sessions"
 		}

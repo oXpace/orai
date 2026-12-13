@@ -307,13 +307,14 @@ port = 18401                   # 이 컴퓨터에서 포트가 겹칠 때
    - `.orai/project.json`을 기록한다.
    - 기존 파일을 바꿀 때는 원본을 `.orai/backups/<시각>/`에 먼저 저장한다.
 3. **메일함과 역할 작업 폴더** (역할이 있는 프로젝트): `.agent-mail/<session>`에 역할과 `user`의 메일함을 만든다. 기존 메일함이 있으면 없는 handle만 추가하고 메시지는 건드리지 않는다. 자기 작업 폴더가 없는 역할의 worktree를 만들고, 그 안에 `.miserc.local.toml`(역할 mise 환경 선택)을 둔다. 프로젝트에 mise 설정이 있으면 없는 `mise.<역할>.toml`을 틀로 만든다(커밋한다). `.gitignore` 블록에 `/.agent-mail/`, `/.miserc.local.toml`, 루트 안의 역할 worktree가 추가된다.
-4. **OpenSpec**: `openspec` 2.0 이상이 설치돼 있고, `openspec/changes`가 없거나 이 컴퓨터에 OpenSpec 스킬(`~/.claude/skills/openspec`, `~/.agents/skills/openspec`)이 없으면 `openspec init --tools claude,codex --scope global --no-animation --no-copilot-cloud`을 실행한다. `openspec/specs`, `openspec/changes`를 만들고 OpenSpec 스킬을 사용자 폴더에 한 벌 깐다(프로젝트에는 깔지 않는다). 기존 `config.yaml`과 프로젝트에 이미 있는 OpenSpec 스킬은 그대로 둔다.
-5. **역할 환경**: mise가 있으면, 프로젝트의 mise 설정이 신뢰되지 않았을 때 프로젝트 폴더에서 `mise trust`를 한 번 실행하고(linked worktree는 신뢰를 이어받는다), 자기 worktree를 가진 역할마다 그 안에서 `mise install`을 실행한다.
-6. **shelf**: 내장 검색이면 아무것도 실행하지 않는다. QMD를 켰고 설치돼 있으며 문서가 있으면 색인이 없을 때 `orai shelf init`을, 있으면 `orai shelf recover`를 실행한다. 두 경우 모두 서버를 시작하고 검증한다.
-7. **코드 그래프**: CodeGraph가 설치돼 있고 색인이 없으면 `codegraph init`을 실행한다.
-8. **진단**: `orai doctor`와 같은 형식으로 문제 항목과 남은 조치(Next steps)만 보여준다.
+4. **도구**: 켠 연동의 도구(OpenSpec, CodeGraph, QMD를 켰으면 QMD) 중 PATH에 없는 것을 `mise use -g`로 설치한다(버전 없음 = latest). 실패한 OpenSpec은 `npm:` backend로 한 번 더 받는다. mise가 없으면 건너뛰고 알린다. 더한 것은 `mise unuse -g <spec>`으로 되돌린다.
+5. **OpenSpec**: `openspec` 2.0 이상이 설치돼 있고, `openspec/changes`가 없거나 이 컴퓨터에 OpenSpec 스킬(`~/.claude/skills/openspec`, `~/.agents/skills/openspec`)이 없으면 `openspec init --tools claude,codex --scope global --no-animation --no-copilot-cloud`을 실행한다. `openspec/specs`, `openspec/changes`를 만들고 OpenSpec 스킬을 사용자 폴더에 한 벌 깐다(프로젝트에는 깔지 않는다). 기존 `config.yaml`과 프로젝트에 이미 있는 OpenSpec 스킬은 그대로 둔다.
+6. **역할 환경**: mise가 있으면, 프로젝트의 mise 설정이 신뢰되지 않았을 때 프로젝트 폴더에서 `mise trust`를 한 번 실행하고(linked worktree는 신뢰를 이어받는다), 자기 worktree를 가진 역할마다 그 안에서 `mise install`을 실행한다.
+7. **shelf**: 내장 검색이면 아무것도 실행하지 않는다. QMD를 켰고 설치돼 있으며 문서가 있으면 색인이 없을 때 `orai shelf init`을, 있으면 `orai shelf recover`를 실행한다. 두 경우 모두 서버를 시작하고 검증한다.
+8. **코드 그래프**: CodeGraph가 설치돼 있고 색인이 없으면 `codegraph init`을 실행한다.
+9. **진단**: `orai doctor`와 같은 형식으로 문제 항목과 남은 조치(Next steps)만 보여준다.
 
-도구가 없으면 해당 단계는 건너뛰고 설치 명령을 출력한다. 도구 단계가 실패하면 종료 코드 1로 끝난다.
+설치하지 못한 도구의 단계는 건너뛰고 이유를 출력한다. 도구 단계가 실패하면 종료 코드 1로 끝난다.
 
 ## 역할 실행
 
@@ -470,6 +471,8 @@ orai job show <job-ID>
 
 ## 진단
 
+- `install.path`는 PATH가 찾는 orai와 도구가 Node 버전 안의 `npm -g` 사본이거나 mise 것보다 앞선 다른 사본인지 본다. 지울 명령을 보인다.
+- `role.<역할>.env`는 역할 mise 환경(선택 파일, 신원 키, 신뢰, 겹침)을 본다([역할 mise 환경](#역할-mise-환경)).
 - `guidance`는 생성한 지침이 이 버전과 다른지, `guidance.overlap`은 다른 도구가 넣은 지침이 Orai와 겹치는지 본다(CodeGraph 지시 블록과 프롬프트 훅, AMQ 스킬. 프로젝트와 사용자 폴더. OpenSpec 스킬은 겹침이 아니다). 겹침은 알리기만 하고 파일은 바꾸지 않는다. `orai <역할>`도 지침이 낡았으면 시작할 때 한 줄로 알린다.
 
 ```sh
@@ -490,7 +493,7 @@ orai doctor --help    # 표시와 종료 코드 설명
 Status: blocked (2 to fix)
 
 Next steps:
-  1. tool.claude: Install Claude Code: `curl -fsSL https://claude.ai/install.sh | bash` ...
+  1. tool.claude: Install Claude Code (Orai does not install it), then `claude auth login`
   2. role.dev: `orai setup` (adds the worktree .worktrees/dev on branch orai/dev)
 
 Optional:
@@ -557,7 +560,7 @@ shelf는 등록한 Markdown 폴더(기본 `docs/`)를 찾아보는 프로젝트 
 
 QMD를 켤 때만 한다. 먼저 `orai.toml`의 `[integrations.shelf]`에 `engine = "qmd"`를 적는다.
 
-1. **QMD 설치**: `npm install -g @tobilu/qmd` (Node 22 이상). 프로젝트에 버전을 고정하려면 `mise use npm:@tobilu/qmd@<버전>`을 쓴다. Orai는 QMD를 설치하지 않는다.
+1. **QMD 설치**: `orai setup`이 설치한다(`mise use -g 'npm:@tobilu/qmd[node=24]'`).
 2. **문서 넣기**: `docs/`(또는 `collections`에 적은 폴더)에 Markdown 파일을 둔다. `orai setup`은 폴더가 없으면 시작 페이지 `docs/README.md`를 만든다.
 3. **색인 만들기**: `orai shelf init`. QMD를 켰고 설치돼 있으며 문서가 있으면 `orai setup`이 이 단계를 대신 실행한다.
    - 첫 실행 때 임베딩 모델(약 0.6 GB)을, 첫 실제 검색(`orai doctor --deep` 포함) 때 검색용 모델(약 2 GB)을 `~/.cache/qmd/models`에 받는다. 모델은 프로젝트끼리 공유하므로 한 번만 받는다.
@@ -689,7 +692,6 @@ Claude Code에 프로젝트 범위로 등록하면 Claude 역할 세션에서는
 OpenSpec은 프로젝트의 스펙 계층이다. 기능별 스펙은 `openspec/specs/<기능>/spec.md`(요구 `### Requirement:`와 시나리오 `#### Scenario:` WHEN/THEN)에, 진행 중인 변경은 `openspec/changes/<변경>/`(proposal, 스펙 델타, design, tasks)에 둔다. 탐색부터 보관까지의 단계는 OpenSpec 스킬이 안내한다. 역할 세션에서 그 스킬이 사용자에게 묻는 곳을 메시지로 바꾸는 법은 Orai 스킬의 "OpenSpec과 함께", 역할 사이 인계·보고 형식은 `references/roles.md`에 있다.
 
 ```sh
-npm install -g @fission-ai/openspec@latest   # 또는 프로젝트에 고정: mise use npm:@fission-ai/openspec@2.1.1
 orai setup                                   # init과 OpenSpec 스킬 전역 설치 (없을 때만)
 openspec update                              # OpenSpec을 올린 뒤, 프로젝트 밖에서: 전역 스킬 갱신
 openspec list                                # 진행 중인 변경
@@ -718,10 +720,10 @@ openspec validate --specs                    # 본 스펙 검증 (`orai doctor -
 
 ## CodeGraph
 
-엔진(CodeGraph) 설치는 사용자가 한다. 그 뒤의 색인, 갱신, 역할 세션 연결은 Orai가 맡는다.
+CodeGraph는 없으면 `orai setup`이 설치한다(`mise use -g codegraph`). 색인, 갱신, 역할 세션 연결도 Orai가 맡는다.
 
 ```sh
-npm install -g @colbymchenry/codegraph   # 한 번 (Orai는 설치하지 않는다)
+orai setup         # 없으면 CodeGraph 설치와 그래프 만들기
 orai code init     # 프로젝트 폴더, 역할 worktree, 지금 있는 worktree마다 그래프 만들기 (orai setup도 한다)
 orai code sync     # 만든 그래프를 파일에 맞게 갱신 (역할 세션 밖에서 바로 찾을 때)
 orai code check    # 진단과 smoke 심볼 조회
@@ -759,7 +761,7 @@ orai code check    # 진단과 smoke 심볼 조회
 | QMD 색인에 문서가 0개라 서버를 식별할 수 없음(`no indexed documents`) | 이 프로젝트의 서버면 문서를 넣고 `orai shelf stop && orai shelf refresh`. `stop`은 이 프로젝트의 서버만 멈춘다 |
 | QMD를 끈 뒤 서버가 남음(`shelf.server` degraded) | `orai shelf stop` |
 | OpenSpec이 준비되지 않았거나 스킬이 없음(`openspec` not-ready·degraded) | `orai setup` (`openspec init --tools claude,codex --scope global`을 실행한다) |
-| OpenSpec 1.x(`openspec` unsupported) | `npm install -g @fission-ai/openspec@latest` 후 `orai setup`. 1.x가 남긴 `.claude/commands/openspec/`, AGENTS.md의 OpenSpec 블록은 `openspec update`가 정리한다 |
+| OpenSpec 1.x(`openspec` unsupported) | `mise use -g github:Fission-AI/OpenSpec` 후 `orai setup`. 1.x가 남긴 `.claude/commands/openspec/`, AGENTS.md의 OpenSpec 블록은 `openspec update`가 정리한다 |
 | 스펙 검증 실패(`openspec.specs` degraded) | `openspec validate --specs`로 빠진 절(Purpose, 시나리오 등)을 확인해 스펙을 고친다 |
 
 ## 검증

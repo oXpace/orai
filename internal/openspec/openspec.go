@@ -225,7 +225,7 @@ func SetupStep(p *project.Project) string {
 	}
 	binary, err := lookPath("openspec")
 	if err != nil {
-		return "openspec: skipped (OpenSpec is not installed: `npm install -g @fission-ai/openspec@latest`, then `orai setup`)"
+		return "openspec: skipped (OpenSpec is not installed; the tools step could not install it)"
 	}
 	ready := initialized(p.Root)
 	if ready && len(missingSkills()) == 0 {
@@ -237,7 +237,7 @@ func SetupStep(p *project.Project) string {
 		return "openspec: init failed: openspec --version: " + err.Error()
 	}
 	if major < MinMajor {
-		return fmt.Sprintf("openspec: skipped (OpenSpec %s is too old; upgrade with `npm install -g @fission-ai/openspec@latest`, then `orai setup`)", ver)
+		return fmt.Sprintf("openspec: skipped (OpenSpec %s is too old; `mise use -g %s`, then `orai setup`)", ver, doctor.SpecOpenSpec)
 	}
 	if _, err := run(append([]string{binary}, InitArgs...), p.Root, env, 120*time.Second); err != nil {
 		return "openspec: init failed: " + err.Error()

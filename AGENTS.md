@@ -16,7 +16,7 @@
 
 | 작업 | 명령 |
 |---|---|
-| 도구 설치 | `mise install` (Go pin, `mise.lock`) |
+| 도구 설치 | `mise install` (Go latest, 고정 없음) |
 | 의존성 | `mise run setup` (`go mod download`) |
 | 정적 검사·포맷 | `mise run lint` (gofmt, go vet), `mise run fmt` |
 | 테스트 | `mise run test` (race 검사기, 빌드한 바이너리의 종단 테스트 포함) |

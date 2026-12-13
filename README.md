@@ -78,7 +78,7 @@ orai setup                                  # 첫 커밋 뒤: 역할 작업 폴�
 orai doctor                                 # Status: healthy 확인
 ```
 
-Codex CLI, Claude Code, CodeGraph, OpenSpec이 없으면 설치 명령이 함께 나온다(QMD는 켠 프로젝트에서만). 역할마다 다른 환경 변수·도구·task는 mise 환경 파일 `mise.<역할>.toml`에 둔다(`mise set --env <역할> KEY=VALUE`). 역할 worktree의 셸, `orai job`, 역할 세션(Claude Bash 도구, Codex 셸 명령)이 같은 값을 받는다([운영 안내](docs/operations.md#역할-mise-환경)). shelf, 코드 그래프, OpenSpec은 선택 기능이라, 쓰지 않으려면 `orai.toml`에서 해당 `[integrations.*]` 표를 지운다.
+OpenSpec·CodeGraph(QMD는 켠 프로젝트에서만)가 없으면 `setup`이 mise로 설치한다(`mise use -g`, 최신을 따라간다). Codex CLI와 Claude Code는 직접 설치한다. 역할마다 다른 환경 변수·도구·task는 mise 환경 파일 `mise.<역할>.toml`에 둔다(`mise set --env <역할> KEY=VALUE`). 역할 worktree의 셸, `orai job`, 역할 세션(Claude Bash 도구, Codex 셸 명령)이 같은 값을 받는다([운영 안내](docs/operations.md#역할-mise-환경)). shelf, 코드 그래프, OpenSpec은 선택 기능이라, 쓰지 않으려면 `orai.toml`에서 해당 `[integrations.*]` 표를 지운다.
 
 **같은 저장소를 받은 사람**은 `mise install` 뒤 `orai setup`을 한 번 실행한다. 버전은 `mise.toml`에, 역할과 설정은 `orai.toml`에 이미 있으므로 그 컴퓨터의 로컬 상태(메일함, 코드 그래프)만 만들어진다. 역할 작업 폴더(worktree, 브랜치 `orai/<역할>`)도 이때 `setup`이 만든다. 역할을 쓰지 않아도 문서 검색과 진단은 그대로 쓴다. 모델이나 포트처럼 컴퓨터마다 달라야 하는 값은 `orai.local.toml`에 적는다([운영 안내](docs/operations.md#공유-설정과-로컬-설정)).
 

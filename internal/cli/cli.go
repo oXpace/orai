@@ -30,6 +30,7 @@ import (
 	"github.com/oXpace/orai/internal/scaffold"
 	"github.com/oXpace/orai/internal/setup"
 	"github.com/oXpace/orai/internal/shelf"
+	"github.com/oXpace/orai/internal/tools"
 	"github.com/oXpace/orai/internal/version"
 	"github.com/oXpace/orai/internal/work"
 )
@@ -145,7 +146,7 @@ options:
 
 specs:
   A new orai.toml declares [integrations.openspec]. When OpenSpec 2 or later is
-  installed (` + "`npm install -g @fission-ai/openspec@latest`" + `), setup writes a starter
+  installed (the tools step installs it), setup writes a starter
   openspec/config.yaml with test-first rules (only when there is none), keeps the Orai
   lifecycle block at its end (orai-report: a role session reports finished work), and
   runs ` + "`openspec init --tools claude,codex --scope global`" + ` when the project or this
@@ -334,7 +335,7 @@ sessions also reach the shelf as the MCP server ` + "`shelf`" + `, the index liv
   stop      stop this project's server
 
 turning QMD on:
-  1. Install QMD:  npm install -g @tobilu/qmd   (needs Node 22+)
+  1. Install QMD:  mise use -g 'npm:@tobilu/qmd[node=24]'   (orai setup does it after step 2)
   2. Put engine = "qmd" under [integrations.shelf] in orai.toml.
   3. orai shelf init
      The first run downloads the embedding model (about 0.6 GB) into ~/.cache/qmd;
@@ -688,8 +689,10 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		return exitUsage, usagef("not a directory: %s", root)
 	}
-	// OpenSpec first: its init creates openspec/specs, which the shelf may index.
+	// Tools first (they install what the rest runs), then OpenSpec: its init creates
+	// openspec/specs, which the shelf may index.
 	steps := []func(*project.Project) string{
+		tools.SetupStep,
 		openspec.SetupStep,
 		roleenv.SetupStep,
 		func(p *project.Project) string { return shelf.SetupStep(p, stdout) },
@@ -861,6 +864,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	checks = append(checks, codegraph.Diagnose(p, deep)...)
 	checks = append(checks, openspec.Diagnose(p, deep)...)
 	checks = append(checks, roleenv.Check(p)...)
+	checks = append(checks, tools.PathCheck(p))
 	checks = append(checks, scaffold.Diagnose(p.Root), scaffold.OverlapCheck(p.Root))
 	found := migrate.Find(p.Root)
 	return append(migrate.Annotate(checks, found), migrate.Check(found))

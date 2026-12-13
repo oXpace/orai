@@ -220,6 +220,7 @@ orai run <role>
 | `internal/work` | `orai todo`, `orai review`: 맡기기·회신·검토 요청·판정의 형식, 자기 메일함의 todo 목록 |
 | `internal/job` | `orai job`: mise task 실행, 실행 자리와 생존 잠금, 제한 시간, 코드 상태 해시, 기록 |
 | `internal/runtime` | 실행·캡처·재개 검증, status, 프로젝트 진단 |
+| `internal/tools` | setup의 도구 단계(`mise use -g`로 없는 도구 설치), doctor `install.path`(PATH의 `npm -g` 사본·mise 것보다 앞선 사본) |
 | `internal/roleenv` | 역할 mise 환경: 선택 파일, `MISE_ENV`, `mise env --json` 합치기, 신원 키·겹침 진단, setup의 trust·install 단계 |
 | `internal/providers` | Codex·Claude 인자, Codex queue notifier |
 | `internal/channel` | Claude MCP 채널 (`orai _channel`) |

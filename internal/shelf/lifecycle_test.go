@@ -391,7 +391,7 @@ func TestCheckOnAnUninitializedShelfSaysWhatToRun(t *testing.T) {
 		t.Fatalf("with qmd installed: %v", err)
 	}
 	lookPath = func(string) (string, error) { return "", os.ErrNotExist }
-	if err := Lifecycle(p, "check", io.Discard); err == nil || !strings.Contains(err.Error(), "npm install -g @tobilu/qmd") {
+	if err := Lifecycle(p, "check", io.Discard); err == nil || !strings.Contains(err.Error(), "mise use -g") {
 		t.Fatalf("without qmd: %v", err)
 	}
 }
