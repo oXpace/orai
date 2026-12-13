@@ -104,13 +104,16 @@ orai run <role>
   ├─ provider 직접 실행 (lock fd를 자식에 상속, SIGTERM·SIGHUP은 자식에 전달)
   │     환경: 호출 셸의 AM_*·AMQ_GLOBAL_ROOT·ORAI_* 제거 후 ORAI_ROLE/PROJECT/SESSION/RUN_NONCE/MAIL_ROOT,
   │           AMQ 호환을 위한 AM_ROOT/AM_ME/AM_SESSION 설정
-  │     provider는 프로세스 인자로만 설정한다(전역 설정 불변)
+  │     전역 설정은 바꾸지 않는다. Claude는 프로세스 인자, Codex는 프로젝트 설정 파일의 Orai 블록
   │       - SessionStart hook: command -v orai … || exit 0; exec orai _capture
-  │       - Codex:  resume <UUID> | 새 대화, -c hooks/mcp_servers
+  │       - Codex:  resume <UUID> | 새 대화, --model, --add-dir. hook은 main checkout의 .codex/config.toml,
+  │                 추론 강도·MCP는 역할 작업 폴더의 .codex/config.toml(같은 폴더면 한 파일)
   │       - Claude: --session-id <새 UUID> | --resume <UUID>, --settings, --mcp-config(orai 채널 + QMD를 켰으면 shelf)
   ├─ (Codex) notifier: 메일함 변경 이벤트(kqueue/inotify) + 2초 보조 주기 → codex queue --thread <UUID>
   └─ 종료: status=stopped, lock 해제
 ```
+
+**Codex 설정 파일.** Codex의 `-c`는 deprecated이고, 하나라도 있으면 TUI가 공유 app-server 대신 내장 서버로 돈다(Codex 0.177.4 `tui/src/daemon_startup.rs`). 그래서 0.12.0부터 Codex 역할의 설정은 Codex가 신뢰된 프로젝트에서 읽는 `.codex/config.toml`에 쓴다. Codex는 linked worktree의 hook을 main checkout의 같은 자리 `.codex/config.toml`에서 읽고 worktree 파일의 `hooks`는 버린다(`config/src/loader/local.rs`). 그래서 SessionStart hook(이름 `Orai session context`)은 main checkout의 파일에, 추론 강도와 MCP 서버는 역할 작업 폴더의 파일에 둔다. Orai는 표식(`# orai:begin …`~`# orai:end`) 안만 다시 쓰고 나머지 줄은 바꾸지 않는다. 파일이 이미 같은 키(`model_reasoning_effort`, 같은 이름의 `mcp_servers`)를 정하면 그쪽을 두고 경고한다. 저장소가 그 파일을 추적하면 쓰지 않고 실행을 멈춘다. 추적하지 않는 파일은 git이 무시하지 않으면 `.git/info/exclude`에 넣는다. 프로젝트를 Codex에서 신뢰하지 않으면 Codex가 이 파일을 읽지 않는다. 같은 폴더를 쓰는 Codex 역할이 여럿이면 마지막에 실행한 역할의 추론 강도·MCP가 남는다. 격리한 `CODEX_HOME`에서 확인한 결과(#115): 이 방식은 공유 데몬에서 돌고, hook·MCP·추론 강도·`codex queue` 알림이 모두 동작한다.
 
 **신원 캡처.** provider의 SessionStart hook이 PATH의 `orai _capture`를 호출한다. hook 명령은 모든 프로젝트·버전에서 같은 고정 문자열이다(`command -v orai >/dev/null 2>&1 || exit 0; exec orai _capture`). Codex는 넘겨받은 hook의 신뢰를 명령 hash로 저장하므로, 실행 파일 경로나 프로젝트를 넣으면 업그레이드와 프로젝트마다 다시 묻게 된다. 그래서 프로젝트는 역할 세션 환경의 `ORAI_PROJECT`로 정하고(hook의 cwd는 세션의 `cd`를 따라간다), PATH에 `orai`가 없으면(업그레이드 중) 아무것도 하지 않고 성공한다. 대가로 신뢰가 특정 실행 파일에 묶이지 않는다. 신원은 여전히 run nonce로만 받는다. `orai <역할>`은 시작 전에 PATH에서 `orai`를 찾고, 없으면 시작하지 않는다. 찾은 것이 지금 실행 중인 파일이 아니면(mise shim은 `mise` 자체를 가리키므로 경로로는 판단할 수 없다) 역할 작업 폴더에서 `orai version`을 실행해, 다른 버전이면 경고하고 실행하지 못하면 hook이 대화를 기록하지 못할 수 있다고 경고한다. `_capture`는 환경변수의 run nonce가 상태 파일의 nonce와 같을 때만 세션 ID·transcript를 기록한다. 이전 실행이 남긴 낡은 hook은 nonce가 달라 거부되고, 신원을 덮어쓰지 못한다. 신원을 처음 기록하거나 바꾸는 hook은 cwd가 역할 worktree 밖이면 거부한다. 하위 폴더는 안으로 본다(양쪽 심볼릭 링크를 푼 뒤 비교하므로, worktree 안의 링크로 밖을 가리킨 폴더는 밖이다). 세션이 자기 작업 폴더의 하위 폴더로 옮긴 뒤 `/clear`해도 새 대화를 이어받는다. hook의 cwd는 세션의 `cd`를 따라가므로, 기록된 ID와 같은 ID로 온 compact·resume hook은 cwd를 보지 않고 문맥을 다시 넣되, 이미 기록된 transcript는 바꾸지 않는다. provider 설정의 hook은 서브에이전트 안에서도 실행되므로, 입력에 `agent_id`가 있는 hook(Claude Code의 서브에이전트·팀원)은 아무것도 하지 않고 성공한다. 이미 기록된 ID와 다른 ID는 `source=clear`이고 transcript 경로가 있을 때만 받는다. 이때 이전 상태를 `history/`에 남긴 뒤 ID와 transcript를 함께 바꾸고, 그 밖의 다른 ID는 거부한다. hook 출력은 역할·기준 경로 한 줄(300자 미만)만 복원하며 지침 전체를 다시 주입하지 않는다.
 

@@ -124,15 +124,54 @@ func TestQueueFailureReportsErrorAndKeepsMailForRetry(t *testing.T) {
 	}
 }
 
-func TestCodexArgsInjectHookAndServers(t *testing.T) {
-	role := config.Role{Name: "lead", Provider: "codex", Effort: "medium"}
-	args := CodexArgs(role, "", "prompt", "hook cmd", "/root", map[string]map[string]any{"shelf-x": {"url": "u"}})
-	joined := strings.Join(args, "\n")
-	for _, want := range []string{`model_reasoning_effort="medium"`, `hooks.SessionStart=[{"hooks" = [{"command" = "hook cmd"`,
-		`mcp_servers.shelf-x={"url" = "u"}`, "--add-dir\n/root\nprompt"} {
-		if !strings.Contains(joined, want) {
-			t.Fatalf("missing %q in %v", want, args)
+func TestCodexArgsCarryNoDeprecatedOverrides(t *testing.T) {
+	role := config.Role{Name: "lead", Provider: "codex", Effort: "medium", Model: "m"}
+	args := CodexArgs(role, "sid", "prompt", "/root")
+	if strings.Join(args, " ") != "codex resume sid --model m --add-dir /root prompt" {
+		t.Fatalf("args %q", args)
+	}
+	for _, a := range args {
+		if a == "-c" || a == "--config" || a == "-p" || a == "--profile" {
+			t.Fatalf("an override that keeps Codex off the shared server: %q", args)
 		}
+	}
+}
+
+func TestMergeCodexConfigKeepsTheUsersLines(t *testing.T) {
+	user := "developer_instructions = \"keep\"\n\n[mcp_servers.penpot]\ncommand = \"sh\"\n\n[[skills.config]]\npath = \"x\"\nenabled = false\n"
+	s := CodexSettings{Effort: "high", Hook: "hook cmd", Servers: map[string]map[string]any{
+		"codegraph": {"command": "codegraph", "args": []any{"serve", "--mcp"}, "env": map[string]any{"CODEGRAPH_TELEMETRY": "0"}},
+		"penpot":    {"command": "other"},
+	}}
+	out, notes, err := MergeCodexConfig(user, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"model_reasoning_effort = \"high\"", "[[hooks.SessionStart]]", `matcher = "startup|resume|compact|clear"`,
+		`command = "hook cmd"`, `statusMessage = "Orai session context"`, "[mcp_servers.codegraph]", `args = ["serve", "--mcp"]`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(out, user) || strings.Count(out, "[mcp_servers.penpot]") != 1 || len(notes) != 1 || !strings.Contains(notes[0], "penpot") {
+		t.Fatalf("the user's lines changed or the clash went unnoticed:\n%s\n%v", out, notes)
+	}
+	again, _, err := MergeCodexConfig(out, s)
+	if err != nil || again != out {
+		t.Fatalf("merging twice changed it:\n%s", again)
+	}
+	back, _, err := MergeCodexConfig(out, CodexSettings{})
+	if err != nil || back != user {
+		t.Fatalf("removing Orai's settings did not give the user's file back:\n%q\n%q", back, user)
+	}
+	if _, notes, _ := MergeCodexConfig("model_reasoning_effort = \"low\"\n", CodexSettings{Effort: "high"}); len(notes) != 1 {
+		t.Fatalf("the user's own effort must win and be noted: %v", notes)
+	}
+	if _, _, err := MergeCodexConfig("not = [toml", s); err == nil {
+		t.Fatal("an unreadable file was merged")
+	}
+	if _, _, err := MergeCodexConfig("[hooks]\nSessionStart = []\n", s); err == nil {
+		t.Fatal("a clash with the user's hooks table must be an error, not a broken file")
 	}
 }
 
@@ -140,9 +179,9 @@ func TestCodexArgsInjectHookAndServers(t *testing.T) {
 func TestSessionStartHookRunsOnClear(t *testing.T) {
 	const want = "startup|resume|compact|clear"
 	role := config.Role{Name: "lead"}
-	codex := CodexArgs(role, "", "prompt", "hook cmd", "/root", nil)
-	if !strings.Contains(strings.Join(codex, "\n"), `"matcher" = "`+want+`"`) {
-		t.Fatalf("codex %v", codex)
+	codex, _, err := MergeCodexConfig("", CodexSettings{Hook: "hook cmd"})
+	if err != nil || !strings.Contains(codex, `matcher = "`+want+`"`) {
+		t.Fatalf("codex %q %v", codex, err)
 	}
 	claude, _ := ClaudeArgs(role, "", "id", "prompt", "hook cmd", "/root", nil, "p/lead", []string{"orai", "_channel"})
 	if !strings.Contains(strings.Join(claude, "\n"), `"matcher":"`+want+`"`) {

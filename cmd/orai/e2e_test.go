@@ -146,18 +146,22 @@ func TestDryRunHookIsPinnedAndNotTheCheckout(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("dry run: %d %s", code, errOut)
 	}
-	var plan struct{ Command []string }
+	var plan struct {
+		Command     []string
+		CodexConfig []string `json:"codex_config"`
+	}
 	if err := json.Unmarshal([]byte(out), &plan); err != nil {
 		t.Fatal(err)
 	}
 	joined := strings.Join(plan.Command, " ")
-	if strings.Contains(joined, repoRoot()) {
-		t.Fatal("launch plan refers to the source checkout")
+	if strings.Contains(joined, repoRoot()) || strings.Contains(joined, " -c ") {
+		t.Fatalf("launch plan: %s", joined)
 	}
-	// The hook runs the orai on PATH and names neither this binary nor the project.
-	resolved, _ := filepath.EvalSymlinks(binary)
-	if !strings.Contains(joined, `exec orai _capture`) || strings.Contains(joined, resolved+" --project ") {
-		t.Fatalf("hook command: %s", joined)
+	if len(plan.CodexConfig) != 1 || !strings.HasSuffix(plan.CodexConfig[0], filepath.Join("app", ".codex", "config.toml")) {
+		t.Fatalf("codex config files %v", plan.CodexConfig)
+	}
+	if _, err := os.Stat(filepath.Join(project, ".codex", "config.toml")); err == nil {
+		t.Fatal("--dry-run wrote the Codex config")
 	}
 }
 

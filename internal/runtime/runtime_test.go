@@ -222,9 +222,12 @@ func TestInjectedMCPServersReachBothProviders(t *testing.T) {
 		}
 		return map[string]map[string]any{"shelf-x": {"type": "http", "url": "http://127.0.0.1:18555/mcp"}}
 	}
-	codex, _ := ProviderArgs(f.p, f.p.Config.Roles["lead"], "")
-	if index(codex, `mcp_servers.shelf-x={"url" = "http://127.0.0.1:18555/mcp"}`) < 0 {
-		t.Fatalf("codex args %v", codex)
+	if _, err := WriteCodexConfig(f.p, f.p.Config.Roles["lead"], f.p.Root); err != nil {
+		t.Fatal(err)
+	}
+	codex, _ := os.ReadFile(filepath.Join(f.p.Root, ".codex", "config.toml"))
+	if !strings.Contains(string(codex), "[mcp_servers.shelf-x]\nurl = \"http://127.0.0.1:18555/mcp\"") {
+		t.Fatalf("codex config %s", codex)
 	}
 	claude, _ := ProviderArgs(f.p, f.p.Config.Roles["dev"], "")
 	if !strings.Contains(claude[index(claude, "--mcp-config")+1], `"shelf-x":{"type":"http"`) {

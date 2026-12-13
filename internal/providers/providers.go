@@ -152,26 +152,17 @@ func toAny(servers map[string]map[string]any) map[string]any {
 	return out
 }
 
-// CodexArgs starts a new conversation, or resumes exactly sessionID when it is set.
-func CodexArgs(role config.Role, sessionID, prompt, hook, root string, servers map[string]map[string]any) []string {
+// CodexArgs starts a new conversation, or resumes exactly sessionID when it is set. The
+// role's effort, hook and MCP servers are in its Codex config files (WriteCodexConfig),
+// not in the arguments: Codex's -c is deprecated, and any -c keeps the role off the
+// shared app-server.
+func CodexArgs(role config.Role, sessionID, prompt, root string) []string {
 	args := []string{"codex"}
 	if sessionID != "" {
 		args = append(args, "resume", sessionID)
 	}
 	if role.Model != "" {
 		args = append(args, "--model", role.Model)
-	}
-	if role.Effort != "" {
-		args = append(args, "-c", "model_reasoning_effort="+jsonString(role.Effort))
-	}
-	args = append(args, "-c", "hooks.SessionStart="+TOML(SessionStartHook(hook)))
-	names := make([]string, 0, len(servers))
-	for name := range servers {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		args = append(args, "-c", "mcp_servers."+name+"="+TOML(map[string]any(servers[name])))
 	}
 	// Project docs, mail and local state must be reachable from role worktrees.
 	return append(args, "--add-dir", root, prompt)

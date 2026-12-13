@@ -384,10 +384,11 @@ func sameFile(a, b string) bool {
 // ProviderArgs returns the provider argv and the session id bound before launch (Claude fresh).
 func ProviderArgs(p *project.Project, role config.Role, savedID string) ([]string, string) {
 	prompt := Kickoff(p, role, savedID != "")
-	servers := MCPServers(p, role)
 	if role.Provider == "codex" {
-		return providers.CodexArgs(role, savedID, prompt, HookCommand(p), p.Root, servers), ""
+		// Effort, hook and MCP servers go into the role's Codex config files.
+		return providers.CodexArgs(role, savedID, prompt, p.Root), ""
 	}
+	servers := MCPServers(p, role)
 	args, bound := providers.ClaudeArgs(role, savedID, NewUUID(), prompt, HookCommand(p), p.Root, servers,
 		p.Name()+"/"+role.Name, []string{Executable(), "_channel"})
 	if savedID != "" {
@@ -657,8 +658,12 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 		if savedID != "" {
 			sid = savedID
 		}
-		data, _ := json.MarshalIndent(map[string]any{"project": p.Root, "role": role.Name, "cwd": cwd,
-			"resume": savedID != "", "session_id": sid, "mail_root": p.MailRoot(), "command": args}, "", "  ")
+		plan := map[string]any{"project": p.Root, "role": role.Name, "cwd": cwd,
+			"resume": savedID != "", "session_id": sid, "mail_root": p.MailRoot(), "command": args}
+		if role.Provider == "codex" {
+			plan["codex_config"] = CodexConfigPaths(p, role, cwd) // written at launch, not by --dry-run
+		}
+		data, _ := json.MarshalIndent(plan, "", "  ")
 		fmt.Fprintln(out, string(data))
 		return 0, nil
 	}
@@ -697,6 +702,12 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 		_ = noteRules(p, role, false)
 	}
 	_ = AnnounceRules(p)
+	var configNotes []string
+	if role.Provider == "codex" {
+		if configNotes, err = WriteCodexConfig(p, role, cwd); err != nil {
+			return 1, err
+		}
+	}
 	previous, err := state.ReadJSON(files.State())
 	if err != nil {
 		return 1, err
@@ -725,6 +736,9 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	screen.started(p, role, savedID, pending, added)
 	if GuidanceStale(p) {
 		screen.warn(staleGuidance)
+	}
+	for _, note := range configNotes {
+		screen.warn(note)
 	}
 	// The orai on PATH may be a version manager's shim (mise links it to mise itself), so
 	// a different path proves nothing: ask it which version it runs.
