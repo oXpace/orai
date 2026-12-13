@@ -28,11 +28,11 @@ func nextStep(p *project.Project, role config.Role) string {
 		if project.MainCheckout(p.Root) == "" {
 			return "Create the folder " + role.Worktree
 		}
-		add := fmt.Sprintf("`git worktree add %s`", role.Worktree)
+		add := fmt.Sprintf("`orai setup` (adds the worktree %s on branch orai/%s)", role.Worktree, role.Name)
 		if !hasCommit(p.Root) {
 			return "Make the first commit (`git add -A && git commit -m \"Set up Orai\"`), then " + add
 		}
-		return add + " (from the project folder)"
+		return add
 	}
 	return fmt.Sprintf("Fix what the reason names, or `orai run %s --fresh` for a new conversation", role.Name)
 }

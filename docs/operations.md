@@ -221,8 +221,25 @@ orai setup --help                 # 옵션과 예시
 - 세션을 열 때의 공통 단계(지침 읽기, Claude 역할의 `channel_ready`, 인계와 메시지 확인)는 세션 문구가 가리키는 `$orai` 스킬의 "세션 시작" 절에 있다. 일부 역할에만 필요한 단계는 역할 지침의 "세션 시작" 절에 둔다. `setup`은 Claude 역할의 지침에 이 절(`channel_ready` 호출)을 써 넣고, Codex 역할에는 넣지 않는다. 역할마다 세션을 열 때 할 일을 더 정하려면 이 절에 적는다. Codex 역할을 Claude로 바꿀 때는 따로 할 일이 없다(스킬이 Claude 역할에 `channel_ready`를 부르게 한다). Claude 역할을 Codex로 바꿀 때는 이 절을 지운다.
 - 역할 지침(`.agents/roles/`)은 0.10.0부터 저장소로 공유한다. `setup`은 지침을 git에서 빼지 않고, 아직 커밋하지 않은 공유 역할 지침이 있으면 `git add <경로>` 명령을 알린다(커밋은 사람이 한다). `orai.local.toml`에만 선언한 역할의 지침은 `.git/info/exclude`의 Orai 블록으로 뺀다. 0.9 이전에 만든 프로젝트는 `setup` 뒤 `.agents/.gitignore`의 `/roles/` 블록이 비고 지침이 untracked로 보인다. 컴퓨터마다 내용이 달랐다면 먼저 커밋하는 쪽의 내용이 공유본이 되므로, 커밋 전에 팀이 내용을 맞춘다. 지침을 계속 컴퓨터마다 두려면 그 역할을 `orai.local.toml`로 옮긴다.
 - 역할 이름을 바꾸거나 역할을 없앨 때는 `orai.toml`의 `[roles.<이름>]` 표를 직접 고치거나 지운 뒤 `orai setup`을 실행한다. 새 이름의 메일함과, 없는 지침 파일(`guide`에 적은 경로)이 만들어진다. 예전 이름의 메일함과 지침 파일, 저장된 대화는 지우지 않는다. `orai doctor`가 `roles.leftover`로 남은 것과 받지 않은 메시지 수, 그 메시지가 있는 `inbox/new` 폴더, 지울 `rm -r` 명령을 알려 준다. 받지 않은 메시지나 저장된 대화가 있으면 degraded이고, 비어 있으면 정보(Optional)로만 나온다. 필요한 메시지를 읽은 뒤 직접 정리한다. 이름을 바꾼 역할은 새 대화로 시작한다. 프리셋으로 만든 프로젝트도 이 방법으로 원하는 구성으로 바꾼다.
-- 별도 작업 폴더를 쓰는 역할은 첫 커밋 뒤에 `git worktree add .worktrees/<이름>`으로 폴더를 만든다. `setup`과 `doctor`가 이 명령을 보여준다. 이 컴퓨터에서 한 번도 시작하지 않은 역할은 선택 항목으로, 시작한 적이 있는데 폴더가 없어진 역할은 문제로 나온다.
+- 별도 작업 폴더를 쓰는 역할은 `setup`이 git worktree로 만든다(대화형·비대화형 같음). 브랜치는 `orai/<이름>`: 로컬 브랜치가 있으면 그것, `origin/orai/<이름>`이 있으면 그것을 추적, 둘 다 없으면 HEAD에서 새로. 첫 커밋 전이면 만들지 않고 알리며, 커밋 뒤 `orai setup`이 만든다. 추가한 worktree는 백업 실행에 남아 `orai setup --restore`가 되돌린다(변경이 없을 때만, 브랜치는 남긴다). 이 컴퓨터에서 한 번도 시작하지 않은 역할은 선택 항목으로, 시작한 적이 있는데 폴더가 없어진 역할은 문제로 나온다.
 - 이 컴퓨터에서만 쓸 역할은 `--local`을 붙인다. `orai.toml` 대신 `orai.local.toml`에 선언된다([공유 설정과 로컬 설정](#공유-설정과-로컬-설정)).
+
+### 역할 mise 환경
+
+역할마다 다른 환경 변수·도구·task는 mise 환경으로 둔다. 환경 이름은 역할 이름이다.
+
+| 파일 | 누가 | 내용 |
+|---|---|---|
+| `mise.<역할>.toml` | 팀(커밋) | `[env]`, `[tools]`, `[tasks]`. `mise set --env <역할> KEY=VALUE`, `mise use --env <역할> node@24`로 고친다 |
+| `mise.<역할>.local.toml` | 이 컴퓨터(커밋 안 함) | 키·경로처럼 컴퓨터마다 다른 값 |
+| `<역할 worktree>/.miserc.local.toml` | Orai(`setup`) | `env = ["<역할>"]`. 그 worktree 안의 셸·`mise run`(`orai job`)·hook-env가 역할 환경을 고른다. 사용자가 둔 다른 환경은 앞에 남는다 |
+
+- **역할 세션**: `orai <역할>`은 `MISE_ENV`를 호출 셸의 목록(역할 이름은 뺀다)과 역할 이름으로 다시 쓰고, 작업 폴더에서 `mise env --json`의 값을 provider 환경에 넣는다. Claude 역할은 SessionStart hook이 `$CLAUDE_ENV_FILE`에 `eval "$(mise hook-env -s bash)"`를 적어 Bash 도구가 cd를 따라 같은 값을 받는다. Codex는 provider 환경을 셸 명령에 넘긴다.
+- **프로젝트 폴더를 쓰는 역할**(`worktree = "."`)은 선택 파일을 두지 않는다(main의 모든 셸이 역할 값을 받게 되므로). 역할 세션에서만 받는다.
+- **신원 변수**: `ORAI_*`·`AM_*`·`AMQ_*`는 Orai가 실행마다 넣는다. 역할 환경 파일에 두면 doctor가 알리고, Orai 값이 이긴다.
+- **신뢰**: main checkout에서 `mise trust` 한 번이면 같은 저장소의 worktree도 신뢰된다. 신뢰가 없거나 `MISE_PARANOID`면 mise가 멈추므로, 역할은 경고와 함께 시작하고 `orai doctor`의 `role.<역할>.env`가 고칠 명령을 보인다. Orai가 부르는 mise에는 `MISE_YES`를 넘기지 않는다(대신 신뢰하지 않는다).
+- **겹침**: 같은 이름의 환경은 사용자 설정(`~/.config/mise/config.<역할>.toml`), 시스템 설정, 프로젝트 위 폴더의 `mise.<역할>.toml`에서도 읽힌다. 역할 이름이 플랫폼 이름(`macos`, `linux-arm64` 등)이면 mise의 플랫폼 파일과 섞인다. doctor는 막지 않고 알리기만 한다.
+- **이름 바꾸기·지우기**: `orai role rename`은 `mise.<옛 이름>.toml`·`.local.toml`을 새 이름으로 옮기고, `orai role remove`는 보관한다. 선택 파일은 다음 `orai setup`이 맞춘다.
 
 ### 공유 설정과 로컬 설정
 
@@ -287,11 +304,12 @@ port = 18401                   # 이 컴퓨터에서 포트가 겹칠 때
    - `[integrations.openspec]`이 있고 `openspec/config.yaml`이 없으면 테스트 우선 시작 규칙으로 만든다. OpenSpec이 이 파일의 `context`, `rules`, `operations`를 모든 워크플로 지시에 넣는다. 이후로는 프로젝트 소유라 다시 쓰지 않는다.
    - `.orai/project.json`을 기록한다.
    - 기존 파일을 바꿀 때는 원본을 `.orai/backups/<시각>/`에 먼저 저장한다.
-3. **메일함** (역할이 있는 프로젝트): `.agent-mail/<session>`에 역할과 `user`의 메일함을 만든다. 기존 메일함이 있으면 없는 handle만 추가하고 메시지는 건드리지 않는다. `.gitignore` 블록에 `/.agent-mail/`와 루트 안의 역할 worktree가 추가된다.
+3. **메일함과 역할 작업 폴더** (역할이 있는 프로젝트): `.agent-mail/<session>`에 역할과 `user`의 메일함을 만든다. 기존 메일함이 있으면 없는 handle만 추가하고 메시지는 건드리지 않는다. 자기 작업 폴더가 없는 역할의 worktree를 만들고, 그 안에 `.miserc.local.toml`(역할 mise 환경 선택)을 둔다. 프로젝트에 mise 설정이 있으면 없는 `mise.<역할>.toml`을 틀로 만든다(커밋한다). `.gitignore` 블록에 `/.agent-mail/`, `/.miserc.local.toml`, 루트 안의 역할 worktree가 추가된다.
 4. **OpenSpec**: `openspec` 2.0 이상이 설치돼 있고, `openspec/changes`가 없거나 이 컴퓨터에 OpenSpec 스킬(`~/.claude/skills/openspec`, `~/.agents/skills/openspec`)이 없으면 `openspec init --tools claude,codex --scope global --no-animation --no-copilot-cloud`을 실행한다. `openspec/specs`, `openspec/changes`를 만들고 OpenSpec 스킬을 사용자 폴더에 한 벌 깐다(프로젝트에는 깔지 않는다). 기존 `config.yaml`과 프로젝트에 이미 있는 OpenSpec 스킬은 그대로 둔다.
-5. **shelf**: 내장 검색이면 아무것도 실행하지 않는다. QMD를 켰고 설치돼 있으며 문서가 있으면 색인이 없을 때 `orai shelf init`을, 있으면 `orai shelf recover`를 실행한다. 두 경우 모두 서버를 시작하고 검증한다.
-6. **코드 그래프**: CodeGraph가 설치돼 있고 색인이 없으면 `codegraph init`을 실행한다.
-7. **진단**: `orai doctor`와 같은 형식으로 문제 항목과 남은 조치(Next steps)만 보여준다.
+5. **역할 환경**: mise가 있으면, 프로젝트의 mise 설정이 신뢰되지 않았을 때 프로젝트 폴더에서 `mise trust`를 한 번 실행하고(linked worktree는 신뢰를 이어받는다), 자기 worktree를 가진 역할마다 그 안에서 `mise install`을 실행한다.
+6. **shelf**: 내장 검색이면 아무것도 실행하지 않는다. QMD를 켰고 설치돼 있으며 문서가 있으면 색인이 없을 때 `orai shelf init`을, 있으면 `orai shelf recover`를 실행한다. 두 경우 모두 서버를 시작하고 검증한다.
+7. **코드 그래프**: CodeGraph가 설치돼 있고 색인이 없으면 `codegraph init`을 실행한다.
+8. **진단**: `orai doctor`와 같은 형식으로 문제 항목과 남은 조치(Next steps)만 보여준다.
 
 도구가 없으면 해당 단계는 건너뛰고 설치 명령을 출력한다. 도구 단계가 실패하면 종료 코드 1로 끝난다.
 
@@ -471,7 +489,7 @@ Status: blocked (2 to fix)
 
 Next steps:
   1. tool.claude: Install Claude Code: `curl -fsSL https://claude.ai/install.sh | bash` ...
-  2. role.dev: `git worktree add .worktrees/dev` (from the project folder)
+  2. role.dev: `orai setup` (adds the worktree .worktrees/dev on branch orai/dev)
 
 Optional:
   - shelf.search: `orai doctor --deep` runs real searches
@@ -756,7 +774,7 @@ mise run test            # race 검사기, 빌드한 바이너리를 checkout �
 
 macOS에서는 실사용으로 확인했다([이력](history.md#2026-11-22-060-실사용-확인-macos)). provider나 Orai 버전을 바꿀 때, 그리고 아직 확인하지 않은 Linux에서 이 절차를 쓴다. 격리된 작은 파일럿 저장소에서 수행한다. Orai 저장소와 Pockets에서는 하지 않는다.
 
-1. 빈 폴더에서 `mise use --pin github:oXpace/orai`, `orai setup --role pm=codex --role staff=claude`, 첫 커밋, `git worktree add .worktrees/staff`, `orai doctor`.
+1. 빈 폴더에서 `mise use --pin github:oXpace/orai`, `orai setup --role pm=codex --role staff=claude`, 첫 커밋, `orai setup`(worktree `.worktrees/staff`), `orai doctor`.
 2. 두 터미널에서 `orai pm`, `orai staff`를 실행한다. Codex `/hooks` 신뢰와 Claude channel에 동의한다.
 3. 요청과 회신을 주고받는다(`send` → 알림 → `inbox <ID>` → `reply`). 작업 중 알림, 유휴 알림, 수신자가 꺼져 있을 때의 적재, 재접속 후 알림을 각각 확인한다.
 4. 역할을 종료한 뒤 다시 실행해 같은 UUID로 재개되고 메시지를 받는지 확인한다. 중복 실행이 거부되는지 확인한다.

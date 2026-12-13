@@ -3,6 +3,7 @@ package runtime
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
+	"github.com/oXpace/orai/internal/roleenv"
 	"github.com/oXpace/orai/internal/state"
 	"github.com/oXpace/orai/internal/work"
 )
@@ -665,7 +667,7 @@ func TestDiagnoseReportsRolesMailAndMissingWorktree(t *testing.T) {
 	// counted as a fault. The step asks for the first commit, as this repository has none.
 	if !strings.HasPrefix(byName["mail"], "not-ready") || !strings.HasPrefix(byName["role.lead"], "healthy") ||
 		!strings.HasPrefix(byName["role.dev"], "not-configured|not set up on this computer (no .worktrees/dev folder, no saved conversation)|To run this role here: Make the first commit") ||
-		!strings.Contains(byName["role.dev"], "git worktree add .worktrees/dev") {
+		!strings.Contains(byName["role.dev"], "`orai setup` (adds the worktree .worktrees/dev on branch orai/dev)") {
 		t.Fatalf("checks %v", byName)
 	}
 	// Once it has run here, a missing worktree is a fault again.
@@ -855,5 +857,41 @@ func TestNewSessionsAreToldAboutHandoffs(t *testing.T) {
 	}
 	if text := Kickoff(f.p, lead, false); text != base {
 		t.Fatalf("an ended handoff is still offered:\n%s", text)
+	}
+}
+
+// 시나리오: 역할 세션이 역할 mise 환경을 받는다
+func TestRoleSessionGetsTheRoleEnvironment(t *testing.T) {
+	f := newFixture(t)
+	oldRun, oldAvail := roleenv.Run, roleenv.Available
+	defer func() { roleenv.Run, roleenv.Available = oldRun, oldAvail }()
+	roleenv.Available = func() bool { return true }
+	var miseEnv string
+	roleenv.Run = func(dir string, env []string, args ...string) ([]byte, error) {
+		for _, kv := range env {
+			if v, ok := strings.CutPrefix(kv, "MISE_ENV="); ok {
+				miseEnv = v
+			}
+		}
+		return []byte(`{"API_URL":"https://dev","ORAI_ROLE":"spoofed"}`), nil
+	}
+	t.Setenv("MISE_ENV", "ci,dev")
+	env, warning := roleEnv(f.p, f.p.Config.Roles["lead"], f.p.Root, childEnv(f.p, f.p.Config.Roles["lead"], "n1"))
+	got := strings.Join(env, "\n")
+	if warning != "" || miseEnv != "ci,lead" || !strings.Contains(got, "API_URL=https://dev") ||
+		!strings.Contains(got, "ORAI_ROLE=lead") || strings.Contains(got, "spoofed") || !strings.Contains(got, "MISE_ENV=ci,lead") {
+		t.Fatalf("warning %q MISE_ENV %q env:\n%s", warning, miseEnv, got)
+	}
+
+	roleenv.Run = func(string, []string, ...string) ([]byte, error) { return nil, errors.New("config not trusted") }
+	if _, warning := roleEnv(f.p, f.p.Config.Roles["lead"], f.p.Root, nil); !strings.Contains(warning, "orai doctor") {
+		t.Fatalf("untrusted: %q", warning)
+	}
+
+	file := filepath.Join(t.TempDir(), "claude.env")
+	writeClaudeEnv(file)
+	writeClaudeEnv(file)
+	if data, _ := os.ReadFile(file); strings.Count(string(data), claudeEnvLine) != 1 {
+		t.Fatalf("env file:\n%s", data)
 	}
 }

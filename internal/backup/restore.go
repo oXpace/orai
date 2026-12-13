@@ -6,7 +6,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 // UnknownRun is a stamp with no backup folder.
@@ -47,6 +49,16 @@ func Restore(root, stamp, version string, dry bool) ([]Step, string, error) {
 		e := m.Entries[i]
 		step := Step{Entry: e}
 		path := next.Abs(e.Path)
+		if e.Op == OpWorktree {
+			step.Done, step.Reason = removeWorktree(root, path, dry)
+			if step.Done && !dry {
+				if err := next.Ran("git worktree remove "+e.Path, "the branch is kept; `git worktree add` brings it back"); err != nil {
+					return steps, "", err
+				}
+			}
+			steps = append(steps, step)
+			continue
+		}
 		current, err := Tree(path)
 		if err != nil {
 			return steps, "", err
@@ -212,4 +224,33 @@ func Skipped(steps []Step) bool {
 		}
 	}
 	return false
+}
+
+// gitOut runs git in dir; tests may not replace it (worktrees are real in tests).
+func gitOut(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+// removeWorktree undoes a worktree setup added: only when it is there and has nothing
+// uncommitted or untracked, so a restore never discards work.
+func removeWorktree(root, path string, dry bool) (bool, string) {
+	if _, err := os.Stat(path); err != nil {
+		return false, "already gone"
+	}
+	status, err := gitOut(path, "status", "--porcelain")
+	if err != nil {
+		return false, "not a git worktree any more"
+	}
+	if status != "" {
+		return false, "it has uncommitted or untracked files"
+	}
+	if dry {
+		return true, ""
+	}
+	if out, err := gitOut(root, "worktree", "remove", path); err != nil {
+		return false, "git worktree remove failed: " + out
+	}
+	return true, ""
 }

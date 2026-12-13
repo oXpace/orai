@@ -9,11 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
+	"github.com/oXpace/orai/internal/roleenv"
 	"github.com/oXpace/orai/internal/state"
 )
 
@@ -55,6 +57,7 @@ type traces struct {
 	mailbox string
 	states  []string
 	guide   string
+	envs    []string // mise.<name>.toml and mise.<name>.local.toml: the role's mise environment
 }
 
 func findTraces(p *project.Project, name string) traces {
@@ -75,10 +78,19 @@ func findTraces(p *project.Project, name string) traces {
 	if isFile(guide) && !used {
 		t.guide = guide
 	}
+	if _, declared := p.Config.Roles[name]; !declared {
+		for _, file := range []string{roleenv.File(name), roleenv.LocalFile(name)} {
+			if path := filepath.Join(p.Root, file); isFile(path) {
+				t.envs = append(t.envs, path)
+			}
+		}
+	}
 	return t
 }
 
-func (t traces) empty() bool { return t.mailbox == "" && len(t.states) == 0 && t.guide == "" }
+func (t traces) empty() bool {
+	return t.mailbox == "" && len(t.states) == 0 && t.guide == "" && len(t.envs) == 0
+}
 
 func isDir(path string) bool { info, err := os.Stat(path); return err == nil && info.IsDir() }
 func isFile(path string) bool {
@@ -155,6 +167,14 @@ func RenameRole(p *project.Project, old, new string, dry bool, out io.Writer) er
 			fmt.Fprintf(out, "kept %s: %s has its own guide; merge what you need by hand\n", rel(p, t.guide), new)
 		}
 	}
+	for _, file := range t.envs {
+		dest := filepath.Join(filepath.Dir(file), strings.Replace(filepath.Base(file), "mise."+old+".", "mise."+new+".", 1))
+		if isFile(dest) {
+			fmt.Fprintf(out, "kept %s: %s has its own %s; merge what you need by hand\n", rel(p, file), new, filepath.Base(dest))
+			continue
+		}
+		moves = append(moves, move{file, dest})
+	}
 	verb := "moved"
 	if dry {
 		verb = "would move"
@@ -214,6 +234,7 @@ func RemoveRole(p *project.Project, name string, dry bool, out io.Writer) error 
 	if t.guide != "" {
 		items = append(items, t.guide)
 	}
+	items = append(items, t.envs...)
 	verb := "archived"
 	if dry {
 		verb = "would archive"
