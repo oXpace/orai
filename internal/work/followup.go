@@ -182,7 +182,7 @@ func ArmFollowUp(root mail.Root, me string, sent mail.SendResult, kind string, a
 	}
 	due := at.Add(after)
 	timer := Timer{Schema: 1, RequestID: sent.ID, To: sent.To[0], Thread: sent.Thread, Subject: sent.Subject,
-		RequestKind: kind, Sent: at, Due: due, NoticeID: mail.NewID(due)}
+		RequestKind: kind, Sent: at, Due: due, NoticeID: mail.IDAt(due)}
 	data, err := json.MarshalIndent(timer, "", "  ")
 	if err != nil {
 		return err
