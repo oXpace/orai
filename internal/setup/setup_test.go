@@ -79,7 +79,7 @@ func TestEmptyFolderBecomesATrunkRepositoryWithNoTools(t *testing.T) {
 	if !strings.Contains(string(ignored), "/.orai/") || !strings.Contains(string(ignored), "/.codegraph/") {
 		t.Fatalf(".gitignore missing expected entries: %s", ignored)
 	}
-	if !strings.Contains(text, "does not pin Orai") || !strings.Contains(text, scaffold.InstallSpec) {
+	if !strings.Contains(text, "does not list Orai") || !strings.Contains(text, scaffold.InstallSpec) {
 		t.Fatalf("output missing the Orai-pin note:\n%s", text)
 	}
 	if !strings.Contains(text, "openspec, shelf, codegraph: skipped (--no-tools)") {

@@ -31,6 +31,7 @@ import (
 	"github.com/oXpace/orai/internal/setup"
 	"github.com/oXpace/orai/internal/shelf"
 	"github.com/oXpace/orai/internal/tools"
+	"github.com/oXpace/orai/internal/upgrade"
 	"github.com/oXpace/orai/internal/version"
 	"github.com/oXpace/orai/internal/work"
 )
@@ -51,7 +52,7 @@ files are kept, and only what is missing is added.
 
 in a terminal:
   Run by a person at a terminal (not in CI, not inside a role session, not --dry-run),
-  setup first asks, one numbered question at a time: pin this Orai with mise, add roles
+  setup first asks, one numbered question at a time: add Orai to mise.toml, add roles
   (when none are declared), change the document search engine (this computer only, or
   the whole project), add [integrations.openspec] or [integrations.codegraph], remove
   other tools' guidance that repeats Orai's (AMQ skills, CodeGraph's block
@@ -507,6 +508,8 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 	switch word {
 	case "setup":
 		return runSetup(rest, stdin, stdout)
+	case "upgrade":
+		return runUpgrade(rest, stdout)
 	case "run":
 		return runRole(rest, stdout, stderr)
 	case "status":
@@ -749,9 +752,9 @@ func realTerminal(f *os.File) bool {
 	return err != nil || !os.SameFile(info, null)
 }
 
-// miseUse runs `mise use --pin spec` in root; mise writes its own file. Tests replace it.
+// miseUse runs `mise use spec` in root (written as latest); mise writes its own file. Tests replace it.
 var miseUse = func(root, spec string) error {
-	cmd := exec.Command("mise", "use", "--pin", spec)
+	cmd := exec.Command("mise", "use", spec)
 	cmd.Dir = root
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
@@ -864,7 +867,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	checks = append(checks, codegraph.Diagnose(p, deep)...)
 	checks = append(checks, openspec.Diagnose(p, deep)...)
 	checks = append(checks, roleenv.Check(p)...)
-	checks = append(checks, tools.PathCheck(p))
+	checks = append(checks, tools.PathCheck(p), upgrade.Check(p, version.String()))
 	checks = append(checks, scaffold.Diagnose(p.Root), scaffold.OverlapCheck(p.Root))
 	found := migrate.Find(p.Root)
 	return append(migrate.Annotate(checks, found), migrate.Check(found))

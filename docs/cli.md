@@ -48,6 +48,8 @@ setting up and operating:
   setup --backups | --restore STAMP [--dry-run]
   setup --apply ID[,ID...] [--user-scope] [--dry-run]
                         Set up this project, or add roles to it (safe to re-run)
+  upgrade [--now] [--tools] [--check | --dry-run]
+                        Move Orai (and with --tools its tools) to the latest release, then set the project up
   run <role> [--fresh] [--dry-run] [--quiet]
   <role> ...
                         Start or exactly resume a role
@@ -350,7 +352,7 @@ files are kept, and only what is missing is added.
 
 in a terminal:
   Run by a person at a terminal (not in CI, not inside a role session, not --dry-run),
-  setup first asks, one numbered question at a time: pin this Orai with mise, add roles
+  setup first asks, one numbered question at a time: add Orai to mise.toml, add roles
   (when none are declared), change the document search engine (this computer only, or
   the whole project), add [integrations.openspec] or [integrations.codegraph], remove
   other tools' guidance that repeats Orai's (AMQ skills, CodeGraph's block
@@ -457,6 +459,30 @@ code graph:
   With [integrations.codegraph], role sessions and the codegraph server they get run
   with CODEGRAPH_TELEMETRY=0 unless the table says telemetry = true. A CodeGraph daemon
   already running keeps the setting it started with until it restarts.
+```
+
+## orai upgrade
+
+```text
+usage: orai upgrade [--now] [--tools] [--check | --dry-run] [--project PATH]
+
+Move Orai to the latest release and set the project up with it: one command for
+`mise upgrade github:oXpace/orai`, the new orai's `orai setup` and its diagnosis.
+mise.toml keeps saying latest; the release before stays installed for 24 hours, so
+`mise use -g github:oXpace/orai@<version>` goes back at once.
+
+  --now                 take a release mise still holds (it waits 24 hours after a
+                        release by default): --minimum-release-age 0s
+  --tools               also upgrade the tools Orai uses that the global mise config
+                        holds (OpenSpec, CodeGraph, QMD), then `openspec update` for
+                        OpenSpec's skills. The next setup reindexes a graph CodeGraph asks for
+  --check               only say whether an upgrade is available (exit 1 when one is)
+  --dry-run             show what mise would upgrade; change nothing
+
+A mise file that pins an exact Orai version is left alone (`mise use github:oXpace/orai`
+follows the latest again). `orai doctor` (orai.version) says when a newer release is out:
+it asks GitHub at most once a day, never inside a role session, and not at all with
+ORAI_NO_UPDATE_CHECK set.
 ```
 
 ## orai run

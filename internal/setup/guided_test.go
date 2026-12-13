@@ -147,7 +147,7 @@ func TestEnterThroughoutGivesWhatTheNonInteractiveSetupGives(t *testing.T) {
 	if len(h.mise) != 0 || h.stopped != 0 {
 		t.Fatalf("defaults ran something: %+v", h)
 	}
-	for _, q := range []string{"Pin it", "Add some?", "Change the engine?", "[integrations.openspec]", "Go ahead?"} {
+	for _, q := range []string{"Add it (latest)", "Add some?", "Change the engine?", "[integrations.openspec]", "Go ahead?"} {
 		if !strings.Contains(h.out.String(), q) {
 			t.Errorf("not asked: %s", q)
 		}
@@ -188,7 +188,7 @@ func TestGivenRolesAreNotAskedAndAPinRunsMiseOnce(t *testing.T) {
 	if strings.Contains(h.out.String(), "Add some?") || !strings.Contains(h.out.String(), "dev") {
 		t.Fatalf("roles asked or missing:\n%s", h.out.String())
 	}
-	if len(h.mise) != 1 || h.mise[0] != scaffold.InstallSpec+"@9.9.9" {
+	if len(h.mise) != 1 || h.mise[0] != scaffold.InstallSpec {
 		t.Fatalf("mise %v", h.mise)
 	}
 	if !strings.Contains(h.out.String(), "orai setup --restore") {

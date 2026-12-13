@@ -31,6 +31,7 @@ var commandTable = []commandDoc{
 	{"job", groupAgents, "Run a mise task one job at a time per project and keep its result", jobHelp},
 	{"handoff", groupAgents, "Leave a short note to the role's next session, read or end it", handoffHelp},
 	{"setup", groupOperate, "Set up this project, or add roles to it (safe to re-run)", setupHelp},
+	{"upgrade", groupOperate, "Move Orai (and with --tools its tools) to the latest release, then set the project up", upgradeHelp},
 	{"run", groupOperate, "Start or exactly resume a role", runHelp},
 	{"role", groupOperate, "Carry what a renamed or removed role left (after editing orai.toml)", roleHelp},
 	{"status", groupOperate, "Role processes, delivery readiness, pending mail", statusHelp},
