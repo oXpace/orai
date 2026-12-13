@@ -53,6 +53,23 @@
 
 검증 결과를 보고할 때는 fake·fixture 통과, 실제 provider 동작, 의미 검색 품질을 구분한다. 실행하지 않은 범위는 미검증으로 적는다.
 
+## 기능을 바꿀 때 함께 갱신할 곳
+
+명령·옵션·동작을 바꾼 PR은 아래를 같은 PR에서 확인한다. 해당 없는 칸은 건너뛰되, 보지 않고 건너뛰지 않는다.
+
+| 바뀐 것 | 함께 고칠 곳 |
+|---|---|
+| 명령·옵션 추가·변경 | 그 명령의 `--help`, 최상위 `orai --help` 요약 줄, `docs/operations.md`의 해당 절, README의 사용·시나리오 표 |
+| 에이전트가 쓰는 명령이나 흐름 | 스킬·지침 템플릿(`internal/scaffold/templates/`), 이어서 `go run ./cmd/orai setup --no-tools` |
+| 책임·경계·데이터 흐름 | `docs/architecture.md`의 정의와 경계, 해당 흐름 절, 패키지 지도 |
+| 외부 도구(mise, Codex, Claude Code, OpenSpec, CodeGraph, QMD)를 쓰는 방식 | `docs/compatibility.md`, README·architecture의 소개 |
+| 올릴 때 사용자가 할 일 | `internal/migrate` 항목 또는 `docs/operations.md`의 마이그레이션 표 |
+| 릴리스 | README 상태 표의 그 버전 줄(검증 범위와 미검증), `docs/release.md` 단계 표 |
+
+- 하네스는 Go와 mise 위에 짓는다. 설치·버전 고정·작업 실행에 mise가 이미 하는 일을 Orai에 다시 만들지 않고, 새 기능이 mise를 쓰면 문서 소개에도 드러낸다.
+- 지운 동작을 설명하는 문장은 `rg`로 찾아 함께 지운다. 버전·형식을 약속하는 문구(1.0 진입 조건, 하위 호환 보장)는 쓰지 않는다([docs/release.md](docs/release.md#버전-정책)).
+- `internal/cli/docs_test.go`가 일부를 자동으로 잡는다: 모든 명령이 `--help`와 운영 안내에 있는지, 각 명령 `--help`의 옵션이 운영 안내에 있는지, 사용자 문서에 버전 약속 문구가 없는지. 나머지(설명이 맞는지, 지운 동작)는 위 표로 확인한다.
+
 <!-- orai:begin (managed by `orai setup`; edit outside this block) -->
 ## Orai
 
