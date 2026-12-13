@@ -11,6 +11,7 @@ import (
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/providers"
+	"github.com/oXpace/orai/internal/work"
 )
 
 const traceHelp = `usage: orai trace <message ID> [--json]
@@ -270,6 +271,14 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 		if len(c.Header.Labels) > 0 {
 			entry["labels"] = c.Header.Labels // settle markers and follow-up notices name the request too
 		}
+		if next, ok := c.Header.Context[work.SupersededByKey].(string); ok && next != "" {
+			entry["superseded_by"] = next
+		}
+		if reason, ok := c.Header.Context[work.SettlementReasonKey].(string); ok && reason != "" {
+			entry["reason"] = reason
+		} else if contains(c.Header.Labels, work.DeviationLabel) && c.Header.Subject != "" {
+			entry["reason"] = c.Header.Subject
+		}
 		replies = append(replies, entry)
 	}
 	report.Legs["reply"] = leg(replies, "", "회신이 아직 없다")
@@ -357,6 +366,12 @@ func evidenceLine(key string, e map[string]any) string {
 		line := fmt.Sprintf("%v %v → %v · %v · %v", e["id"], e["from"], strings.Join(e["to"].([]string), ", "), e["kind"], e["created"])
 		if labels, ok := e["labels"].([]string); ok {
 			line += " · label " + strings.Join(labels, ", ")
+		}
+		if next, ok := e["superseded_by"].(string); ok {
+			line += " · " + mail.ShortID(next) + "로 대체"
+		}
+		if reason, ok := e["reason"].(string); ok {
+			line += " · 이유: " + reason
 		}
 		return line
 	}

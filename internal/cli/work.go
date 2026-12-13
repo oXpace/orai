@@ -744,6 +744,12 @@ func requestLine(r work.Request) string {
 // runSettle sends the requester's settled-through markers: one per (thread, recipient)
 // of the open requests me sent before --before (AMQ thread settle). --dry-run shows them.
 func runSettle(p *project.Project, root mail.Root, me string, o options, stdout io.Writer) (int, error) {
+	if o.has("superseded-by") || o.has("reason") {
+		return runSupersede(p, root, me, o, stdout)
+	}
+	if o.flag("why") {
+		return exitUsage, usagef("--why goes with --open, or with --close --dry-run")
+	}
 	if len(o.args) > 0 || o.flag("open") || o.flag("close") || o.flag("sent") || o.has("kind") || o.has("since") || o.has("stale") || o.has("limit") {
 		return exitUsage, usagef("usage: orai inbox --settle --before <date|14d> [--to <role>] [--thread T] [--dry-run] [--json]")
 	}
@@ -831,6 +837,23 @@ func runOpen(p *project.Project, root mail.Root, me string, o options, stdout io
 		return 1, err
 	}
 	open = filter.apply(open)
+	if o.flag("why") {
+		explained, err := work.Explain(root, me, open)
+		if err != nil {
+			return 1, err
+		}
+		if o.flag("json") {
+			return 0, printJSON(stdout, explained)
+		}
+		if len(explained) == 0 {
+			_, err := fmt.Fprintln(stdout, "no open request")
+			return 0, err
+		}
+		for _, e := range explained {
+			printExplained(stdout, e)
+		}
+		return 0, nil
+	}
 	if o.flag("json") {
 		return 0, printJSON(stdout, open)
 	}
@@ -880,13 +903,27 @@ func closeRequests(root mail.Root, me string, sent bool, filter requestFilter, m
 		if err != nil {
 			return 1, err
 		}
+		var chosen []work.Request
 		for _, r := range filter.apply(open) {
 			if work.Kept(r.Labels) {
 				kept = append(kept, r.ID)
 				continue
 			}
+			chosen = append(chosen, r)
 			ids = append(ids, r.ID)
 			lines = append(lines, requestLine(r))
+		}
+		if o.flag("why") && o.flag("dry-run") {
+			explained, err := work.Explain(root, me, chosen)
+			if err != nil {
+				return 1, err
+			}
+			lines = nil
+			for _, e := range explained {
+				var b strings.Builder
+				printExplained(&b, e)
+				lines = append(lines, strings.TrimRight(b.String(), "\n"))
+			}
 		}
 	default:
 		return exitUsage, usagef("--close needs request IDs or a condition: --before <date|14d>, --since, --kind, --thread (preview with --dry-run)")
@@ -1001,4 +1038,87 @@ func shortIDs(ids []string) string {
 		short[i] = mail.ShortID(id)
 	}
 	return strings.Join(short, ", ")
+}
+
+// printExplained is a request line followed by its evidence (messages whose refs name
+// it) and, marked as reference, the rest of its thread after it.
+func printExplained(out io.Writer, e work.Explained) {
+	fmt.Fprintln(out, requestLine(e.Request))
+	if len(e.Evidence) == 0 {
+		fmt.Fprintln(out, "    근거  없음 (이 요청을 refs로 가리키는 메시지가 없다)")
+	}
+	for _, t := range e.Evidence {
+		fmt.Fprintf(out, "    근거  %s\n", trailLine(t))
+	}
+	for _, t := range e.Related {
+		fmt.Fprintf(out, "    참고  %s (같은 thread, 이 요청을 가리키지 않음)\n", trailLine(t))
+	}
+}
+
+func trailLine(t work.Trail) string {
+	line := fmt.Sprintf("%s %s → %s · %s · %s", mail.ShortID(t.ID), t.From, strings.Join(t.To, ", "), t.Kind, t.Created)
+	if len(t.Labels) > 0 {
+		line += " · label " + strings.Join(t.Labels, ", ")
+	}
+	if t.State != "" {
+		line += " · " + t.State
+	}
+	if t.SupersededBy != "" {
+		line += " · " + mail.ShortID(t.SupersededBy) + "로 대체"
+	}
+	if t.Reason != "" {
+		line += " · 이유: " + t.Reason
+	}
+	return line
+}
+
+// runSupersede replaces one open request me sent by a newer one (AMQ thread settle
+// --superseded-by): a passive settled-through marker carrying the successor and reason.
+func runSupersede(p *project.Project, root mail.Root, me string, o options, stdout io.Writer) (int, error) {
+	if len(o.args) != 1 || !o.has("superseded-by") || strings.TrimSpace(o.get("reason")) == "" ||
+		o.has("before") || o.has("to") || o.has("thread") || o.flag("why") {
+		return exitUsage, usagef("usage: orai inbox --settle <old-ID> --superseded-by <new-ID> --reason <why> [--dry-run] [--json]")
+	}
+	oldID, err := request(root, me, o.args[0], true)
+	if err != nil {
+		return 1, err
+	}
+	newID, err := request(root, me, o.get("superseded-by"), true)
+	if err != nil {
+		return 1, err
+	}
+	closed, err := work.LoadClosed(closedPath(p, me, true))
+	if err != nil {
+		return 1, err
+	}
+	undelivered, err := work.LoadUndelivered(undeliveredPath(p, me))
+	if err != nil {
+		return 1, err
+	}
+	plan, err := work.PlanSupersede(root, me, oldID, newID, o.get("reason"), work.Marks{Closed: closed, Undelivered: undelivered})
+	var usage *work.UsageError
+	if errors.As(err, &usage) {
+		return exitUsage, usagef("%s", usage.Error())
+	}
+	if err != nil {
+		return 1, err
+	}
+	if o.flag("dry-run") {
+		if o.flag("json") {
+			return 0, printJSON(stdout, plan)
+		}
+		_, err := fmt.Fprintf(stdout, "would settle %s for %s as superseded by %s (%s); nothing sent (run again without --dry-run)\n",
+			mail.ShortID(plan.Old), strings.Join(plan.To, ", "), mail.ShortID(plan.New), plan.Reason)
+		return 0, err
+	}
+	sent, err := work.Supersede(root, me, plan)
+	if err != nil {
+		return 1, retiredErr(p, err)
+	}
+	if o.flag("json") {
+		return 0, printJSON(stdout, sent)
+	}
+	_, err = fmt.Fprintf(stdout, "settled %s as superseded by %s (marker %s to %s; they are not woken)\n",
+		mail.ShortID(plan.Old), mail.ShortID(plan.New), mail.ShortID(sent.ID), strings.Join(plan.To, ", "))
+	return 0, err
 }

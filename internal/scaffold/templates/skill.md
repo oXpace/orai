@@ -73,6 +73,9 @@ description: Orai 명령의 실행법. 프로젝트 문서·지난 메시지·�
 | todo | `orai todo done <ID> --file <보고>` 또는 `orai todo reject <ID> '이유'` (형식 없는 todo도 같다) | `orai todo accept`, `orai todo block` (진행 상황으로 목록에 남는다) |
 | 검토 요청(`review_request`) | `orai review approve <ID>` 또는 `orai review changes <ID> '고칠 것'` | — |
 | 다른 경로(PR, 이슈, 대화)로 이미 끝낸 요청 | `orai inbox --close <ID> [<ID>...]` (이 컴퓨터 목록에서만 뺀다. 상대에게는 아무것도 가지 않는다) | — |
+| 요청대로 하지 않기로 한 요청 | — | `orai reply <ID> --deviation '이유'` (요청은 열린 채로 남는다. 끝낼 때는 위의 닫는 답) |
+
+내가 보낸 요청을 새 요청으로 바꿨으면 `orai inbox --settle <옛-ID> --superseded-by <새-ID> --reason '이유'`로 옛 요청을 양쪽 목록에서 닫는다. 어느 회신으로 열린·닫힌 판정이 났는지는 `orai inbox --open --why`(닫기 전 미리 보기는 `--close … --dry-run --why`)로 본다. 같은 thread에 있다는 것만으로 답이 아니다.
 
 지킬 것:
 
