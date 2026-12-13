@@ -31,6 +31,7 @@ import (
 	"github.com/oXpace/orai/internal/setup"
 	"github.com/oXpace/orai/internal/shelf"
 	"github.com/oXpace/orai/internal/tools"
+	"github.com/oXpace/orai/internal/uninstall"
 	"github.com/oXpace/orai/internal/upgrade"
 	"github.com/oXpace/orai/internal/version"
 	"github.com/oXpace/orai/internal/work"
@@ -45,6 +46,7 @@ const setupHelp = `usage: orai setup [--role NAME=PROVIDER[:WORKTREE] ... [--loc
                   [--project PATH]
        orai setup --backups | --restore STAMP [--dry-run]
        orai setup --apply ID[,ID...] [--user-scope] [--dry-run]
+       orai setup --uninstall [--purge] [--dry-run]
 
 Set up the project in this folder: Git repository, orai.toml, agent instructions,
 mailboxes, OpenSpec, project shelf and code graph, then a diagnosis. Safe to re-run: existing
@@ -77,6 +79,17 @@ non-interactive clean-up:
   --user-scope          also allow items in your own folders (~/.agents, ~/.claude),
                         which affect every project; without it they are refused
   --dry-run             with --apply: show what would be applied, change nothing
+
+uninstall:
+  --uninstall           take out what setup put in: the Orai skill and its Claude link,
+                        the Orai blocks of AGENTS.md, .gitignore, .git/info/exclude,
+                        openspec/config.yaml and .codex/config.toml, a CLAUDE.md that only
+                        imports AGENTS.md, and each role worktree's .miserc.local.toml.
+                        Everything goes into one backup run (--restore brings it back).
+                        orai.toml, role guides, role worktrees and the tools in the global
+                        mise config stay (other projects use them)
+  --purge               with --uninstall: also the mailboxes and Orai's local state
+                        (saved conversations, logs, the QMD index), into the same run
 
 backups:
   Every run that changes something keeps what it replaced in .orai/backups/<stamp>/
@@ -636,7 +649,7 @@ func withProject(argv []string, spec map[string]bool, fn func(*project.Project, 
 func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	o, err := parse(argv, map[string]bool{"project": true, "preset": true, "branch": true, "role": true,
 		"dry-run": false, "no-tools": false, "local": false, "backups": false, "restore": true,
-		"interactive": false, "no-interactive": false, "apply": true, "user-scope": false})
+		"interactive": false, "no-interactive": false, "apply": true, "user-scope": false, "uninstall": false, "purge": false})
 	if err != nil {
 		return exitUsage, err
 	}
@@ -645,6 +658,12 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	}
 	if o.flag("backups") || o.has("restore") {
 		return runBackups(o, stdout)
+	}
+	if o.flag("purge") && !o.flag("uninstall") {
+		return exitUsage, usagef("--purge goes with --uninstall")
+	}
+	if o.flag("uninstall") {
+		return runUninstall(o, stdout)
 	}
 	if o.has("apply") {
 		return runApply(o, stdout)
@@ -1251,4 +1270,49 @@ func runApply(o options, stdout io.Writer) (int, error) {
 		return exitUsage, usagef("%v", err)
 	}
 	return code, err
+}
+
+// runUninstall is `orai setup --uninstall`: setup in reverse, as one backup run.
+func runUninstall(o options, stdout io.Writer) (int, error) {
+	root := o.get("project")
+	if root == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return 1, err
+		}
+		root = cwd
+	}
+	p, err := project.Load(root)
+	if err != nil {
+		return exitUsage, err
+	}
+	for _, name := range p.Config.RoleNames() {
+		if runtime.Running(p, name) {
+			return 1, fmt.Errorf("role %s is running; end its session first", name)
+		}
+	}
+	actions := uninstall.Plan(p, o.flag("purge"))
+	if len(actions) == 0 {
+		fmt.Fprintln(stdout, "Nothing of Orai's to take out.")
+		return 0, nil
+	}
+	if o.flag("dry-run") {
+		for _, a := range actions {
+			fmt.Fprintln(stdout, "  · Would: "+a.Description)
+		}
+		fmt.Fprintln(stdout, "Preview only. Run without --dry-run to apply; --restore undoes it.")
+		return 0, nil
+	}
+	run := backup.New(p.Root, version.String())
+	err = scaffold.ApplyRecorded(p.Root, actions, run, func(a scaffold.Action) { fmt.Fprintln(stdout, "  ✓ "+a.Description) })
+	if closeErr := run.Close(); err == nil {
+		err = closeErr
+	}
+	if run.Stamp != "" {
+		fmt.Fprintf(stdout, "Kept as %s: `orai setup --restore %s` puts it back. orai.toml stays, so `orai setup` sets the project up again.\n", run.Stamp, run.Stamp)
+	}
+	if err != nil {
+		return 1, err
+	}
+	return 0, nil
 }

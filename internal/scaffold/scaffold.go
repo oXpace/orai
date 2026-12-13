@@ -357,6 +357,9 @@ func roleGuide(preset Preset, role RoleSpec) string {
 	return strings.NewReplacer(pairs...).Replace(Template(preset.Guides[role.Name]))
 }
 
+// WithoutBlock is withoutBlock for other packages (`orai setup --uninstall`).
+func WithoutBlock(text, style string) (string, bool) { return withoutBlock(text, style) }
+
 // withoutBlock is text with its Orai block (and the blank lines just before it) taken
 // out; found is false when text has none.
 func withoutBlock(text, style string) (string, bool) {

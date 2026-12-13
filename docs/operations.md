@@ -230,6 +230,16 @@ orai setup --help                 # 옵션과 예시
 - 별도 작업 폴더를 쓰는 역할은 `setup`이 git worktree로 만든다(대화형·비대화형 같음). 브랜치는 `orai/<이름>`: 로컬 브랜치가 있으면 그것, `origin/orai/<이름>`이 있으면 그것을 추적, 둘 다 없으면 HEAD에서 새로. 첫 커밋 전이면 만들지 않고 알리며, 커밋 뒤 `orai setup`이 만든다. 추가한 worktree는 백업 실행에 남아 `orai setup --restore`가 되돌린다(변경이 없을 때만, 브랜치는 남긴다). 이 컴퓨터에서 한 번도 시작하지 않은 역할은 선택 항목으로, 시작한 적이 있는데 폴더가 없어진 역할은 문제로 나온다.
 - 이 컴퓨터에서만 쓸 역할은 `--local`을 붙인다. `orai.toml` 대신 `orai.local.toml`에 선언된다([공유 설정과 로컬 설정](#공유-설정과-로컬-설정)).
 
+### 걷어내기 (`orai setup --uninstall`)
+
+```sh
+orai setup --uninstall --dry-run     # 걷어낼 것 미리 보기
+orai setup --uninstall               # 걷어내기 (한 백업 실행, --restore로 되돌림)
+orai setup --uninstall --purge       # 메일함과 로컬 상태(저장된 대화, 로그, QMD 색인)까지
+```
+
+setup의 반대다. Orai 스킬과 Claude 링크, AGENTS.md·`.gitignore`·`.git/info/exclude`·`openspec/config.yaml`·`.codex/config.toml`의 Orai 블록, AGENTS.md만 가져오는 CLAUDE.md, 역할 worktree의 `.miserc.local.toml`을 걷어낸다. `orai.toml`, 역할 지침, 역할 worktree, 전역 mise 설정의 도구는 남는다(다른 프로젝트도 쓴다). 실행 중인 역할이 있으면 거부한다. 다시 쓰려면 `orai setup`.
+
 ### 역할 mise 환경
 
 역할마다 다른 환경 변수·도구·task는 mise 환경으로 둔다. 환경 이름은 역할 이름이다.
