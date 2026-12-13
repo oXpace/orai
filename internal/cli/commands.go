@@ -28,7 +28,7 @@ var commandTable = []commandDoc{
 	{"msg", groupAgents, "Messages between roles (outside one add --as user); `orai msg inbox|send|reply` is the same", msgHelp},
 	{"todo", groupAgents, "Hand work over; Orai writes the message format", todoHelp},
 	{"review", groupAgents, "Ask for a review and give the verdict", reviewHelp},
-	{"job", groupAgents, "Run a mise task one job at a time per project and keep its result", jobHelp},
+	{"job", groupAgents, "Run a mise task as a job, one at a time per lane, and keep its result", jobHelp},
 	{"handoff", groupAgents, "Leave a short note to the role's next session, read or end it", handoffHelp},
 	{"setup", groupOperate, "Set up this project, or add roles to it (safe to re-run)", setupHelp},
 	{"upgrade", groupOperate, "Move Orai (and with --tools its tools) to the latest release, then set the project up", upgradeHelp},

@@ -4,6 +4,9 @@
 package job
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/state"
@@ -35,6 +39,10 @@ const (
 	WaitTimeout = "wait_timeout"
 	Interrupted = "interrupted"
 	Error       = "error"
+	// Cancelled: `orai job cancel` ended it. SourceMismatch: --require-same-source found
+	// other code at the start than when it was asked for, so the task did not run.
+	Cancelled      = "cancelled"
+	SourceMismatch = "source_mismatch"
 )
 
 // EnvJob marks a job's children with the project root, so a nested `orai job run` in
@@ -50,8 +58,10 @@ var (
 	StaleGrace = time.Minute
 	// KillGrace is how long Orai lets mise stop on its own before killing it.
 	KillGrace = 10 * time.Second
-	Poll      = time.Second
-	Now       = time.Now
+	// SummaryTimeout limits the project's summary task.
+	SummaryTimeout = 30 * time.Second
+	Poll           = time.Second
+	Now            = time.Now
 )
 
 // Record is .orai/jobs/<ID>/job.json.
@@ -60,19 +70,30 @@ type Record struct {
 	ID            string   `json:"id"`
 	Task          string   `json:"task"`
 	Args          []string `json:"args,omitempty"`
+	Lane          string   `json:"lane,omitempty"`
+	Slot          int      `json:"slot,omitempty"` // 1-based, within the lane
 	Role          string   `json:"role,omitempty"`
 	Worktree      string   `json:"worktree"`
 	Cwd           string   `json:"cwd"`
 	Status        string   `json:"status"`
 	CreatedAt     string   `json:"created_at"`
-	StartedAt     string   `json:"started_at,omitempty"`
+	StartedAt     string   `json:"onStartat,omitempty"`
 	DeadlineAt    string   `json:"deadline_at,omitempty"`
 	EndedAt       string   `json:"ended_at,omitempty"`
 	TaskExitCode  *int     `json:"task_exit_code"`
 	Source        *Source  `json:"source"`
 	SourceChanged *bool    `json:"source_changed"`
-	Error         string   `json:"error,omitempty"`
-	Log           string   `json:"log"`
+	// QueuedSource is the code when the job was asked for; ChangedWhileWaiting says
+	// whether Source (the code at the start) differs from it.
+	QueuedSource        *Source `json:"queued_source,omitempty"`
+	ChangedWhileWaiting *bool   `json:"changed_while_waiting,omitempty"`
+	// PGID is the task's process group, so a cancel can end what it started.
+	PGID  int    `json:"pgid,omitempty"`
+	Error string `json:"error,omitempty"`
+	Log   string `json:"log"`
+	// Summary is what the project's summary task printed ([jobs] summary).
+	Summary      []string `json:"summary,omitempty"`
+	SummaryError string   `json:"summary_error,omitempty"`
 }
 
 // UsageError is a mistake in what was asked (exit code 2); nothing was run or recorded.
@@ -87,10 +108,37 @@ type Options struct {
 	Role        string
 	Timeout     time.Duration // 0: DefaultTimeout
 	WaitTimeout time.Duration // 0: wait as long as the slot is legitimately held
+	// RequireSameSource ends the job without running it when the code at the start is
+	// not the code it was asked for.
+	RequireSameSource bool
 }
 
-func Dir(p *project.Project) string                  { return filepath.Join(p.StateDir(), "jobs") }
-func runLock(p *project.Project) string              { return filepath.Join(Dir(p), "run.lock") }
+func Dir(p *project.Project) string     { return filepath.Join(p.StateDir(), "jobs") }
+func runLock(p *project.Project) string { return filepath.Join(Dir(p), "run.lock") }
+
+// slotLock is slot i (0-based) of lane; the default lane's first is run.lock, as before
+// lanes.
+func slotLock(p *project.Project, lane string, i int) string {
+	if lane == "" || (lane == config.DefaultLane && i == 0) {
+		return runLock(p)
+	}
+	return filepath.Join(Dir(p), "slots", fmt.Sprintf("%s-%d.lock", lane, i+1))
+}
+
+// worktreeLock keeps a lane of several slots to one job per worktree.
+func worktreeLock(p *project.Project, lane, worktree string) string {
+	sum := sha256.Sum256([]byte(worktree))
+	return filepath.Join(Dir(p), "slots", lane+"-wt-"+hex.EncodeToString(sum[:6])+".lock")
+}
+
+func cancelMark(p *project.Project, id string) string {
+	return filepath.Join(recordDir(p, id), "cancel")
+}
+
+func cancelled(p *project.Project, id string) bool {
+	_, err := os.Stat(cancelMark(p, id))
+	return err == nil
+}
 func recordDir(p *project.Project, id string) string { return filepath.Join(Dir(p), id) }
 func aliveLock(p *project.Project, id string) string {
 	return filepath.Join(recordDir(p, id), "alive.lock")
@@ -197,9 +245,17 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	if err := declared(cwd, opt.Task); err != nil {
 		return nil, err
 	}
+	queued, err := snapshot(cwd)
+	if err != nil {
+		return nil, err
+	}
+	if opt.RequireSameSource && queued == nil {
+		return nil, &UsageError{"--require-same-source compares Git content, and " + cwd + " is not in a Git worktree"}
+	}
+	lane, slots := p.Config.Jobs.LaneOf(opt.Task)
 	now := Now()
-	r := &Record{Schema: 1, ID: mail.NewID(now), Task: opt.Task, Args: opt.Args, Role: opt.Role, Cwd: cwd, Worktree: cwd,
-		Status: Waiting, CreatedAt: stamp(now)}
+	r := &Record{Schema: 1, ID: mail.NewID(now), Task: opt.Task, Args: opt.Args, Lane: lane, Role: opt.Role, Cwd: cwd,
+		Worktree: cwd, Status: Waiting, CreatedAt: stamp(now), QueuedSource: queued}
 	if top, err := worktreeTop(cwd); err == nil {
 		r.Worktree = top
 	}
@@ -221,18 +277,44 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 		return r, err
 	}
 
-	slot, err := openLock(runLock(p))
-	if err != nil {
-		return fail(err)
+	if slots > 1 {
+		own, err := openLock(worktreeLock(p, lane, r.Worktree))
+		if err != nil {
+			return fail(err)
+		}
+		defer own.Close()
+		_, status, err := waitFor(p, r.ID, []*os.File{own}, nil, opt.WaitTimeout, signals, out)
+		if err != nil {
+			return fail(err)
+		}
+		if status != "" {
+			r.Status, r.EndedAt = status, stamp(Now())
+			return r, write(p, r)
+		}
 	}
-	defer slot.Close() // closing (not unlocking) leaves the lock with a child that inherited it
-	status, err := wait(p, slot, opt.WaitTimeout, signals, out)
+	files := make([]*os.File, slots)
+	paths := make([]string, slots)
+	for i := range files {
+		paths[i] = slotLock(p, lane, i)
+		if files[i], err = openLock(paths[i]); err != nil {
+			return fail(err)
+		}
+		defer files[i].Close() // closing (not unlocking) leaves the lock with a child that inherited it
+	}
+	taken, status, err := waitFor(p, r.ID, files, paths, opt.WaitTimeout, signals, out)
 	if err != nil {
 		return fail(err)
 	}
 	if status != "" {
 		r.Status, r.EndedAt = status, stamp(Now())
 		return r, write(p, r)
+	}
+	slot := files[taken]
+	r.Slot = taken + 1
+	for _, f := range files {
+		if f != slot {
+			f.Close()
+		}
 	}
 
 	started := Now()
@@ -252,15 +334,35 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	if r.Source, err = snapshot(cwd); err != nil {
 		return fail(err)
 	}
+	if r.QueuedSource != nil && r.Source != nil {
+		moved := *r.QueuedSource != *r.Source
+		r.ChangedWhileWaiting = &moved
+		if moved && opt.RequireSameSource {
+			r.Status, r.EndedAt, r.Error = SourceMismatch, stamp(Now()), sourceMoved(r.QueuedSource, r.Source)
+			return r, write(p, r)
+		}
+		if moved {
+			fmt.Fprintf(out, "note: %s while the job waited; it runs on the code as it is now\n", sourceMoved(r.QueuedSource, r.Source))
+		}
+	}
 	if err := write(p, r); err != nil {
 		return fail(err)
 	}
-	fmt.Fprintf(out, "job %s: running %s in %s (limit %s)\n", r.ID, r.Task, cwd, Short(opt.Timeout))
+	where := cwd
+	if lane != config.DefaultLane || slots > 1 {
+		where += fmt.Sprintf(", lane %s slot %d/%d", lane, r.Slot, slots)
+	}
+	fmt.Fprintf(out, "job %s: running %s in %s (limit %s)\n", r.ID, r.Task, where, Short(opt.Timeout))
 
-	exit, interrupted, timedOut, err := execute(cwd, p.Root, opt, slot, r.Log, signals, out)
+	onStart := func(pgid int) {
+		r.PGID = pgid
+		_ = write(p, r)
+	}
+	res, err := execute(p, r.ID, cwd, opt, slot, r.Log, signals, out, onStart)
 	if err != nil {
 		return fail(err)
 	}
+	exit, interrupted, timedOut := res.exit, res.interrupted, res.timedOut
 	ended := Now()
 	r.EndedAt = stamp(ended)
 	if exit >= 0 {
@@ -275,6 +377,8 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 		r.SourceChanged = &changed
 	}
 	switch {
+	case res.cancelled:
+		r.Status = Cancelled
 	case interrupted:
 		r.Status = Interrupted
 	case timedOut || ended.After(started.Add(opt.Timeout)):
@@ -286,24 +390,68 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	default:
 		r.Status = Passed
 	}
+	if err := write(p, r); err != nil {
+		return r, err
+	}
+	if summary := p.Config.Jobs; summary != nil && summary.Summary != "" && !res.cancelled {
+		r.Summary, r.SummaryError = summarize(p, r, summary.Summary)
+		for _, line := range r.Summary {
+			fmt.Fprintln(out, "summary: "+line)
+		}
+		if r.SummaryError != "" {
+			fmt.Fprintln(out, "summary failed: "+r.SummaryError)
+		}
+	}
 	return r, write(p, r)
 }
 
-// wait takes the run slot. It returns "" once the slot is ours, or the status that
-// ended the wait (wait_timeout, interrupted).
-func wait(p *project.Project, slot *os.File, limit time.Duration, signals <-chan os.Signal, out io.Writer) (string, error) {
+// sourceMoved says how the code changed between two snapshots.
+func sourceMoved(before, after *Source) string {
+	if before.Head != after.Head {
+		return fmt.Sprintf("HEAD moved from %s to %s", shortHead(before.Head), shortHead(after.Head))
+	}
+	return "files changed on the same HEAD " + shortHead(after.Head)
+}
+
+func shortHead(head string) string {
+	if head == "" {
+		return "(no commit)"
+	}
+	if len(head) > 12 {
+		return head[:12]
+	}
+	return head
+}
+
+// waitFor takes one of files' locks and returns its index, or -1 and the status that
+// ended the wait (wait_timeout, interrupted, cancelled). A wait ends as abandoned only
+// when no holder is a live job. paths name the slot files whose holders are judged; nil for
+// the worktree lock, whose holder is always a live Orai.
+func waitFor(p *project.Project, id string, files []*os.File, paths []string, limit time.Duration, signals <-chan os.Signal, out io.Writer) (int, string, error) {
 	begin := Now()
 	announced, staleHolder := "\x00", ""
 	var staleSince time.Time
 	for {
-		ok, err := tryLock(slot)
-		if err != nil {
-			return "", err
+		for i, f := range files {
+			ok, err := tryLock(f)
+			if err != nil {
+				return -1, "", err
+			}
+			if ok {
+				return i, "", nil
+			}
 		}
-		if ok {
-			return "", nil
+		if cancelled(p, id) {
+			fmt.Fprintln(out, "cancelled while waiting")
+			return -1, Cancelled, nil
 		}
-		holder, legit, note := judgeHolder(p)
+		holder, legit, note, path := "", len(paths) == 0, "another job of this lane in this worktree", ""
+		for i, slotPath := range paths {
+			h, l, n := judgeHolder(p, slotPath)
+			if i == 0 || (l && !legit) {
+				holder, legit, note, path = h, l, n, slotPath
+			}
+		}
 		if holder != announced {
 			announced = holder
 			fmt.Fprintf(out, "waiting: %s\n", note)
@@ -315,16 +463,16 @@ func wait(p *project.Project, slot *os.File, limit time.Duration, signals <-chan
 			staleSince, staleHolder = now, holder
 		} else if now.Sub(staleSince) >= StaleGrace {
 			fmt.Fprintf(out, "the job slot is held without a running job (%s); find the process with: lsof %s\n",
-				note, runLock(p))
-			return WaitTimeout, nil
+				note, path)
+			return -1, WaitTimeout, nil
 		}
 		if limit > 0 && now.Sub(begin) >= limit {
 			fmt.Fprintf(out, "gave up after waiting %s (--wait-timeout)\n", limit)
-			return WaitTimeout, nil
+			return -1, WaitTimeout, nil
 		}
 		select {
 		case <-signals:
-			return Interrupted, nil
+			return -1, Interrupted, nil
 		case <-time.After(Poll):
 		}
 	}
@@ -332,8 +480,8 @@ func wait(p *project.Project, slot *os.File, limit time.Duration, signals <-chan
 
 // judgeHolder reads who holds the slot and whether waiting on it is legitimate: its
 // Orai is alive, or its run deadline has not passed (D7).
-func judgeHolder(p *project.Project) (id string, legit bool, note string) {
-	data, _ := os.ReadFile(runLock(p))
+func judgeHolder(p *project.Project, path string) (id string, legit bool, note string) {
+	data, _ := os.ReadFile(path)
 	id = strings.TrimSpace(string(data))
 	if !idPattern.MatchString(id) {
 		return "", false, "an unknown process holds the job slot"
@@ -360,12 +508,19 @@ func judgeHolder(p *project.Project) (id string, legit bool, note string) {
 	return id, err == nil && Now().Before(deadline), note + " lost its Orai process"
 }
 
-// execute runs mise with the slot inherited and output going to the log, and follows
-// the log onto out. It returns the task's exit code (-1 if it has none).
-func execute(cwd, root string, opt Options, slot *os.File, logPath string, signals <-chan os.Signal, out io.Writer) (int, bool, bool, error) {
+type outcome struct {
+	exit                             int // -1 when the task has none
+	interrupted, timedOut, cancelled bool
+}
+
+// execute runs mise in its own process group with the slot inherited and output going
+// to the log, and follows the log onto out. An interrupt, a cancel or the limit ends the
+// whole group: TERM, then KILL after KillGrace. started gets the group's ID.
+func execute(p *project.Project, id, cwd string, opt Options, slot *os.File, logPath string, signals <-chan os.Signal, out io.Writer, started func(int)) (outcome, error) {
+	res := outcome{exit: -1}
 	logFile, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
-		return -1, false, false, err
+		return res, err
 	}
 	// Whole seconds: mise reads durations like "3600s".
 	seconds := int64((opt.Timeout + time.Second - 1) / time.Second)
@@ -377,19 +532,42 @@ func execute(cwd, root string, opt Options, slot *os.File, logPath string, signa
 	cmd.Dir = cwd
 	cmd.Stdout, cmd.Stderr = logFile, logFile // a file, not a pipe: leftover children cannot hold Orai open
 	cmd.ExtraFiles = []*os.File{slot}
-	cmd.Env = append(os.Environ(), EnvJob+"="+root)
+	cmd.Env = append(os.Environ(), EnvJob+"="+p.Root)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		logFile.Close()
-		return -1, false, false, fmt.Errorf("start mise: %v", err)
+		return res, fmt.Errorf("start mise: %v", err)
 	}
 	logFile.Close()
+	pgid := cmd.Process.Pid
+	started(pgid)
+	// mise runs each task in a process group of its own, so the groups to end are mise's
+	// and those of everything under it, read before mise is gone and its children are
+	// handed to init.
+	groups := map[int]bool{}
+	group := func(sig syscall.Signal) {
+		groups[pgid] = true
+		for _, g := range descendantGroups(pgid) {
+			groups[g] = true
+		}
+		for g := range groups {
+			_ = syscall.Kill(-g, sig)
+		}
+	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	stopFollow := follow(logPath, out)
 	deadline := time.NewTimer(opt.Timeout + KillGrace)
 	defer deadline.Stop()
-	var interrupted, timedOut bool
+	tick := time.NewTicker(Poll)
+	defer tick.Stop()
 	var kill <-chan time.Time
+	stop := func() {
+		if kill == nil {
+			group(syscall.SIGTERM)
+			kill = time.After(KillGrace)
+		}
+	}
 	var waitErr error
 loop:
 	for {
@@ -397,27 +575,141 @@ loop:
 		case waitErr = <-done:
 			break loop
 		case <-signals:
-			if !interrupted {
-				interrupted = true
-				_ = cmd.Process.Signal(syscall.SIGTERM)
-				kill = time.After(KillGrace)
+			res.interrupted = true
+			stop()
+		case <-tick.C:
+			if !res.cancelled && cancelled(p, id) {
+				res.cancelled = true // said after the log stops: out is the follower's until then
+				stop()
 			}
 		case <-kill:
-			_ = cmd.Process.Kill()
+			group(syscall.SIGKILL)
 		case <-deadline.C:
-			timedOut = true
-			_ = cmd.Process.Kill()
+			res.timedOut = true
+			group(syscall.SIGKILL)
 		}
 	}
+	if kill != nil || res.timedOut {
+		group(syscall.SIGKILL) // what the task started and left behind
+	}
 	stopFollow()
+	if res.cancelled {
+		fmt.Fprintln(out, "cancelled: the task's process group was stopped")
+	}
 	if waitErr == nil {
-		return 0, interrupted, timedOut, nil
+		res.exit = 0
+		return res, nil
 	}
 	var exitErr *exec.ExitError
 	if errors.As(waitErr, &exitErr) {
-		return exitErr.ExitCode(), interrupted, timedOut, nil
+		res.exit = exitErr.ExitCode()
+		return res, nil
 	}
-	return -1, interrupted, timedOut, waitErr
+	return res, waitErr
+}
+
+// processes lists every process as pid → (ppid, pgid); tests replace it.
+var processes = func() map[int][2]int {
+	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=").Output()
+	if err != nil {
+		return nil
+	}
+	table := map[int][2]int{}
+	for _, line := range strings.Split(string(out), "\n") {
+		var pid, ppid, pgid int
+		if n, _ := fmt.Sscan(line, &pid, &ppid, &pgid); n == 3 {
+			table[pid] = [2]int{ppid, pgid}
+		}
+	}
+	return table
+}
+
+// descendantGroups is the process groups of root's descendants other than its own.
+func descendantGroups(root int) []int {
+	table := processes()
+	under := map[int]bool{root: true}
+	for changed := true; changed; {
+		changed = false
+		for pid, pp := range table {
+			if !under[pid] && under[pp[0]] {
+				under[pid], changed = true, true
+			}
+		}
+	}
+	seen := map[int]bool{}
+	var groups []int
+	for pid := range under {
+		if g := table[pid][1]; pid != root && g > 1 && g != root && !seen[g] {
+			seen[g] = true
+			groups = append(groups, g)
+		}
+	}
+	return groups
+}
+
+// holders is the process groups of what holds the lock at path, by lsof where there is
+// one: a job's task outlives its Orai and mise, and only the slot it inherited leads
+// to it.
+func holders(path string) []int {
+	out, err := exec.Command("lsof", "-t", path).Output()
+	if err != nil {
+		return nil
+	}
+	table := processes()
+	seen := map[int]bool{os.Getpid(): true}
+	var groups []int
+	for _, field := range strings.Fields(string(out)) {
+		var pid int
+		if _, err := fmt.Sscan(field, &pid); err != nil || seen[pid] {
+			continue
+		}
+		seen[pid] = true
+		if g := table[pid][1]; g > 1 && !seen[-g] {
+			seen[-g] = true
+			groups = append(groups, g)
+		}
+	}
+	return groups
+}
+
+// summarize runs the project's summary task on a finished job, within SummaryTimeout.
+// Its failure is reported and never changes the job's status.
+func summarize(p *project.Project, r *Record, task string) ([]string, string) {
+	seconds := int64((SummaryTimeout + time.Second - 1) / time.Second)
+	cmd := exec.Command(MiseCommand, "run", "--timeout", fmt.Sprintf("%ds", seconds), task)
+	cmd.Dir = r.Cwd
+	cmd.Env = append(os.Environ(), EnvJob+"="+p.Root, "ORAI_JOB_ID="+r.ID, "ORAI_JOB_TASK="+r.Task,
+		"ORAI_JOB_STATUS="+r.Status, "ORAI_JOB_LOG="+r.Log)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err.Error()
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(SummaryTimeout + KillGrace):
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-done
+		return nil, "took longer than " + Short(SummaryTimeout)
+	}
+	var lines []string
+	for _, line := range strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n") {
+		if strings.TrimSpace(line) != "" && len(lines) < 30 {
+			lines = append(lines, line)
+		}
+	}
+	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if i := strings.LastIndex(msg, "\n"); i >= 0 {
+			msg = msg[i+1:]
+		}
+		return lines, fmt.Sprintf("%s: %v %s", task, err, msg)
+	}
+	return lines, ""
 }
 
 // follow copies what is appended to path onto out until the returned stop is called,
@@ -492,8 +784,10 @@ func view(p *project.Project, r *Record, now snapshots) View {
 	if !Terminal(r.Status) && !held(aliveLock(p, r.ID)) {
 		v.Status = Interrupted
 	}
-	if data, err := os.ReadFile(runLock(p)); err == nil && strings.TrimSpace(string(data)) == r.ID {
-		v.LockHeld = held(runLock(p))
+	if path := SlotPath(p, r); path != "" {
+		if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == r.ID {
+			v.LockHeld = held(path)
+		}
 	}
 	if r.Source != nil {
 		if current := now.of(r.Cwd); current != nil {
@@ -551,5 +845,69 @@ func Short(d time.Duration) string {
 	return text
 }
 
-// RunLockPath is where the slot lives, for `lsof` advice.
-func RunLockPath(p *project.Project) string { return runLock(p) }
+// SlotPath is the slot file a job ran in ("" if it never took one), for `lsof` advice.
+func SlotPath(p *project.Project, r *Record) string {
+	switch {
+	case r.Slot > 0:
+		return slotLock(p, r.Lane, r.Slot-1)
+	case r.Status != Waiting && r.Lane == "":
+		return runLock(p) // recorded before lanes
+	}
+	return ""
+}
+
+// Cancel ends a waiting or running job: it leaves a mark the job's Orai acts on within
+// a poll, and waits for the job to end. A job whose Orai is gone but whose task still
+// holds its slot has its process group ended directly.
+func Cancel(p *project.Project, id string, out io.Writer) (View, error) {
+	r, err := Load(p, id)
+	if err != nil {
+		return View{}, err
+	}
+	if v := view(p, r, snapshots{}); Terminal(v.Status) && !v.LockHeld {
+		return v, &UsageError{fmt.Sprintf("job %s already ended (%s)", id, v.Status)}
+	}
+	if err := os.WriteFile(cancelMark(p, id), []byte(stamp(Now())+"\n"), 0o600); err != nil {
+		return View{}, err
+	}
+	limit := Now().Add(KillGrace + 5*Poll)
+	for held(aliveLock(p, id)) && Now().Before(limit) {
+		time.Sleep(Poll)
+	}
+	if r, err = Load(p, id); err != nil {
+		return View{}, err
+	}
+	v := view(p, r, snapshots{})
+	if v.LockHeld && !held(aliveLock(p, id)) {
+		path := SlotPath(p, r)
+		groups := holders(path)
+		if r.PGID > 0 {
+			groups = append(groups, r.PGID)
+		}
+		fmt.Fprintf(out, "job %s has no Orai process; ending what still holds its slot (process groups %v)\n", id, groups)
+		signal := func(sig syscall.Signal) {
+			for _, g := range groups {
+				_ = syscall.Kill(-g, sig)
+			}
+		}
+		signal(syscall.SIGTERM)
+		for wait := Now().Add(KillGrace); v.LockHeld && Now().Before(wait); v = view(p, r, snapshots{}) {
+			time.Sleep(Poll)
+		}
+		if v.LockHeld {
+			groups = append(groups, holders(path)...)
+			signal(syscall.SIGKILL)
+			time.Sleep(Poll)
+			v = view(p, r, snapshots{})
+		}
+	}
+	if r.Status == Running || r.Status == Waiting {
+		r.Status, r.EndedAt = Cancelled, stamp(Now())
+		r.Error = "cancelled after its Orai process was gone"
+		if err := write(p, r); err != nil {
+			return v, err
+		}
+		v = view(p, r, snapshots{})
+	}
+	return v, nil
+}
