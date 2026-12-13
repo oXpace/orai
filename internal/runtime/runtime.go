@@ -29,6 +29,7 @@ import (
 	"github.com/oXpace/orai/internal/openspec"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/providers"
+	"github.com/oXpace/orai/internal/roleenv"
 	"github.com/oXpace/orai/internal/scaffold"
 	"github.com/oXpace/orai/internal/state"
 	"github.com/oXpace/orai/internal/version"
@@ -338,6 +339,9 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 	}
 	// The hook runs the orai on PATH, so an upgrade shows here first (#126).
 	_ = AnnounceRules(p)
+	if role.Provider == "claude" {
+		writeClaudeEnv(os.Getenv("CLAUDE_ENV_FILE"))
+	}
 	saved := str(current, "session_id")
 	// The hook's cwd follows the session's `cd`; once the ID is recorded, nonce and ID
 	// identify compact and resume, so only a first or replacing capture checks the folder.
@@ -507,6 +511,52 @@ func childEnv(p *project.Project, role config.Role, nonce string) []string {
 	return append(env, extra...)
 }
 
+// roleEnv gives a role session its mise environment: MISE_ENV names the user's own
+// environments and then the role, and the values `mise env --json` gives in the role's
+// worktree are laid over env. Orai's identity variables stay as childEnv set them. A
+// failure (untrusted config, mise missing) starts the role anyway with a warning.
+func roleEnv(p *project.Project, role config.Role, cwd string, env []string) ([]string, string) {
+	if !roleenv.Available() {
+		return env, ""
+	}
+	caller := ""
+	var out []string
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "MISE_ENV="); ok {
+			caller = v
+			continue
+		}
+		out = append(out, kv)
+	}
+	out = append(out, "MISE_ENV="+roleenv.MiseEnv(caller, p.Config.RoleNames(), role.Name))
+	values, err := roleenv.Resolve(cwd, out)
+	if err != nil {
+		return out, "역할 mise 환경을 읽지 못함 → orai doctor (" + strings.ReplaceAll(err.Error(), "\n", " ") + ")"
+	}
+	return roleenv.Merge(out, values), ""
+}
+
+// claudeEnvLine is what the SessionStart hook adds to CLAUDE_ENV_FILE: Claude Code
+// sources it before each Bash command, so the role's mise environment follows `cd` as it
+// does in a person's shell (the line mise documents for Claude Code).
+const claudeEnvLine = `eval "$(mise hook-env -s bash)"`
+
+// writeClaudeEnv adds claudeEnvLine to the file Claude Code names, once.
+func writeClaudeEnv(path string) {
+	if path == "" || !roleenv.Available() {
+		return
+	}
+	if data, err := os.ReadFile(path); err == nil && strings.Contains(string(data), claudeEnvLine) {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintln(f, claudeEnvLine)
+}
+
 func interactive() bool {
 	info, err := os.Stdin.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
@@ -629,7 +679,7 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	if err := state.WriteJSON(files.State(), next); err != nil {
 		return 1, err
 	}
-	env := childEnv(p, role, nonce)
+	env, envWarning := roleEnv(p, role, cwd, childEnv(p, role, nonce))
 	screen := newView(notices, quiet)
 	pending, _ := pendingCount(root, role.Name)
 	screen.started(p, role, savedID, pending, added)
@@ -638,6 +688,9 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	}
 	for _, note := range configNotes {
 		screen.warn(note)
+	}
+	if envWarning != "" {
+		screen.warn(envWarning)
 	}
 	// The orai on PATH may be a version manager's shim (mise links it to mise itself), so
 	// a different path proves nothing: ask it which version it runs.

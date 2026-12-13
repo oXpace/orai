@@ -25,6 +25,7 @@ import (
 	"github.com/oXpace/orai/internal/migrate"
 	"github.com/oXpace/orai/internal/openspec"
 	"github.com/oXpace/orai/internal/project"
+	"github.com/oXpace/orai/internal/roleenv"
 	"github.com/oXpace/orai/internal/runtime"
 	"github.com/oXpace/orai/internal/scaffold"
 	"github.com/oXpace/orai/internal/setup"
@@ -87,8 +88,12 @@ roles:
   --role NAME=PROVIDER[:WORKTREE]
                         Declare a role; repeat for more. PROVIDER is codex or claude.
                         The project's first role works in the project folder; later
-                        ones default to their own worktree, .worktrees/NAME. Give
-                        :WORKTREE to choose (":." shares the project folder).
+                        ones default to their own worktree, .worktrees/NAME, which
+                        setup adds as a git worktree on branch orai/NAME (after the
+                        first commit). Give :WORKTREE to choose (":." shares the
+                        project folder). A role with its own worktree gets
+                        .miserc.local.toml there selecting the mise environment NAME
+                        (mise.NAME.toml, created when the project uses mise).
                         Works on an existing project too: new roles are added to
                         orai.toml with a guide in .agents/roles/NAME.md.
   --local               Declare the roles of this run in orai.local.toml instead, so
@@ -683,6 +688,7 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	// OpenSpec first: its init creates openspec/specs, which the shelf may index.
 	steps := []func(*project.Project) string{
 		openspec.SetupStep,
+		roleenv.SetupStep,
 		func(p *project.Project) string { return shelf.SetupStep(p, stdout) },
 		codegraph.SetupStep,
 	}
@@ -851,6 +857,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	checks = append(checks, shelf.Diagnose(p, deep)...)
 	checks = append(checks, codegraph.Diagnose(p, deep)...)
 	checks = append(checks, openspec.Diagnose(p, deep)...)
+	checks = append(checks, roleenv.Check(p)...)
 	checks = append(checks, scaffold.Diagnose(p.Root), scaffold.OverlapCheck(p.Root))
 	found := migrate.Find(p.Root)
 	return append(migrate.Annotate(checks, found), migrate.Check(found))

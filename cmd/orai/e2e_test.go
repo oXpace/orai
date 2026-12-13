@@ -114,7 +114,7 @@ func TestRolesChosenAtSetupAndAddedLater(t *testing.T) {
 		t.Fatalf("setup: %d %s %s", code, out, errOut)
 	}
 	// What is left is spelled out as commands, in order.
-	for _, want := range []string{"Diagnosis: ", "Next steps:", "git worktree add .worktrees/dev"} {
+	for _, want := range []string{"Diagnosis: ", "Next steps:", "Make the first commit, then `orai setup` adds the worktree .worktrees/dev"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("setup output lacks %q:\n%s", want, out)
 		}

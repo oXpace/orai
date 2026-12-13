@@ -105,9 +105,11 @@ orai run <role>
   ├─ role lock 획득 → 메일함 준비(없는 handle 추가) → state{nonce, status=starting}
   ├─ provider 직접 실행 (lock fd를 자식에 상속, SIGTERM·SIGHUP은 자식에 전달)
   │     환경: 호출 셸의 AM_*·AMQ_GLOBAL_ROOT·ORAI_* 제거 후 ORAI_ROLE/PROJECT/SESSION/RUN_NONCE/MAIL_ROOT,
-  │           AMQ 호환을 위한 AM_ROOT/AM_ME/AM_SESSION 설정
+  │           AMQ 호환을 위한 AM_ROOT/AM_ME/AM_SESSION 설정. mise가 있으면 MISE_ENV=<사용자 목록>,<역할>로
+  │           바꾸고 작업 폴더의 `mise env --json` 값을 넣는다(역할 mise 환경, 신원 변수는 Orai 값이 이긴다)
   │     전역 설정은 바꾸지 않는다. Claude는 프로세스 인자, Codex는 프로젝트 설정 파일의 Orai 블록
   │       - SessionStart hook: command -v orai … || exit 0; exec orai _capture
+  │                 (Claude는 $CLAUDE_ENV_FILE에 mise hook-env 줄을 한 번 적어 Bash 도구가 역할 환경을 받게 한다)
   │       - Codex:  resume <UUID> | 새 대화, --model, --add-dir. hook은 main checkout의 .codex/config.toml,
   │                 추론 강도·MCP는 역할 작업 폴더의 .codex/config.toml(같은 폴더면 한 파일)
   │       - Claude: --session-id <새 UUID> | --resume <UUID>, --settings, --mcp-config(orai 채널 + QMD를 켰으면 shelf)
@@ -218,6 +220,7 @@ orai run <role>
 | `internal/work` | `orai todo`, `orai review`: 맡기기·회신·검토 요청·판정의 형식, 자기 메일함의 todo 목록 |
 | `internal/job` | `orai job`: mise task 실행, 실행 자리와 생존 잠금, 제한 시간, 코드 상태 해시, 기록 |
 | `internal/runtime` | 실행·캡처·재개 검증, status, 프로젝트 진단 |
+| `internal/roleenv` | 역할 mise 환경: 선택 파일, `MISE_ENV`, `mise env --json` 합치기, 신원 키·겹침 진단, setup의 trust·install 단계 |
 | `internal/providers` | Codex·Claude 인자, Codex queue notifier |
 | `internal/channel` | Claude MCP 채널 (`orai _channel`) |
 | `internal/shelf` | 엔진 선택, 내장 검색과 진단, QMD 수명주기·진단·MCP 주입·자동 sync |

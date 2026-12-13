@@ -30,6 +30,7 @@ const (
 	OpMove     = "move"     // setup moved the item into the backup; undo moves it back
 	OpReturned = "returned" // a restore put the item back; undo moves it away again
 	OpRun      = "run"      // setup ran a command or changed a process; never undone
+	OpWorktree = "worktree" // setup added a git worktree; undo removes it when it is clean (the branch stays)
 )
 
 // Entry is one change of a run.
@@ -174,6 +175,15 @@ func (r *Run) Changed(path, op, backup string, data []byte) error {
 		return err
 	}
 	r.add(Entry{Path: r.Shown(path), Op: op, Backup: backup, SHA256: sum(data)})
+	return nil
+}
+
+// Worktree records a git worktree setup added at path on branch.
+func (r *Run) Worktree(path, branch string) error {
+	if _, err := r.folder(); err != nil {
+		return err
+	}
+	r.add(Entry{Path: r.Shown(path), Op: OpWorktree, Note: "branch " + branch})
 	return nil
 }
 
