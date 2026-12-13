@@ -36,7 +36,7 @@ import (
 const exitUsage = 2
 
 var commands = map[string]bool{"setup": true, "run": true, "status": true, "doctor": true, "msg": true, "shelf": true,
-	"search": true, "read": true, "inbox": true, "send": true, "reply": true, "code": true, "job": true, "todo": true, "review": true, "role": true, "trace": true,
+	"search": true, "read": true, "inbox": true, "send": true, "reply": true, "code": true, "job": true, "todo": true, "review": true, "role": true, "trace": true, "handoff": true,
 	"_capture": true, "_channel": true, "help": true, "version": true}
 
 var shelfActions = map[string]bool{"init": true, "recover": true, "sync": true, "refresh": true, "check": true, "stop": true}
@@ -75,6 +75,8 @@ setting up and operating:
                         Read-only diagnosis with next steps
   trace <message ID> [--json]
                         Follow one message: stored, delivered, notified, received, replied
+  handoff [--work NAME] <note> | handoff --show|--list|--close
+                        Leave a short note to the role's next session, read or end it
   shelf init|recover|sync|refresh|check|stop
                         The optional QMD engine for docs search (meaning search)
   code init|sync|check  Code graph (CodeGraph) for the project and role worktrees
@@ -421,7 +423,7 @@ More: ` + doctor.DocsURL + `/operations.md
 // commandHelp is what `orai <command> --help` prints.
 var commandHelp = map[string]string{
 	"setup": setupHelp, "run": runHelp, "status": statusHelp, "doctor": doctorHelp, "msg": msgHelp, "shelf": shelfHelp,
-	"search": searchHelp, "read": readHelp, "inbox": msgHelp, "send": msgHelp, "reply": msgHelp, "code": codeHelp, "job": jobHelp, "todo": todoHelp, "review": reviewHelp, "role": roleHelp, "trace": traceHelp,
+	"search": searchHelp, "read": readHelp, "inbox": msgHelp, "send": msgHelp, "reply": msgHelp, "code": codeHelp, "job": jobHelp, "todo": todoHelp, "review": reviewHelp, "role": roleHelp, "trace": traceHelp, "handoff": handoffHelp,
 }
 
 func init() {
@@ -574,6 +576,8 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 		return runRead(rest, stdout)
 	case "trace":
 		return runTrace(rest, stdout)
+	case "handoff":
+		return runHandoff(rest, stdin, stdout)
 	case "code":
 		return runCode(rest, stdout)
 	case "job":

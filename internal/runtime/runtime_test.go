@@ -898,3 +898,41 @@ func TestSessionContextsAnnounceOwedRequests(t *testing.T) {
 		t.Fatalf("unreadable: %s", text)
 	}
 }
+
+// 시나리오: 새 세션 / 같은 세션의 재개 / 다른 역할 (인계)
+func TestNewSessionsAreToldAboutHandoffs(t *testing.T) {
+	f := newFixture(t)
+	lead, dev := f.p.Config.Roles["lead"], f.p.Config.Roles["dev"]
+	root := mail.Root(f.p.MailRoot())
+	if err := mail.Init(root, f.p.Config.Handles()); err != nil {
+		t.Fatal(err)
+	}
+	base := Kickoff(f.p, lead, false)
+	if strings.Contains(base, "인계") {
+		t.Fatalf("no handoff, no note: %s", base)
+	}
+	note, err := work.WriteHandoff(root, "lead", "save", "목표: 저장 확인\n\n본문은 문맥에 넣지 않는다")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := Kickoff(f.p, lead, false)
+	if !strings.Contains(fresh, "save "+mail.ShortID(note.ID)) || !strings.Contains(fresh, `"목표: 저장 확인"`) ||
+		!strings.Contains(fresh, "orai handoff --show --work save") || strings.Contains(fresh, "본문은 문맥에") {
+		t.Fatalf("new session prompt: %s", fresh)
+	}
+	if clear := ClearContext(f.p, lead); !strings.Contains(clear, "orai handoff --show --work save") {
+		t.Fatalf("clear context: %s", clear)
+	}
+	for name, text := range map[string]string{"resumed": Kickoff(f.p, lead, true), "recovery": RecoveryContext(f.p, lead),
+		"other role": Kickoff(f.p, dev, false)} {
+		if strings.Contains(text, "인계") {
+			t.Fatalf("%s must not mention the handoff: %s", name, text)
+		}
+	}
+	if _, err := work.CloseHandoff(root, "lead", "save", ""); err != nil {
+		t.Fatal(err)
+	}
+	if text := Kickoff(f.p, lead, false); text != base {
+		t.Fatalf("an ended handoff is still offered:\n%s", text)
+	}
+}

@@ -381,6 +381,19 @@ orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 
 - `todo list`는 자기 메일함만 읽는다. 다른 역할의 진행은 그 역할이 보낸 회신으로만 보인다.
 - 메일 형식과 kind는 그대로다(AMQ schema 1). `orai send --kind todo`도 계속 쓸 수 있다.
 
+### 인계 (`orai handoff`)
+
+```sh
+orai handoff [--work <이름>] [본문 | --body T | --file F]   # 다음 세션에 남길 인계
+orai handoff --show [--work <이름>] [--json]               # 최신 열린 인계의 본문
+orai handoff --list [--json]                               # 작업마다 최신 인계(끝낸 것 포함)
+orai handoff --close [--work <이름>] [이유]                 # 인계를 끝낸다
+```
+
+- 역할 세션에서만 쓴다. 인계는 자기 메일함에 자기에게 보낸 메시지(kind `status`, label `handoff`, thread `handoff/<역할>[/<이름>]`)라 알림도 대기 메시지도 없고, `amq`와 다른 컴퓨터에서도 보인다. 같은 작업으로 다시 쓰면 refs로 이전 인계를 대체한다. 본문은 16 KiB까지다.
+- 새 세션의 시작 프롬프트와 `/clear` 뒤 문맥이 열린 인계를 최대 3건(작업, 짧은 ID, 경과, 제목, 읽는 명령) 알린다. 재개·compact 문맥은 알리지 않는다. 본문은 넣지 않는다.
+- `--close`는 label `handoff-closed`인 메시지를 더한다. 원문은 지우지 않는다. 인계 메시지는 요청이 아니어서 `--open`에 나오지 않고 승인·완료·수신 상태를 바꾸지 않는다. 요청에 label `handoff`가 붙어 있으면 일괄 정리에서 빠진다.
+
 ## 역할 이름 바꾸기와 지우기
 
 ```sh

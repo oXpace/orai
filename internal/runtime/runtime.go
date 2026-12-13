@@ -161,6 +161,9 @@ func Kickoff(p *project.Project, role config.Role, resumed bool) string {
 		"",
 	}
 	steps := append([]string{"위 문서를 읽는다."}, own...)
+	if note := handoffNote(p, role.Name); note != "" {
+		steps = append(steps, note+" 인계는 승인이나 완료가 아니다. 지금 상태와 대조한 뒤 이어가고, 끝난 인계는 `orai handoff --close`로 닫는다.")
+	}
 	steps = append(steps,
 		"`orai inbox`로 받은 메시지를 확인한다.",
 		"받은 요청은 수락 회신만 보내고 턴을 끝내지 않는다. 같은 턴에 다음 단계로 이어가 그 단계의 메시지를 보낸다(Orai 사용법의 references/workflow.md \"받은 메시지별 턴 끝\").",
@@ -277,7 +280,49 @@ func ClearContext(p *project.Project, role config.Role) string {
 		guides += ", 역할 지침=" + role.Guide
 	}
 	return fmt.Sprintf("Orai 역할 세션(clear 뒤 새 대화): 역할=%s, 프로젝트 폴더=%s. %s(프로젝트 폴더 기준 경로)를 읽고 `orai inbox`로 받은 메시지를 확인한다.",
-		role.Name, p.Root, guides) + owedNote(p, role.Name) + guideNote(p, role)
+		role.Name, p.Root, guides) + owedNote(p, role.Name) + spaced(handoffNote(p, role.Name)) + guideNote(p, role)
+}
+
+// handoffNote names the role's open handoff notes for a new conversation (up to
+// handoffShown, newest first): work, ID, age and subject, and the command that reads
+// them. Never the body, and never for a resumed one (#118).
+func handoffNote(p *project.Project, role string) string {
+	root := mail.Root(p.MailRoot())
+	if !root.Initialized() {
+		return ""
+	}
+	open, err := work.OpenHandoffs(root, role)
+	if err != nil {
+		return fmt.Sprintf("이전 세션의 인계를 확인하지 못함: %v (orai handoff --show)", err)
+	}
+	if len(open) == 0 {
+		return ""
+	}
+	now := Now()
+	var items []string
+	for i := len(open) - 1; i >= 0 && len(items) < handoffShown; i-- {
+		h := open[i]
+		name, show := "기본", "orai handoff --show"
+		if h.Work != "" {
+			name, show = h.Work, "orai handoff --show --work "+h.Work
+		}
+		items = append(items, fmt.Sprintf("%s %s %s 전 \"%s\" (%s)", name, mail.ShortID(h.ID),
+			work.FormatAge(now.Sub(idTime(h.ID, h.Created))), h.Subject, show))
+	}
+	if rest := len(open) - len(items); rest > 0 {
+		items = append(items, fmt.Sprintf("외 %d건 (orai handoff --list)", rest))
+	}
+	return fmt.Sprintf("이전 세션의 인계 %d건을 읽는다: %s.", len(open), strings.Join(items, "; "))
+}
+
+// handoffShown is how many handoff notes a new session is told about.
+const handoffShown = 3
+
+func spaced(s string) string {
+	if s == "" {
+		return ""
+	}
+	return " " + s
 }
 
 // ShellQuote quotes a word for POSIX shells (hook commands run through a shell).
