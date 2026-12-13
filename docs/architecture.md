@@ -76,12 +76,14 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   history/                  --fresh나 /clear로 교체된 이전 상태
   backups/<stamp>/          setup 실행 하나가 바꾼 것: 원본(프로젝트 밖은 outside/<절대경로>)과 manifest.json
   shelf/                    QMD를 켰을 때 이 프로젝트 전용 설정·DB
-  jobs/run.lock             job 실행 자리 (flock; mise와 task 자식에 상속, 내용은 보유 job ID). default 레인의 첫 자리
+  jobs/run.lock             job 실행 자리 (flock; mise와 task 자식에 상속(`ORAI_JOB_SLOT`), `orai job detach`로 띄운 것은 제외, 내용은 보유 job ID). default 레인의 첫 자리
   jobs/slots/<레인>-<n>.lock 다른 레인·자리, <레인>-wt-<해시>.lock은 여러 자리 레인의 worktree별 잠금
   jobs/<ID>/cancel          `orai job cancel`의 표시 (job의 Orai가 읽고 그룹을 끝냄)
   jobs/<ID>/job.json        job 기록: task, 레인·자리, 역할, worktree, 상태, 시각, task 종료 코드, 요청·시작 때의 HEAD·내용 해시, 프로세스 그룹, 요약
   jobs/<ID>/alive.lock      job을 관리하는 Orai의 생존 표시 (자식에 넘기지 않음)
   jobs/<ID>/output.log      mise 출력
+  jobs/<ID>/detached.json   task가 `orai job detach`로 띄운 프로세스: pid, 명령, 시각, 로그 (취소·제한 시간에 끝내지 않음)
+  jobs/<ID>/detached.log    detach한 프로세스의 기본 출력
 .agent-mail/<session>/       프로젝트 메일함 (AMQ schema 1 호환, 0700/0600)
   meta/config.json          {"agents": [...], "created_utc", "version": 1}
   agents/<handle>/inbox/{tmp,new,cur}/<id>.md
@@ -222,7 +224,7 @@ orai run <role>
 | `internal/state` | 원자적 저장, 역할 lock, 이전 상태 이력 |
 | `internal/mail` | AMQ 호환 메일함: 전송·답장·목록·수신·읽기, 변경 감시, 받은·보낸 메시지 검색과 보기 |
 | `internal/work` | `orai todo`, `orai review`: 맡기기·회신·검토 요청·판정의 형식, 자기 메일함의 todo 목록 |
-| `internal/job` | `orai job`: mise task 실행, 레인별 실행 자리와 생존 잠금, 프로세스 그룹·취소, 제한 시간, 요청·시작 때의 코드 상태 해시, 요약 task, 기록 |
+| `internal/job` | `orai job`: mise task 실행, 레인별 실행 자리와 생존 잠금, 프로세스 그룹·취소, 제한 시간, 요청·시작 때의 코드 상태 해시, 요약 task, 자리를 넘기지 않는 detach와 자리를 쥔 프로세스 표시, 기록 |
 | `internal/runtime` | 실행·캡처·재개 검증, status, 프로젝트 진단 |
 | `internal/docowners` | `docs.stale`: `[docs.owners]`의 경로가 문서보다 나중에 바뀌었는지 git 기록으로 본다(읽기만) |
 | `internal/uninstall` | `orai setup --uninstall`의 계획: setup이 넣은 것을 한 백업 실행으로 걷어낸다 |

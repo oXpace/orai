@@ -126,6 +126,7 @@ Orai 명령의 실행법이다. 역할 권한, 완료 기준, 보고·승인 절
 - 프로젝트의 모든 worktree를 통틀어 하나씩 돈다(`orai.toml`의 `[jobs.lanes]`가 있으면 레인마다 정한 수만큼). 앞 job이 끝날 때까지 기다린다.
 - 요청받은 코드로만 돌려야 하면 `--require-same-source`: 기다리는 사이 코드가 바뀌면 돌리지 않고 `source_mismatch`로 끝난다.
 - 잘못 띄운 job은 `orai job cancel <ID>`로 끝낸다.
+- job 뒤에도 살아야 하는 프로세스(에뮬레이터, 서버)는 task 안에서 `orai job detach -- <명령>`으로 띄운다. 그냥 띄우면 다음 job이 기다린다.
 - 명령은 task가 끝나야 끝난다(기본 제한 60분, `--timeout`). 호출 도구의 제한보다 길면 백그라운드로 돌린다.
 - `passed`만 성공이다. `changed`는 실행 중 코드가 바뀌어 결과를 믿을 수 없다는 뜻이다. 기다리는 사이 바뀌었으면 결과에 "changed while it waited"가 붙는다.
 - 결과를 알릴 때 job ID를 적는다(`orai todo done … --job <ID>`). 받은 쪽은 `orai job show <ID>`.

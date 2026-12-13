@@ -459,6 +459,9 @@ func waitFor(p *project.Project, id string, files []*os.File, paths []string, li
 		if holder != announced {
 			announced = holder
 			fmt.Fprintf(out, "waiting: %s\n", note)
+			if !legit && path != "" {
+				fmt.Fprintf(out, "  %s\n", SlotAdvice(p, path, holder))
+			}
 		}
 		now := Now()
 		if legit {
@@ -466,8 +469,7 @@ func waitFor(p *project.Project, id string, files []*os.File, paths []string, li
 		} else if staleSince.IsZero() || staleHolder != holder {
 			staleSince, staleHolder = now, holder
 		} else if now.Sub(staleSince) >= StaleGrace {
-			fmt.Fprintf(out, "the job slot is held without a running job (%s); find the process with: lsof %s\n",
-				note, path)
+			fmt.Fprintf(out, "the job slot is held without a running job (%s); %s\n", note, SlotAdvice(p, path, holder))
 			return -1, WaitTimeout, nil
 		}
 		if limit > 0 && now.Sub(begin) >= limit {
@@ -536,7 +538,7 @@ func execute(p *project.Project, id, cwd string, opt Options, slot *os.File, log
 	cmd.Dir = cwd
 	cmd.Stdout, cmd.Stderr = logFile, logFile // a file, not a pipe: leftover children cannot hold Orai open
 	cmd.ExtraFiles = []*os.File{slot}
-	cmd.Env = append(os.Environ(), EnvJob+"="+p.Root)
+	cmd.Env = append(os.Environ(), EnvJob+"="+p.Root, EnvJobID+"="+id, EnvJobSlot+"="+slot.Name())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		logFile.Close()
@@ -547,15 +549,18 @@ func execute(p *project.Project, id, cwd string, opt Options, slot *os.File, log
 	started(pgid)
 	// mise runs each task in a process group of its own, so the groups to end are mise's
 	// and those of everything under it, read before mise is gone and its children are
-	// handed to init.
+	// handed to init. What the task detached (a session, so a group, of its own) stays.
 	groups := map[int]bool{}
 	group := func(sig syscall.Signal) {
 		groups[pgid] = true
 		for _, g := range descendantGroups(pgid) {
 			groups[g] = true
 		}
+		detached := detachedPIDs(p, id)
 		for g := range groups {
-			_ = syscall.Kill(-g, sig)
+			if !detached[g] {
+				_ = syscall.Kill(-g, sig)
+			}
 		}
 	}
 	done := make(chan error, 1)
@@ -766,6 +771,8 @@ type View struct {
 	Record
 	Current  *bool `json:"current"`
 	LockHeld bool  `json:"lock_held"`
+	// Detached is what the task started with `orai job detach`, and whether it lives.
+	Detached []Detached `json:"detached,omitempty"`
 }
 
 // snapshots computes each worktree's current code once per listing.
@@ -792,6 +799,11 @@ func view(p *project.Project, r *Record, now snapshots) View {
 		if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == r.ID {
 			v.LockHeld = held(path)
 		}
+	}
+	v.Detached, _ = loadDetached(p, r.ID)
+	for i := range v.Detached {
+		live := alive(v.Detached[i].PID)
+		v.Detached[i].Alive = &live
 	}
 	if r.Source != nil {
 		if current := now.of(r.Cwd); current != nil {
@@ -849,7 +861,7 @@ func Short(d time.Duration) string {
 	return text
 }
 
-// SlotPath is the slot file a job ran in ("" if it never took one), for `lsof` advice.
+// SlotPath is the slot file a job ran in ("" if it never took one).
 func SlotPath(p *project.Project, r *Record) string {
 	switch {
 	case r.Slot > 0:

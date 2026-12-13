@@ -19,6 +19,7 @@ const jobHelp = `usage: orai job run <task> [--timeout DURATION] [--wait-timeout
        orai job list [--json]
        orai job show <ID> [--json]
        orai job cancel <ID> [--json]
+       orai job detach [--log FILE] [--json] -- COMMAND [ARGS...]
 
 Run a mise task of this worktree as a job: one job at a time for the whole project
 (every worktree) unless orai.toml declares lanes, so tests and builds of different roles
@@ -43,6 +44,14 @@ it.
                         worktree still holds the same code
   cancel <ID>           end a waiting or running job: the task's whole process group
                         gets TERM, then KILL after 10s. Waits for the job to end
+  detach -- COMMAND     inside a job's task only: start COMMAND without the job's slot,
+                        for what must outlive the job (an emulator, a server). It runs
+                        in a session of its own without input, cancel and the limit
+                        leave it running, and the command returns at once with its
+                        pid. Anything else the task leaves running keeps the slot,
+                        and the next job waits for it
+  --log FILE            where the detached command's output goes (default
+                        .orai/jobs/<ID>/detached.log)
 
 results: passed (exit 0), failed, changed (the code changed while it ran), timeout,
 wait_timeout, interrupted, cancelled, source_mismatch, error (exit 1). A long job outlives a tool's time limit: run
@@ -65,6 +74,9 @@ lanes and summary, in orai.toml (orai.local.toml may change them for this comput
 `
 
 func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
+	if len(argv) > 0 && argv[0] == "detach" {
+		return jobDetach(argv[1:], stdout)
+	}
 	spec := map[string]bool{"json": false, "timeout": true, "wait-timeout": true, "require-same-source": false}
 	return withProject(argv, spec, func(p *project.Project, o options) (int, error) {
 		if len(o.args) == 0 {
@@ -135,13 +147,38 @@ func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
 			}
 			fmt.Fprintf(stdout, "job %s: %s%s\n", v.ID, v.Status, jobDetail(&v.Record))
 			if v.LockHeld {
-				fmt.Fprintf(stdout, "what it started still holds the job slot; find it with: lsof %s\n", job.SlotPath(p, &v.Record))
+				fmt.Fprintf(stdout, "what it started still holds the job slot: %s\n", job.SlotAdvice(p, job.SlotPath(p, &v.Record), ""))
 				return 1, nil
 			}
 			return 0, nil
 		}
-		return exitUsage, usagef("usage: orai job run|list|show|cancel ... (`orai job --help`)")
+		return exitUsage, usagef("usage: orai job run|list|show|cancel|detach ... (`orai job --help`)")
 	})
+}
+
+// jobDetach is `orai job detach`: it belongs to the job in the environment, not to the
+// project of the current folder, which the task may have left.
+func jobDetach(argv []string, stdout io.Writer) (int, error) {
+	o, err := parse(argv, map[string]bool{"log": true, "json": false})
+	if err != nil {
+		return exitUsage, err
+	}
+	if o.dash != 0 || len(o.args) == 0 {
+		return exitUsage, usagef("usage: orai job detach [--log FILE] [--json] -- COMMAND [ARGS...]")
+	}
+	d, err := job.Detach(o.args, o.get("log"))
+	var usage *job.UsageError
+	if errors.As(err, &usage) {
+		return exitUsage, usagef("%s", usage.Error())
+	}
+	if err != nil {
+		return 1, err
+	}
+	if o.flag("json") {
+		return 0, printJSON(stdout, d)
+	}
+	fmt.Fprintf(stdout, "detached pid %d (log %s)\n", d.PID, d.Log)
+	return 0, nil
 }
 
 func jobRun(p *project.Project, o options, stdout, stderr io.Writer) (int, error) {
@@ -297,7 +334,14 @@ func printJobView(out io.Writer, p *project.Project, v job.View) {
 	}
 	fmt.Fprintf(out, "  %s\n", codeNote(v))
 	if v.LockHeld && job.Terminal(v.Status) {
-		fmt.Fprintf(out, "  the job slot is still held by what it started; find it with: lsof %s\n", job.SlotPath(p, &v.Record))
+		fmt.Fprintf(out, "  the job slot is still held by what it started: %s\n", job.SlotAdvice(p, job.SlotPath(p, &v.Record), v.ID))
+	}
+	for _, d := range v.Detached {
+		state := "ended"
+		if d.Alive != nil && *d.Alive {
+			state = "alive"
+		}
+		fmt.Fprintf(out, "  detached: pid %d %s (%s), log %s\n", d.PID, quoteArgs(d.Argv), state, d.Log)
 	}
 	if v.QueuedSource != nil && v.Source != nil && *v.QueuedSource != *v.Source {
 		fmt.Fprintf(out, "  asked on: %s (the code changed while it waited)\n", v.QueuedSource.Head)
