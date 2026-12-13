@@ -3,17 +3,20 @@ package runtime
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/scaffold"
 	"github.com/oXpace/orai/internal/state"
+	"github.com/oXpace/orai/internal/work"
 )
 
 const (
@@ -848,14 +851,45 @@ func TestSessionContextsAnnounceOwedRequests(t *testing.T) {
 	if text := RecoveryContext(f.p, role); strings.Contains(text, "답할 요청") {
 		t.Fatalf("nothing owed, no note: %s", text)
 	}
-	root.Send("dev", []string{"lead"}, "왜?", mail.SendOptions{Kind: "question"})
-	root.Send("dev", []string{"lead"}, "todo: ops\n\n조건", mail.SendOptions{Kind: "todo", Thread: "todo/ops"})
+	question, _ := root.Send("dev", []string{"lead"}, "왜?", mail.SendOptions{Kind: "question"})
+	todo, _ := root.Send("dev", []string{"lead"}, "todo: ops\n\n조건", mail.SendOptions{Kind: "todo", Thread: "todo/ops"})
 	root.Send("dev", []string{"lead"}, "참고", mail.SendOptions{Kind: "status"})
 	root.Drain("lead", 0, false) // read, not answered
 	for name, text := range map[string]string{"recovery": RecoveryContext(f.p, role), "clear": ClearContext(f.p, role)} {
-		if !strings.Contains(text, "답할 요청 2건: orai inbox --open") {
+		if !strings.Contains(text, "답할 요청 2건") || !strings.Contains(text, mail.ShortID(question.ID)+" question←dev") ||
+			!strings.Contains(text, mail.ShortID(todo.ID)+" todo←dev") || !strings.Contains(text, "→ orai inbox --open") {
 			t.Fatalf("%s context: %s", name, text)
 		}
+	}
+	if pending, _ := root.Pending("lead"); len(pending) != 0 {
+		t.Fatalf("pending after drain: %v", pending)
+	}
+
+	// 시나리오: 시한이 지난 요청
+	if err := work.ArmFollowUp(root, "dev", todo, "todo", 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	saved := Now
+	t.Cleanup(func() { Now = saved })
+	Now = func() time.Time { return time.Now().Add(25 * time.Minute) }
+	if text := RecoveryContext(f.p, role); !strings.Contains(text, mail.ShortID(todo.ID)+" todo←dev 25분 (시한 15분 지남)") {
+		t.Fatalf("overdue: %s", text)
+	}
+	Now = saved
+	if text := RecoveryContext(f.p, role); !strings.Contains(text, "(시한 9분 남음)") && !strings.Contains(text, "(시한 10분 남음)") {
+		t.Fatalf("due later: %s", text)
+	}
+
+	// 시나리오: 여섯 건 이상
+	var ids []string
+	for i := 0; i < 5; i++ {
+		sent, _ := root.Send("dev", []string{"lead"}, fmt.Sprint("질문 ", i), mail.SendOptions{Kind: "question"})
+		ids = append(ids, sent.ID)
+	}
+	text := RecoveryContext(f.p, role)
+	if !strings.Contains(text, "답할 요청 7건") || !strings.Contains(text, "외 2건") ||
+		!strings.Contains(text, mail.ShortID(question.ID)) || strings.Contains(text, mail.ShortID(ids[4])) {
+		t.Fatalf("seven owed: %s", text)
 	}
 	marks := filepath.Join(f.p.StateDir(), "open-requests", "lead.json")
 	os.MkdirAll(filepath.Dir(marks), 0o755)

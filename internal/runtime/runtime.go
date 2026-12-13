@@ -200,34 +200,63 @@ func RecoveryContext(p *project.Project, role config.Role) string {
 	return text + pendingNote(p, role.Name) + owedNote(p, role.Name) + guideNote(p, role)
 }
 
-// owedNote counts the requests the role received and has not closed (orai inbox
+// owedNote lists the requests the role received and has not closed (orai inbox
 // --open's judgment, this computer's marks included), so a resumed or cleared role does
-// not forget one it already read (AMQ 0.210.0). It says so when it cannot tell instead
-// of reading as none.
+// not forget one it already read: up to owedShown of them, longest waiting first, with
+// their age and the requester's follow-up deadline (AMQ 0.210.0, #2077, #2338). It says
+// so when it cannot tell instead of reading as none. It receives nothing.
 func owedNote(p *project.Project, role string) string {
 	root := mail.Root(p.MailRoot())
 	if !root.Initialized() {
 		return ""
 	}
 	closed, err := work.LoadClosed(filepath.Join(p.StateDir(), "open-requests", role+".json"))
-	var counts map[string]int
+	var open []work.Request
 	if err == nil {
-		counts, err = work.Unanswered(root, role, closed)
+		open, err = work.Open(root, role, false, work.Marks{Closed: closed})
 	}
 	if err != nil {
 		return fmt.Sprintf(" 답할 요청을 확인하지 못함: %v (orai inbox --open)", err)
 	}
-	total := 0
-	for _, n := range counts {
-		total += n
-	}
-	switch {
-	case total == 0:
+	if len(open) == 0 {
 		return ""
-	case total >= 10:
-		return fmt.Sprintf(" 답할 요청 %d건: orai inbox --open (다른 경로로 끝낸 옛 요청은 orai inbox --close --before 14d --dry-run)", total)
 	}
-	return fmt.Sprintf(" 답할 요청 %d건: orai inbox --open", total)
+	now := Now()
+	var items []string
+	for _, r := range open[:min(len(open), owedShown)] {
+		item := fmt.Sprintf("%s %s←%s %s", mail.ShortID(r.ID), r.Kind, r.With, work.FormatAge(now.Sub(idTime(r.ID, r.Created))))
+		if due, ok := work.FollowUpDue(root, r.With, r.ID); ok {
+			if now.After(due) {
+				item += " (시한 " + work.FormatAge(now.Sub(due)) + " 지남)"
+			} else {
+				item += " (시한 " + work.FormatAge(due.Sub(now)) + " 남음)"
+			}
+		}
+		items = append(items, item)
+	}
+	if rest := len(open) - owedShown; rest > 0 {
+		items = append(items, fmt.Sprintf("외 %d건", rest))
+	}
+	note := fmt.Sprintf(" 답할 요청 %d건(오래 기다린 순): %s → orai inbox --open", len(open), strings.Join(items, ", "))
+	if len(open) >= 10 {
+		note += " (다른 경로로 끝낸 옛 요청은 orai inbox --close --before 14d --dry-run)"
+	}
+	return note
+}
+
+// owedShown is how many owed requests a session context names (AMQ shows five).
+const owedShown = 5
+
+// Now is the clock of the session contexts; tests replace it.
+var Now = time.Now
+
+// idTime is when a request was sent: the UTC time its ID starts with, else created.
+func idTime(id, created string) time.Time {
+	if at, err := time.Parse("2006-01-02T15-04-05.000Z", strings.SplitN(id, "_", 2)[0]); err == nil {
+		return at
+	}
+	at, _ := time.Parse(time.RFC3339Nano, created)
+	return at
 }
 
 // pendingNote counts unread mail without receiving it, so a resumed role knows whether

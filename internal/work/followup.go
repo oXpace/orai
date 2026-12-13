@@ -139,6 +139,20 @@ type Timer struct {
 	Notify      string    `json:"notify,omitempty"`
 }
 
+// FollowUpDue is when the requester from expects an answer to its request id: the due
+// time of the follow-up timer it set with --follow-up (false: none, or unreadable).
+func FollowUpDue(root mail.Root, from, id string) (time.Time, bool) {
+	data, err := os.ReadFile(filepath.Join(followUpDir(root, from), id+".json"))
+	if err != nil {
+		return time.Time{}, false
+	}
+	var timer Timer
+	if json.Unmarshal(data, &timer) != nil || timer.Due.IsZero() {
+		return time.Time{}, false
+	}
+	return timer.Due, true
+}
+
 // FollowUpLabel marks a follow-up notice (AMQ's label).
 const FollowUpLabel = "follow-up"
 
