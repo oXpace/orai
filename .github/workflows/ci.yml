@@ -4,6 +4,9 @@ on:
   push:
     branches: [trunk]
   pull_request:
+  schedule:
+    # Weekly with the latest tools (mise.toml pins nothing): breakage shows here first.
+    - cron: "17 3 * * 1"
 
 permissions:
   contents: read

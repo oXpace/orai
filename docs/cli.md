@@ -445,7 +445,7 @@ options:
 
 specs:
   A new orai.toml declares [integrations.openspec]. When OpenSpec 2 or later is
-  installed (`npm install -g @fission-ai/openspec@latest`), setup writes a starter
+  installed (the tools step installs it), setup writes a starter
   openspec/config.yaml with test-first rules (only when there is none), keeps the Orai
   lifecycle block at its end (orai-report: a role session reports finished work), and
   runs `openspec init --tools claude,codex --scope global` when the project or this
@@ -605,7 +605,7 @@ sessions also reach the shelf as the MCP server `shelf`, the index lives in
   stop      stop this project's server
 
 turning QMD on:
-  1. Install QMD:  npm install -g @tobilu/qmd   (needs Node 22+)
+  1. Install QMD:  mise use -g 'npm:@tobilu/qmd[node=24]'   (orai setup does it after step 2)
   2. Put engine = "qmd" under [integrations.shelf] in orai.toml.
   3. orai shelf init
      The first run downloads the embedding model (about 0.6 GB) into ~/.cache/qmd;
@@ -687,7 +687,7 @@ While a role session runs, its codegraph server watches the files and syncs by
 itself; `orai code sync` is for searches outside sessions.
 
 first time:
-  1. npm install -g @colbymchenry/codegraph
+  1. mise use -g codegraph   (orai setup installs it when missing)
   2. [integrations.codegraph] in orai.toml (smoke_symbol = "<a symbol>" lets
      `orai code check` and `orai doctor --deep` verify lookups)
   3. orai code init      (`orai setup` does this too)

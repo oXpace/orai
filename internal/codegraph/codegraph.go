@@ -228,7 +228,7 @@ func SetupStep(p *project.Project) string {
 	}
 	binary, err := lookPath("codegraph")
 	if err != nil {
-		return "codegraph: skipped (CodeGraph is not installed: `npm install -g @colbymchenry/codegraph`, then `orai setup`)"
+		return "codegraph: skipped (CodeGraph is not installed; the tools step could not install it)"
 	}
 	var built, failed []string
 	for _, dir := range Folders(p) {

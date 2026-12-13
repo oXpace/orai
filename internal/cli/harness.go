@@ -130,7 +130,7 @@ While a role session runs, its codegraph server watches the files and syncs by
 itself; ` + "`orai code sync`" + ` is for searches outside sessions.
 
 first time:
-  1. npm install -g @colbymchenry/codegraph
+  1. mise use -g codegraph   (orai setup installs it when missing)
   2. [integrations.codegraph] in orai.toml (smoke_symbol = "<a symbol>" lets
      ` + "`orai code check`" + ` and ` + "`orai doctor --deep`" + ` verify lookups)
   3. orai code init      (` + "`orai setup`" + ` does this too)

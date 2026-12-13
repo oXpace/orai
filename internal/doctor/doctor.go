@@ -36,16 +36,25 @@ const (
 // not carry Orai's docs, so a bare "docs/operations.md" would name a file it lacks.
 const DocsURL = "https://github.com/oXpace/orai/blob/trunk/docs"
 
+// Mise specs of the tools Orai installs into the user's global mise config (`mise use
+// -g`, version left out so it follows the latest): binaries that do not live inside a
+// Node version. Codex and Claude Code are the user's to install.
+const (
+	SpecOpenSpec  = "github:Fission-AI/OpenSpec"
+	SpecCodegraph = "codegraph"
+	SpecQMD       = "npm:@tobilu/qmd[node=24]"
+)
+
 // Install hints are commands a person can run, not pointers to a document.
 const (
-	InstallCodex     = "Install Codex CLI: `npm install -g @openai/codex` (or `brew install --cask codex`), then `codex login`"
-	InstallClaude    = "Install Claude Code: `curl -fsSL https://claude.ai/install.sh | bash` (or `npm install -g @anthropic-ai/claude-code`), then `claude auth login`"
-	InstallQMD       = "Install QMD: `npm install -g @tobilu/qmd` (needs Node 22+), then `orai setup`. Or set `engine = \"builtin\"` under [integrations.shelf] to use the built-in keyword search"
-	InstallCodegraph = "Install CodeGraph: `npm install -g @colbymchenry/codegraph`, then `orai setup`. Or remove [integrations.codegraph] from orai.toml to opt out"
-	InstallOpenSpec  = "Install OpenSpec 2 or later: `npm install -g @fission-ai/openspec@latest` (needs Node 22.20+), then `orai setup`. Or remove [integrations.openspec] from orai.toml to opt out"
+	InstallCodex     = "Install Codex CLI (Orai does not install it), then `codex login`"
+	InstallClaude    = "Install Claude Code (Orai does not install it), then `claude auth login`"
+	InstallQMD       = "`orai setup` installs QMD (`mise use -g '" + SpecQMD + "'`). Or set `engine = \"builtin\"` under [integrations.shelf] to use the built-in keyword search"
+	InstallCodegraph = "`orai setup` installs CodeGraph (`mise use -g " + SpecCodegraph + "`). Or remove [integrations.codegraph] from orai.toml to opt out"
+	InstallOpenSpec  = "`orai setup` installs OpenSpec (`mise use -g " + SpecOpenSpec + "`). Or remove [integrations.openspec] from orai.toml to opt out"
 	// CannotRun is the next step when a tool is installed but fails to start. The usual
 	// cause in a fresh shell: an npm-installed tool whose `node` is not on PATH.
-	CannotRun = "Run `%s --version` in this shell. If it fails, the tool is installed but cannot start: tools installed with npm need `node` on PATH (activate mise/nvm here), otherwise reinstall it"
+	CannotRun = "Run `%s --version` in this shell. If it fails, the tool is installed but cannot start: an `npm -g` copy needs its Node on PATH; `orai doctor` (install.path) names such copies"
 	// Supported names the page listing the versions each tool was verified with.
 	Supported = DocsURL + "/compatibility.md"
 )
