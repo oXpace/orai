@@ -252,7 +252,7 @@ func TestCodexNotifierShowsUserMail(t *testing.T) {
 func TestCodexRingsAnUnreceivedNoticeOnceMore(t *testing.T) {
 	saved := ReRingAfter
 	t.Cleanup(func() { ReRingAfter = saved })
-	ReRingAfter = 30 * time.Millisecond
+	ReRingAfter = 400 * time.Millisecond // wide enough that two Steps under -race load fall inside it
 	h := newHarness(t, true, "run-one")
 	h.pending = [][]string{{"a", "b"}, {"a", "b"}, {"a"}, {"a"}, {"a"}}
 	n := h.notifier()
@@ -261,10 +261,10 @@ func TestCodexRingsAnUnreceivedNoticeOnceMore(t *testing.T) {
 	if len(h.calls) != 1 {
 		t.Fatalf("calls before the delay: %q", h.calls)
 	}
-	time.Sleep(40 * time.Millisecond)
+	time.Sleep(450 * time.Millisecond)
 	n.Step() // b was received meanwhile; a rings once more
 	n.Step()
-	time.Sleep(40 * time.Millisecond)
+	time.Sleep(450 * time.Millisecond)
 	n.Step() // never a third time
 	if len(h.calls) != 2 || !strings.Contains(h.calls[1], "IDs: a") || strings.Contains(h.calls[1], "b") {
 		t.Fatalf("calls %q", h.calls)

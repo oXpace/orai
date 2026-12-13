@@ -103,7 +103,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
 orai run <role>
   ├─ 설정·worktree·branch 검증, 저장 상태 검증(provider·cwd·정확한 transcript)
   ├─ role lock 획득 → 메일함 준비(없는 handle 추가) → state{nonce, status=starting}
-  ├─ provider 직접 실행 (lock fd를 자식에 상속, SIGTERM·SIGHUP은 자식에 전달)
+  ├─ provider 직접 실행 (role lock은 orai가 쥐고 provider를 기다린다: 자식에 넘기면 provider가 띄운 데몬이 물려받아 끝난 뒤에도 남는다(#141). 끝난 실행(status=stopped)의 잠금이 남아 있으면 잠금 파일을 바꿔 새로 잡는다. SIGTERM·SIGHUP은 자식에 전달)
   │     환경: 호출 셸의 AM_*·AMQ_GLOBAL_ROOT·ORAI_* 제거 후 ORAI_ROLE/PROJECT/SESSION/RUN_NONCE/MAIL_ROOT,
   │           AMQ 호환을 위한 AM_ROOT/AM_ME/AM_SESSION 설정. mise가 있으면 MISE_ENV=<사용자 목록>,<역할>로
   │           바꾸고 작업 폴더의 `mise env --json` 값을 넣는다(역할 mise 환경, 신원 변수는 Orai 값이 이긴다)
