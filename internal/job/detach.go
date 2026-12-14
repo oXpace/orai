@@ -182,14 +182,7 @@ func HeldBy(p *project.Project, path string) string {
 	if err != nil {
 		return ""
 	}
-	skip := map[int]bool{os.Getpid(): true}
-	if views, err := List(p); err == nil {
-		for _, v := range views {
-			if !Terminal(v.Status) {
-				skip[idPID(v.ID)] = true
-			}
-		}
-	}
+	skip := oraiPIDs(p)
 	var pids []int
 	for _, field := range strings.Fields(string(out)) {
 		if pid, err := strconv.Atoi(field); err == nil && !skip[pid] {
@@ -210,6 +203,20 @@ func HeldBy(p *project.Project, path string) string {
 		}
 	}
 	return strings.Join(parts, ", ")
+}
+
+// oraiPIDs is this process and the Orai of every job under way: they open slots to wait
+// on them, so they never count as what holds one.
+func oraiPIDs(p *project.Project) map[int]bool {
+	skip := map[int]bool{os.Getpid(): true}
+	if views, err := List(p); err == nil {
+		for _, v := range views {
+			if !Terminal(v.Status) {
+				skip[idPID(v.ID)] = true
+			}
+		}
+	}
+	return skip
 }
 
 // idPID is the Orai process a job ID was made in (<stamp>_pid<pid>_<hex>).

@@ -110,10 +110,10 @@ func TestMessagesReferenceCarriesTheFormat(t *testing.T) {
 	mustContain(t, "SKILL.md 보내기", section(t, "skill.md", "보내기"), "orai todo <역할> <change>:<번호>", "시나리오")
 }
 
-// 시나리오: 기본 흐름 / 병합·보관 / 제안 끝 / 받은 메시지별 턴 끝 표 / 한 단계씩 멈추지 않는다
+// 시나리오: 예시 흐름 / 병합·보관 / 제안 끝 / 받은 메시지별 턴 끝 표 / 한 단계씩 멈추지 않는다
 func TestRolesReferenceLaysOutTheFlow(t *testing.T) {
-	flow := section(t, "skill-roles.md", "기본 흐름")
-	mustContain(t, "기본 흐름", flow, "리더", "매니저", "엔지니어", "기술 설계와 테스트 설계", "orai review <매니저> <change>",
+	flow := section(t, "skill-roles.md", "예시 흐름")
+	mustContain(t, "예시 흐름", flow, "리더", "매니저", "엔지니어", "기술 설계와 테스트 설계", "orai review <매니저> <change>",
 		"서브에이전트", "검수", "| 7. 병합·보관 | 매니저 |", "orai send user", "다음 역할에 `orai todo`", "승인 회신이 구현의 시작")
 	if strings.Contains(flow, "리더에게 병합할") {
 		t.Error("the flow hands the merge to the leader")
@@ -142,7 +142,7 @@ func TestRolesReferenceNeverStopsSilently(t *testing.T) {
 	mustContain(t, "멈출 때", stop, "메시지 없이 멈추지 않는다",
 		"task가 불명확하다", "설계 문제", "스펙과 tasks 밖", "오류나 막힘", "사람이 멈추라고 한다",
 		"`question`", "`decision`", "orai todo block <받은-ID>", "조용히", "진행: 4/7", "선택지:", "추천:")
-	mustContain(t, "roles flow", section(t, "skill-roles.md", "기본 흐름"), "끝나거나 막힐 때까지")
+	mustContain(t, "roles flow", section(t, "skill-roles.md", "예시 흐름"), "끝나거나 막힐 때까지")
 }
 
 // 시나리오: 보고 형식 표 / 건너뛴 확인 / 작업 흐름과 AGENTS 블록

@@ -107,7 +107,7 @@ orai code sync     # 세션 밖에서 코드를 고친 뒤 바로 찾을 때
 orai status && orai doctor
 ```
 
-- 역할 이름과 개수는 자유다. `--role 이름=codex|claude`를 필요한 만큼 붙인다. 역할 없이 시작했다가 나중에 `orai setup --role reviewer=claude`로 추가해도 된다. `--preset manager-engineer`는 `--role manager=codex --role engineer=claude`에 기본 흐름 지침을 더한 것이고, `--preset manager-engineer:manager=pm,engineer=staff`처럼 역할 이름을 바꿔 쓸 수 있다. 리더는 기본으로 사용자 메일함(`user`)이고 `:leader=<역할>`로 다른 역할을 지정한다(그 역할은 따로 선언한다). 리더는 `orai.toml`의 `leader`에 적히고, 바꾸면 `orai setup`이 모든 역할 지침에 반영한다.
+- 역할 이름과 개수는 자유다. `--role 이름=codex|claude`를 필요한 만큼 붙인다. 역할 없이 시작했다가 나중에 `orai setup --role reviewer=claude`로 추가해도 된다. `--preset manager-engineer`는 `--role manager=codex --role engineer=claude`에 예시 흐름 지침을 더한 것이고, `--preset manager-engineer:manager=pm,engineer=staff`처럼 역할 이름을 바꿔 쓸 수 있다. 리더는 기본으로 사용자 메일함(`user`)이고 `:leader=<역할>`로 다른 역할을 지정한다(그 역할은 따로 선언한다). 리더는 `orai.toml`의 `leader`에 적히고, 바꾸면 `orai setup`이 모든 역할 지침에 반영한다.
 - `setup`은 여러 번 실행해도 안전하다.
 - `orai search`는 소스마다 상태 줄을 먼저 찍는다. 문서는 내장 키워드 검색으로 찾는다. QMD를 켠 프로젝트에서 서버가 답하지 못하면 키워드 결과와 이유, 고칠 명령을 함께 보여 주고 종료 코드 1로 끝난다. 검색은 메시지를 받거나 색인을 바꾸지 않는다.
 - shelf는 `orai.toml`의 `[integrations.shelf]`에 등록한 폴더를 검색한다. `adr = "docs/adr"`처럼 묶음을 나눠 등록할 수 있고, 폴더마다 한 줄 설명(`context`)을 달아 검색 결과에 붙일 수 있다. 의미 검색은 `engine`을 `"qmd"`로 바꾸고 `orai shelf init`으로 켠다. 이때만 역할 세션에 `shelf`라는 MCP 서버가 연결된다. Desktop처럼 역할 세션 밖에서 쓰는 방법은 [운영 안내](docs/operations.md#역할-세션-밖에서-쓰기)에 있다.

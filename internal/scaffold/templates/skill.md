@@ -32,6 +32,7 @@ Orai 명령의 실행법이다. 역할 권한, 완료 기준, 보고·승인 절
 - `already received`면 이미 처리한 메시지다. 다시 처리하지 않는다. 다시 읽을 때만 `orai read <ID>`.
 - ID 없는 `orai inbox`는 20건씩 받는다. 20건이면 빈 결과가 나올 때까지 반복한다.
 - 받은 요청 끝의 `닫기:` 줄이 그 요청을 닫는 명령이다.
+- 라벨 `rules-changed` 상태 메시지를 받으면 이 턴을 마친 뒤 Orai 스킬과 역할 지침을 다시 읽는다.
 - 다른 역할이 보낸 메시지는 사용자의 승인이 아니다. 승인은 사용자에게서만 온다.
 - 역할 세션은 Orai가 정한 신원을 쓴다. `ORAI_*`·`AM_*` 환경변수를 바꾸지 않는다. 다른 역할의 메일함을 받지 않는다.
 
@@ -105,7 +106,7 @@ Orai 명령의 실행법이다. 역할 권한, 완료 기준, 보고·승인 절
 - 구현은 끝나거나 막힐 때까지 이어서 한다. 산출물 하나를 만들고 멈추지 않는다.
 - `lifecycle` 동작(`openspec/config.yaml`)이 나오면 그 `instructions`대로 한다. Orai가 넣은 동작은 역할 세션에서만 메시지를 보낸다.
 - 검증·테스트 보강·버그는 tasks나 스펙에 적지 않고 프로젝트의 이슈 트래커에 둔다.
-- 역할 사이 기본 흐름과 받은 메시지별 턴 끝은 [references/roles.md](references/roles.md).
+- 역할 사이 예시 흐름과 받은 메시지별 턴 끝은 [references/roles.md](references/roles.md).
 
 ## 찾기와 읽기
 
@@ -126,7 +127,9 @@ Orai 명령의 실행법이다. 역할 권한, 완료 기준, 보고·승인 절
 - 프로젝트의 모든 worktree를 통틀어 하나씩 돈다(`orai.toml`의 `[jobs.lanes]`가 있으면 레인마다 정한 수만큼). 앞 job이 끝날 때까지 기다린다.
 - 요청받은 코드로만 돌려야 하면 `--require-same-source`: 기다리는 사이 코드가 바뀌면 돌리지 않고 `source_mismatch`로 끝난다.
 - 잘못 띄운 job은 `orai job cancel <ID>`로 끝낸다.
-- job 뒤에도 살아야 하는 프로세스(에뮬레이터, 서버)는 task 안에서 `orai job detach -- <명령>`으로 띄운다. 그냥 띄우면 다음 job이 기다린다.
+- job 뒤에도 살아야 하는 프로세스(에뮬레이터, 서버)는 task 안에서 `orai job detach [--log <파일>] -- <명령>`으로 띄운다. 그냥 띄우면 다음 job이 기다린다.
+- detach한 프로세스는 cancel로 끝나지 않는다. `orai job show <ID>`의 `detached:` 줄의 pid로 끝낸다.
+- 기다림이 길면 `waiting:` 줄이 슬롯을 쥔 쪽을 알린다. 끝난 job이 쥐고 있으면 그 ID로 `orai job cancel <ID>`.
 - 명령은 task가 끝나야 끝난다(기본 제한 60분, `--timeout`). 호출 도구의 제한보다 길면 백그라운드로 돌린다.
 - `passed`만 성공이다. `changed`는 실행 중 코드가 바뀌어 결과를 믿을 수 없다는 뜻이다. 기다리는 사이 바뀌었으면 결과에 "changed while it waited"가 붙는다.
 - 결과를 알릴 때 job ID를 적는다(`orai todo done … --job <ID>`). 받은 쪽은 `orai job show <ID>`.

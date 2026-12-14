@@ -72,16 +72,21 @@ func TestRunningRolesHearOnceWhenRulesChange(t *testing.T) {
 		t.Fatalf("concurrent triggers sent %d notices in all, want 2", got)
 	}
 
-	// A failed delivery is not recorded: the next trigger tries again.
+	// A failed delivery is not recorded: the next trigger tries again. root writes
+	// through 0500, so there the failure cannot be made this way.
 	write("v4")
-	inbox := filepath.Join(f.p.MailRoot(), "agents", "lead", "inbox", "new")
-	if err := os.Chmod(inbox, 0o500); err != nil {
-		t.Fatal(err)
+	if os.Geteuid() == 0 {
+		t.Log("root: skipping the failed delivery")
+	} else {
+		inbox := filepath.Join(f.p.MailRoot(), "agents", "lead", "inbox", "new")
+		if err := os.Chmod(inbox, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		if err := AnnounceRules(f.p); err == nil {
+			t.Fatal("a failed delivery reported no error")
+		}
+		os.Chmod(inbox, 0o700)
 	}
-	if err := AnnounceRules(f.p); err == nil {
-		t.Fatal("a failed delivery reported no error")
-	}
-	os.Chmod(inbox, 0o700)
 	if err := AnnounceRules(f.p); err != nil || notices("lead") != 3 {
 		t.Fatalf("retry: %v %d", err, notices("lead"))
 	}

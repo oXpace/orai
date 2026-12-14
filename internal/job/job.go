@@ -658,14 +658,20 @@ func descendantGroups(root int) []int {
 
 // holders is the process groups of what holds the lock at path, by lsof where there is
 // one: a job's task outlives its Orai and mise, and only the slot it inherited leads
-// to it.
-func holders(path string) []int {
+// to it. The Orai of a job under way and its group are left alone: it opens the slot
+// only to wait on it.
+func holders(p *project.Project, path string) []int {
 	out, err := exec.Command("lsof", "-t", path).Output()
 	if err != nil {
 		return nil
 	}
 	table := processes()
-	seen := map[int]bool{os.Getpid(): true}
+	seen := oraiPIDs(p)
+	for pid := range seen {
+		if g := table[pid][1]; g > 1 {
+			seen[-g] = true
+		}
+	}
 	var groups []int
 	for _, field := range strings.Fields(string(out)) {
 		var pid int
@@ -905,7 +911,7 @@ func Cancel(p *project.Project, id string, out io.Writer) (View, error) {
 	v := view(p, r, snapshots{})
 	if v.LockHeld && !held(aliveLock(p, id)) {
 		path := SlotPath(p, r)
-		groups := holders(path)
+		groups := holders(p, path)
 		if r.PGID > 0 {
 			groups = append(groups, r.PGID)
 		}
@@ -920,7 +926,7 @@ func Cancel(p *project.Project, id string, out io.Writer) (View, error) {
 			time.Sleep(Poll)
 		}
 		if v.LockHeld {
-			groups = append(groups, holders(path)...)
+			groups = append(groups, holders(p, path)...)
 			signal(syscall.SIGKILL)
 			time.Sleep(Poll)
 			v = view(p, r, snapshots{})

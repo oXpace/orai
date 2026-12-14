@@ -82,7 +82,7 @@ func TestDiagnoseReportsStaleGuidanceWithoutFixingIt(t *testing.T) {
 	}
 
 	skill := filepath.Join(root, ".agents/skills/orai/references/roles.md")
-	older := strings.Replace(scaffold.Template("skill-roles.md"), "## 기본 흐름", "## 예전 절", 1)
+	older := strings.Replace(scaffold.Template("skill-roles.md"), "## 예시 흐름", "## 예전 절", 1)
 	guide := filepath.Join(root, ".agents/roles/engineer.md")
 	data, _ := os.ReadFile(guide)
 	olderGuide := string(data) + "\n" + scaffold.Markers["md"].Begin + "\n예전 블록\n" + scaffold.Markers["md"].End + "\n"

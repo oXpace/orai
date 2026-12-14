@@ -138,6 +138,11 @@ Orai는 종료한 job을 `passed`, `failed`, `changed`, `timeout`, `wait_timeout
 - **WHEN** `orai job cancel <ID>`를 실행한다
 - **THEN** 그룹 전체가 TERM, 유예 뒤 KILL을 받고 상태는 `cancelled`이며 실행 자리가 풀린다. 기다리던 job을 취소하면 task를 시작하지 않고 `cancelled`다
 
+#### Scenario: Orai가 없는 job의 취소는 기다리는 job을 건드리지 않는다
+- **GIVEN** Orai가 없는 job의 task가 자리를 쥐고, 다른 프로세스의 `orai job run`이 그 자리를 기다린다
+- **WHEN** 앞 job을 `orai job cancel <ID>`로 취소한다
+- **THEN** 앞 job은 `cancelled`이고, 기다리던 job과 그 프로세스 그룹은 신호를 받지 않고 이어서 실행된다
+
 ### Requirement: 결과를 코드 상태와 함께 남긴다
 Orai는 job을 요청할 때와 실행을 시작할 때 worktree의 HEAD와 무시되지 않는 내용의 해시를 모두 기록해야 한다(SHALL). 둘이 다르면 시작할 때 알리고 결과에 표시해야 한다(MUST). `--require-same-source`이면 task를 실행하지 않고 `source_mismatch`와 원인을 남겨야 한다(MUST).
 
