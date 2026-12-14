@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/oXpace/orai/internal/project"
 )
 
 // TestMain lets a task run this test binary as `orai job detach`: the detach then
@@ -31,6 +33,22 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		fmt.Printf("detached pid %d\n", d.PID)
+		os.Exit(0)
+	}
+	if root := os.Getenv("ORAI_TEST_RUN"); root != "" {
+		// A waiting `orai job run` in a process (and process group) of its own.
+		Poll, MiseCommand = 20*time.Millisecond, os.Getenv("ORAI_TEST_MISE")
+		p, err := project.Load(root)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		r, err := Run(p, root, Options{Task: os.Args[1]}, os.Stderr)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(r.Status)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())

@@ -479,6 +479,66 @@ func TestDeadHolderPastItsDeadlineEndsAfterTheGrace(t *testing.T) {
 	}
 }
 
+// Cancelling a job whose Orai is gone ends what holds its slot, but not a job run
+// waiting on that slot in another process: it keeps the slot file open to wait.
+func TestCancelOfAnAbandonedSlotSparesTheWaiter(t *testing.T) {
+	l := newLab(t, true)
+	// Longer than KillGrace, so a KILL pass aimed at the slot would reach it.
+	l.task(t, "next", "sleep 1")
+	id := "2026-11-30T00-00-00.000Z_pid1_0badc0de"
+	f, err := openLock(runLock(l.p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := tryLock(f); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	f.Truncate(0)
+	f.WriteAt([]byte(id+"\n"), 0)
+	// The task outlived its Orai: it alone holds the slot, in a group of its own.
+	task := exec.Command("sleep", "30")
+	task.ExtraFiles = []*os.File{f}
+	task.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := task.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = task.Process.Kill(); _, _ = task.Process.Wait() })
+	f.Close()
+	r := &Record{Schema: 1, ID: id, Task: "ghost", Status: Running, Cwd: l.p.Root, Worktree: l.p.Root,
+		PGID: task.Process.Pid, DeadlineAt: stamp(time.Now().Add(time.Hour))}
+	if err := write(l.p, r); err != nil {
+		t.Fatal(err)
+	}
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiter := exec.Command(self, "next")
+	waiter.Env = append(os.Environ(), "ORAI_TEST_RUN="+l.p.Root, "ORAI_TEST_MISE="+MiseCommand)
+	waiter.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var stdout, stderr bytes.Buffer
+	waiter.Stdout, waiter.Stderr = &stdout, &stderr
+	if err := waiter.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = waiter.Process.Kill() })
+	until(t, "the waiter to wait", func() bool { return count(l, Waiting) == 1 })
+
+	var out bytes.Buffer
+	start := time.Now()
+	v, err := Cancel(l.p, id, &out)
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("cancel took %v", took)
+	}
+	if err != nil || v.Status != Cancelled || v.LockHeld {
+		t.Fatalf("the abandoned job: %+v %v %q", v, err, out.String())
+	}
+	if err := waiter.Wait(); err != nil || strings.TrimSpace(stdout.String()) != Passed {
+		t.Fatalf("the waiter must go on and pass: %v %q %q", err, stdout.String(), stderr.String())
+	}
+}
+
 // waitRunning waits until some job holds the slot and runs, instead of guessing how
 // long starting takes on a slow machine.
 func waitRunning(t *testing.T, l lab) {

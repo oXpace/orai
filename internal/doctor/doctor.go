@@ -299,7 +299,7 @@ func ToolChecks(providers map[string]bool) []Check {
 		checks = append(checks, Tool("tool.codex", "codex", true, []Requirement{
 			{[]string{"codex", "queue", "--help"}, []string{"--thread", "--message"}},
 			{[]string{"codex", "resume", "--help"}, []string{"SESSION_ID"}},
-			{[]string{"codex", "--help"}, []string{"--add-dir", "--config"}},
+			{[]string{"codex", "--help"}, []string{"--add-dir"}},
 		}, InstallCodex, "SessionStart hook trust is confirmed by Codex at launch (/hooks)."))
 		checks = append(checks, Account("account.codex", []string{"codex", "login", "status"},
 			func(t string) bool { return strings.Contains(t, "Logged in") }, "codex login"))

@@ -30,6 +30,9 @@
 | `orai.toml`의 `collections`를 바꿨다 (QMD를 켠 경우) | `orai shelf stop && orai shelf refresh` |
 | `orai.toml`의 `context`를 바꿨다 (QMD를 켠 경우) | `orai shelf recover` |
 | 생성 파일이나 설정이 어긋났다 | `orai setup` (바꿀 내용을 먼저 보려면 `orai setup --dry-run`) |
+| 역할의 mise 환경을 읽지 못한다(`role.<역할>.env`) | 프로젝트 폴더에서 `mise trust`, `mise.<역할>.toml`을 확인한 뒤 `orai doctor` |
+| 새 Orai가 나왔다(`orai.version`) | 역할 세션 밖에서 `orai upgrade`. 역할 세션은 사용자에게 알린다 |
+| job 슬롯이 오래 잡혀 있다 | `orai job list`로 쥔 job을 찾아 `orai job cancel <ID>` |
 | 저장된 대화의 재개가 거부된다 | 사용자가 `orai <역할> --fresh`로 새 대화를 시작한다 |
 | Codex가 Orai hook을 신뢰하지 않는다(`hook.codex`) | 사용자가 다음에 Codex 역할을 열 때 `/hooks`에서 신뢰한다 |
 | 역할 지침이 추적 브랜치보다 뒤처졌거나 커밋·push하지 않은 수정이 있다(`guide.<역할>`) | 사용자에게 알린다. 프로젝트 폴더는 여러 역할이 쓰므로 역할 세션이 pull·커밋하지 않는다 |
