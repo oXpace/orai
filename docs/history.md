@@ -323,17 +323,20 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 #140: `TestSettleSupersededBy`가 CI에서 가끔 실패했다. 같은 밀리초에 보낸 메시지 ID가 임의 16진수로 정렬돼 보낸 순서와 달랐다. `NewID`가 프로세스 안에서 단조 증가하게 했다(같거나 이른 밀리초는 마지막+1ms). 후속 알림 ID는 기한 시각을 찍으므로 `IDAt`을 쓴다.
 
+#157: 858b66f(0.13.0)에서 `Record.StartedAt`의 JSON 태그가 `onStartat`으로 바뀌어 `job.json`과 `--json`의 시작 시각 이름이 어긋났다. `started_at`으로 되돌리고, 0.13.0 기록이 시작 시각을 잃지 않게 읽을 때 `onStartat`도 받는다.
+
 ## 검증 기록
 
 ### 2026-12-14, 0.13.1 (macOS)
 
-PR 154(#140), PR 155(#143). change `detach-long-lived-job-children`은 릴리스 준비에서 보관했다.
+PR 154(#140), PR 155(#143), PR 158(#157). change `detach-long-lived-job-children`은 릴리스 준비에서 보관했다.
 
 | 범위 | 종류 | 결과 |
 |---|---|---|
 | `mise run check`(gofmt, go vet, `go test -race`, 종단 테스트) | fake mise, 테스트 바이너리를 task 안에서 `orai job detach`로 다시 실행(실제 fd 상속 경로) | 통과(macOS, CI macos-15·ubuntu-24.04) |
 | #140 | `go test -race -count=200 -run 'TestSettleSupersededBy|TestOpenWhyShowsDirectEvidenceOnly' ./internal/cli` | 200회 실패 0 |
 | detach | 실제 mise 2026.12.6, 빌드한 `dist/orai`, 임시 프로젝트 | `orai job detach -- sleep 300` 뒤 다음 job 즉시 진입, `job show`가 pid·생존 표시. `sleep 300 &`는 자리를 쥐고 대기 메시지가 `pid … (sleep)`과 detach·cancel 안내를 보임. `orai job cancel`로 정리 |
+| #157 | 새 기록의 `started_at` 이름, 0.13.0 형식(`onStartat`) 기록 읽기 테스트 | 통과 |
 | 스펙 | `openspec validate --strict` | 통과 후 보관 |
 
 미검증: Pockets 기기 레인의 실제 Android 에뮬레이터 재사용.
