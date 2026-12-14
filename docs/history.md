@@ -325,7 +325,27 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 #157: 858b66f(0.13.0)에서 `Record.StartedAt`의 JSON 태그가 `onStartat`으로 바뀌어 `job.json`과 `--json`의 시작 시각 이름이 어긋났다. `started_at`으로 되돌리고, 0.13.0 기록이 시작 시각을 잃지 않게 읽을 때 `onStartat`도 받는다.
 
+## 0.13.2 핫픽스
+
+- `orai job cancel`이 Orai가 없는 job의 자리를 정리할 때 `holders`가 `lsof -t`로 찾은 모든 프로세스의 그룹에 TERM/KILL을 보냈다. 기다리는 `orai job run`도 자리 파일을 열어 두므로 그 Orai와 그룹(에이전트 셸 포함)이 끝나 `interrupted`가 됐다(컨테이너 실험으로 재현). `HeldBy`와 같은 기준으로 자기 자신과 진행 중인 job의 Orai, 그 그룹을 뺀다. 같은 프로세스의 goroutine으로는 `os.Getpid()`로 빠져 재현되지 않으므로 테스트는 기다리는 job을 테스트 바이너리의 별도 프로세스·그룹으로 띄운다.
+- Codex 0.175.0이 `-c`/`--config`를 deprecated로 만들었다. Orai는 0.12.0부터 쓰지 않지만 doctor가 `codex --help`에서 `--config`를 요구해, 도움말에서 숨겨지면 멀쩡한 Codex를 오판할 수 있었다. 요구 목록에서 뺐다.
+- `TestRunningRolesHearOnceWhenRulesChange`는 root에서 0500 폴더에도 쓸 수 있어 배달 실패를 만들지 못했다. root면 그 부분만 건너뛴다.
+- 스킬: job(`detach --log`, detach한 프로세스는 `job show`의 pid로 끝냄, `waiting:` 줄), 진단 복구 표(`role.<역할>.env`, `orai.version`, 오래 잡힌 자리), 역할 흐름을 결정 A(2026-12-13)대로 "예시 흐름"으로, `rules-changed`를 받으면 다시 읽기.
+
 ## 검증 기록
+
+### 2026-12-14, 0.13.2 (macOS)
+
+PR 160.
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check` | fake mise, 테스트 바이너리를 기다리는 `orai job run`으로 다시 실행(별도 프로세스 그룹) | 통과(macOS, CI macos-15·ubuntu-24.04) |
+| 취소와 기다리는 job | `TestCancelOfAnAbandonedSlotSparesTheWaiter` | 수정 전 기다리던 job `interrupted`로 실패, 수정 후 `passed`(KillGrace보다 긴 task) |
+| doctor `tool.codex` | macOS 실제 Codex 0.177.4, 빌드한 orai, 임시 프로젝트(codex 역할) | healthy |
+| 스펙 | `openspec validate --all` | 통과 |
+
+미검증: 실제 프로젝트 레인에서의 취소, `lsof`가 없는 환경(그 경우 테스트가 버그 경로를 거치지 않는다), 역할 세션의 새 스킬 안내.
 
 ### 2026-12-14, 0.13.1 (macOS)
 
