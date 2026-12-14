@@ -77,7 +77,7 @@ type Record struct {
 	Cwd           string   `json:"cwd"`
 	Status        string   `json:"status"`
 	CreatedAt     string   `json:"created_at"`
-	StartedAt     string   `json:"onStartat,omitempty"`
+	StartedAt     string   `json:"started_at,omitempty"`
 	DeadlineAt    string   `json:"deadline_at,omitempty"`
 	EndedAt       string   `json:"ended_at,omitempty"`
 	TaskExitCode  *int     `json:"task_exit_code"`
@@ -760,6 +760,15 @@ func Load(p *project.Project, id string) (*Record, error) {
 	var r Record
 	if err := json.Unmarshal(data, &r); err != nil {
 		return nil, fmt.Errorf("job %s: %v", id, err)
+	}
+	if r.StartedAt == "" {
+		// 0.13.0 wrote the start time as "onStartat".
+		var old struct {
+			StartedAt string `json:"onStartat"`
+		}
+		if json.Unmarshal(data, &old) == nil {
+			r.StartedAt = old.StartedAt
+		}
 	}
 	return &r, nil
 }

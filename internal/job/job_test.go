@@ -356,6 +356,34 @@ func TestLoadRejectsPathsOutsideJobs(t *testing.T) {
 	}
 }
 
+func TestStartTimeIsStartedAtAndOldRecordsStillRead(t *testing.T) {
+	l := newLab(t, true)
+	l.task(t, "test", "true")
+	r, _, err := l.run(t, "test", Options{})
+	if err != nil || r.StartedAt == "" {
+		t.Fatalf("got %+v %v", r, err)
+	}
+	data, err := os.ReadFile(filepath.Join(Dir(l.p), r.ID, "job.json"))
+	if err != nil || !strings.Contains(string(data), `"started_at": "`+r.StartedAt+`"`) || strings.Contains(string(data), "onStartat") {
+		t.Fatalf("the record must name the start time started_at: %s %v", data, err)
+	}
+
+	// 0.13.0 wrote it as onStartat.
+	id := "2026-12-13T00-00-00.000Z_pid1_0123abcd"
+	dir := filepath.Join(Dir(l.p), id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"schema":1,"id":"` + id + `","task":"test","status":"passed","onStartat":"2026-12-13T00:00:01Z"}`
+	if err := os.WriteFile(filepath.Join(dir, "job.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(l.p, id)
+	if err != nil || loaded.StartedAt != "2026-12-13T00:00:01Z" {
+		t.Fatalf("an 0.13.0 record lost its start time: %+v %v", loaded, err)
+	}
+}
+
 func TestShort(t *testing.T) {
 	for d, want := range map[time.Duration]string{time.Hour: "1h", 10 * time.Minute: "10m", 90 * time.Second: "1m30s", 2 * time.Second: "2s"} {
 		if got := Short(d); got != want {
