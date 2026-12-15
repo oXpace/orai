@@ -472,32 +472,41 @@ func (r Root) Pending(me string) ([]string, error) {
 // NotifyPassive is the notify value of a message that does not wake its recipient.
 const NotifyPassive = "passive"
 
-// headerLimit is how much of a pending file Passive reads: the header, never the body.
+// headerLimit is how much of a pending file Head reads: the header, never the body.
 const headerLimit = 4 * 1024
 
-// Passive reports whether the unread message id carries notify: passive. It reads only
-// the head of the file, up to headerLimit, and decodes only the header; a file it cannot
-// read or whose header does not fit is not passive, so a broken message still wakes.
-func (r Root) Passive(me, id string) bool {
+// Head is what a notifier reads of an unread message: its kind and notify intent.
+type Head struct {
+	Kind, Notify string
+}
+
+// Head reads the kind and notify of the unread message id. It reads only the head of
+// the file, up to headerLimit, and decodes only the header; a file it cannot read or
+// whose header does not fit gives the zero Head, so a broken message still wakes.
+func (r Root) Head(me, id string) Head {
 	file, err := os.Open(filepath.Join(r.box(me, "inbox/new"), id+".md"))
 	if err != nil {
-		return false
+		return Head{}
 	}
 	defer file.Close()
 	head := make([]byte, headerLimit)
 	n, _ := io.ReadFull(file, head)
 	head = bytes.ReplaceAll(head[:n], []byte("\r\n"), []byte("\n"))
 	if !bytes.HasPrefix(head, []byte(frontmatterHead)) {
-		return false
+		return Head{}
 	}
 	var header struct {
+		Kind   string `json:"kind"`
 		Notify string `json:"notify"`
 	}
 	if err := json.NewDecoder(bytes.NewReader(head[len(frontmatterHead):])).Decode(&header); err != nil {
-		return false
+		return Head{}
 	}
-	return header.Notify == NotifyPassive
+	return Head{Kind: header.Kind, Notify: header.Notify}
 }
+
+// Passive reports whether the unread message id carries notify: passive (see Head).
+func (r Root) Passive(me, id string) bool { return r.Head(me, id).Notify == NotifyPassive }
 
 func (r Root) receiptPath(me, id string) string {
 	return filepath.Join(r.box(me, "receipts"), id+"__"+me+"__drained.json")

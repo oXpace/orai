@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/state"
 )
 
@@ -69,7 +70,7 @@ func TestQueueNotifiesExactSessionWithoutRepeating(t *testing.T) {
 	n := h.notifier()
 	n.Step()
 	n.Step()
-	if len(h.calls) != 1 || h.calls[0] != "오라이: 새 메시지\nIDs: message-one" {
+	if len(h.calls) != 1 || h.calls[0] != "오라이: 새 메시지 1건 (기타 1)\n기타 IDs: message-one" {
 		t.Fatalf("calls %q", h.calls)
 	}
 	if delivery(t, h)["ready"] != true {
@@ -217,14 +218,20 @@ func TestCodexHoldsPassiveMessagesForTheNextNotification(t *testing.T) {
 	h.pending = [][]string{{"p"}, {"p"}, {"p", "w"}}
 	n := h.notifier()
 	reads := map[string]int{}
-	n.Passive = func(id string) bool { reads[id]++; return id == "p" }
+	n.Header = func(id string) mail.Head {
+		reads[id]++
+		if id == "p" {
+			return mail.Head{Kind: "status", Notify: mail.NotifyPassive}
+		}
+		return mail.Head{Kind: "question"}
+	}
 	n.Step()
 	n.Step()
 	if len(h.calls) != 0 {
 		t.Fatalf("a passive message alone notified: %q", h.calls)
 	}
 	n.Step()
-	if len(h.calls) != 1 || !strings.Contains(h.calls[0], "IDs: p, w") {
+	if len(h.calls) != 1 || h.calls[0] != "오라이: 새 메시지 2건 (요청 1, 상태·답 1)\n요청 IDs: w\n상태·답 IDs: p" {
 		t.Fatalf("calls %q", h.calls)
 	}
 	if reads["p"] != 1 {

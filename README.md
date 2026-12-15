@@ -8,7 +8,7 @@ Orai는 Codex와 Claude Code 같은 코딩 에이전트 CLI를 **역할 세션**
 
 - **정확한 재개**: 역할마다 캡처한 대화 UUID로만 재개한다. "가장 최근 대화"를 추측하지 않는다.
 - **프로젝트 메일함**: 역할 사이의 메시지를 프로젝트 안의 메일함으로 주고받는다. 디스크 형식이 [AMQ](https://github.com/avivsinai/agent-message-queue)와 같아 `amq`로도 읽을 수 있지만, AMQ 설치는 필요 없다.
-- **알림만 전달**: 새 메시지를 파일 변경 이벤트로 즉시 감지해 ID만 Codex queue나 Claude 로컬 MCP channel로 알린다. 메시지를 대신 소비하지 않는다.
+- **알림만 전달**: 새 메시지를 파일 변경 이벤트로 즉시 감지해 ID를 요청·기타·상태·답으로 나눠 Codex queue나 Claude 로컬 MCP channel로 알린다(본문 없이). 메시지를 대신 소비하지 않는다.
 - **에이전트용 명령**: `orai search`(문서·내 메일함·코드를 한 번에 찾아 글로 출력), `orai read`(찾은 파일 줄이나 메시지 원문), `orai inbox`·`send`·`reply`(메시지), `orai todo`·`review`(작업 맡기기와 검토), `orai handoff`(다음 세션에 인계). 출력이 글이라 어느 provider든 모델이 결과를 그대로 본다.
 - **작업은 mise task로**: `orai job run <task>`가 프로젝트의 mise task를 모든 worktree를 통틀어 하나씩(레인을 두면 레인마다) 실행하고, 결과와 그때의 코드 상태를 job ID로 남겨 역할끼리 나눈다.
 - **문서 검색(shelf)과 코드 그래프**: 프로젝트 문서 폴더를 내장 키워드 검색으로 찾는다. 설치, 서버, 색인이 없고 고친 문서가 바로 검색된다. 의미 검색이 필요한 프로젝트는 QMD를 선택해 켤 수 있다. 코드 그래프(엔진 CodeGraph)는 프로젝트별로 격리해 설정·진단·복구하며, 역할의 작업 폴더에서 MCP 서버 `codegraph`로 연결돼 스스로 따라간다.

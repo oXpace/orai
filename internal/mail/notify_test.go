@@ -66,3 +66,26 @@ func TestNotifyInteroperatesWithRealAMQ(t *testing.T) {
 		t.Fatalf("amq read: %s", out)
 	}
 }
+
+// Scenario: 머리말이 깨진 메시지 / kind와 notify는 머리말에서만 읽는다
+func TestHeadReadsKindAndNotifyFromTheHeaderOnly(t *testing.T) {
+	root := newRoot(t, "dev", "lead")
+	body := strings.Repeat("x", 5000) + "\n---json\n{\"kind\": \"todo\"}\n"
+	status, err := root.Send("lead", []string{"dev"}, body, SendOptions{Kind: "status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	passive, _ := root.Send("lead", []string{"dev"}, "수락", SendOptions{Kind: "status", Notify: NotifyPassive})
+	bare, _ := root.Send("lead", []string{"dev"}, "kind 없음", SendOptions{})
+	newDir := filepath.Join(string(root), "agents", "dev", "inbox", "new")
+	broken := "2026-12-03T00-00-00.000Z_pid1_deadbeef"
+	if err := os.WriteFile(filepath.Join(newDir, broken+".md"), []byte("not a message"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]Head{status.ID: {Kind: "status"}, passive.ID: {Kind: "status", Notify: NotifyPassive},
+		bare.ID: {}, broken: {}, "missing": {}} {
+		if got := root.Head("dev", id); got != want {
+			t.Errorf("Head(%s) = %+v, want %+v", id, got, want)
+		}
+	}
+}
