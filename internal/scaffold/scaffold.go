@@ -76,6 +76,31 @@ var SkillFiles = []struct{ Rel, Template string }{
 	{SkillDir + "/agents/openai.yaml", "skill-openai.yaml"},
 }
 
+// LinkedSkill reports the link target when SkillDir is a symbolic link: something else
+// (mise `[skills]`, say) manages the skill there, often in a cache other projects share.
+// setup then writes no skill file through it.
+func LinkedSkill(root string) (string, bool) {
+	p := filepath.Join(root, filepath.FromSlash(SkillDir))
+	if fi, err := os.Lstat(p); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		return "", false
+	}
+	target, _ := os.Readlink(p)
+	return target, true
+}
+
+// StaleLinkedSkill lists the skill files that, read through a linked SkillDir, are not
+// what this Orai generates.
+func StaleLinkedSkill(root string) []string {
+	var stale []string
+	for _, file := range SkillFiles {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file.Rel)))
+		if err != nil || string(data) != Template(file.Template) {
+			stale = append(stale, file.Rel)
+		}
+	}
+	return stale
+}
+
 // RetiredSkillFiles are skill files an older Orai generated and this one no longer
 // does: the OpenSpec workflow copy and its notice (OpenSpec's own skills own those
 // steps now). setup moves them into its backup when they still carry the mark.
@@ -903,7 +928,18 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 		}
 	}
 
+	target, linked := LinkedSkill(root)
+	if linked {
+		note := SkillDir + " links to " + target + "; Orai writes nothing through the link"
+		if stale := StaleLinkedSkill(root); len(stale) > 0 {
+			note += ", and " + strings.Join(stale, ", ") + " differ from this Orai's: update the skill where the link is managed (for mise skills, `mise skills upgrade` then `mise skills sync`)"
+		}
+		notes = append(notes, note)
+	}
 	for _, file := range SkillFiles {
+		if linked {
+			break
+		}
 		wanted := Template(file.Template)
 		path, ok := regular(file.Rel)
 		if !ok {
@@ -924,6 +960,9 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 	}
 
 	for _, rel := range RetiredSkillFiles {
+		if linked {
+			break
+		}
 		path, ok := regular(rel)
 		if !ok {
 			continue

@@ -5,6 +5,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -616,9 +617,23 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 			}
 			rest = append([]string{"--project", root}, rest...)
 		}
-		return withProject(rest, nil, func(p *project.Project, _ options) (int, error) {
-			return 0, runtime.Capture(p, stdin, stdout)
+		// The turn hooks (Interrupt, StopFailure, Stop) only record; they must never fail:
+		// a Stop hook that exits 2 keeps Claude from ending the turn.
+		input, err := io.ReadAll(stdin)
+		if err != nil {
+			return 0, nil
+		}
+		var event struct {
+			Name string `json:"hook_event_name"`
+		}
+		_ = json.Unmarshal(input, &event)
+		code, err := withProject(rest, nil, func(p *project.Project, _ options) (int, error) {
+			return 0, runtime.Capture(p, bytes.NewReader(input), stdout)
 		})
+		if event.Name != "" && event.Name != "SessionStart" {
+			return 0, nil
+		}
+		return code, err
 	case "_channel":
 		ch, err := channel.FromEnv(version.String())
 		if err != nil {

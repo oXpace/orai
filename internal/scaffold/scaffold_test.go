@@ -1509,3 +1509,51 @@ func TestOpenSpecStarterUsesOpenSpecKeys(t *testing.T) {
 		t.Error("YAML must not be indented with tabs")
 	}
 }
+
+// A skill folder that is a link (mise `[skills]` links a shared, read-only cache) is
+// managed elsewhere: setup writes nothing through it and doctor says so (2026-12-15).
+func TestALinkedSkillFolderIsNotWrittenThrough(t *testing.T) {
+	root := resolvePath(t, t.TempDir())
+	actions, _ := mustPlan(t, root, "minimal", scaffold.DefaultBranch)
+	mustApply(t, root, actions)
+	cache := t.TempDir()
+	old := filepath.Join(cache, "SKILL.md")
+	if err := os.WriteFile(old, []byte(scaffold.Generated+" -->\nan older release\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, scaffold.SkillDir)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(cache, dir); err != nil {
+		t.Fatal(err)
+	}
+	actions, _ = mustPlan(t, root, "minimal", scaffold.DefaultBranch)
+	for _, a := range actions {
+		if strings.HasPrefix(a.Path, dir+string(filepath.Separator)) {
+			t.Fatalf("setup writes through the link: %s", a.Description)
+		}
+	}
+	mustApply(t, root, actions)
+	if data, _ := os.ReadFile(old); !strings.Contains(string(data), "an older release") {
+		t.Fatal("the linked skill changed")
+	}
+	if c := scaffold.Diagnose(root); c.Status != "degraded" || !strings.Contains(c.Reason, "links to "+cache) || !strings.Contains(c.NextAction, "mise skills") {
+		t.Fatalf("doctor on an older linked skill: %+v", c)
+	}
+	if _, notes, err := scaffold.Plan(root, scaffold.Options{}); err != nil || !strings.Contains(strings.Join(notes, "\n"), "writes nothing through the link") {
+		t.Fatalf("setup must say it leaves the link: %v %v", notes, err)
+	}
+	// The link brings this Orai's skill: doctor is content.
+	for _, file := range scaffold.SkillFiles {
+		path := filepath.Join(cache, strings.TrimPrefix(file.Rel, scaffold.SkillDir+"/"))
+		_ = os.MkdirAll(filepath.Dir(path), 0o755)
+		_ = os.Remove(path)
+		if err := os.WriteFile(path, []byte(scaffold.Template(file.Template)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := scaffold.Diagnose(root); c.Status != "healthy" || !strings.Contains(c.Reason, "managed outside Orai") {
+		t.Fatalf("doctor: %+v", c)
+	}
+}

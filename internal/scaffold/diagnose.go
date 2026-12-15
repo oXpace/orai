@@ -36,6 +36,14 @@ func Diagnose(root string) doctor.Check {
 		}
 	}
 	if len(stale) == 0 {
+		if target, linked := LinkedSkill(resolved); linked {
+			if stale := StaleLinkedSkill(resolved); len(stale) > 0 {
+				return doctor.New(component, doctor.Degraded, SkillDir+" links to "+target+", whose "+strings.Join(stale, ", ")+
+					" differ from this Orai's", "update the skill where the link is managed (for mise skills, `mise skills upgrade` then `mise skills sync`); Orai writes nothing through the link")
+			}
+			return doctor.New(component, doctor.Healthy, "AGENTS.md block and role guide blocks match this version; "+SkillDir+
+				" links to "+target+" (managed outside Orai, such as mise skills), which setup does not write", leaderHint(resolved))
+		}
 		return doctor.New(component, doctor.Healthy, "AGENTS.md block, skill and role guide blocks match this version", leaderHint(resolved))
 	}
 	sort.Strings(stale)
