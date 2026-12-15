@@ -80,3 +80,18 @@ func TestStatusOfOneRoleHonorsJSON(t *testing.T) {
 		t.Fatalf("status dev --json: %+v", r)
 	}
 }
+
+// 시나리오: 토큰을 붙여 보낸다
+func TestSendWarnsOfASecretOnStderr(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	asRole(t, p, "dev")
+	token := "gh" + "p_" + strings.Repeat("a1B2", 9)
+	r := run("", "send", "lead", "로그\n\nGH="+token)
+	if r.code != 0 || !strings.Contains(r.errOut, "github token (line 3)") || strings.Contains(r.errOut+r.out, token) {
+		t.Fatalf("%+v", r)
+	}
+	if quiet := run("", "send", "lead", "GITHUB_TOKEN=$GITHUB_TOKEN"); quiet.code != 0 || quiet.errOut != "" {
+		t.Fatalf("%+v", quiet)
+	}
+}

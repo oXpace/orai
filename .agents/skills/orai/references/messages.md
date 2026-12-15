@@ -20,6 +20,8 @@
 
 `orai todo`와 `orai review`가 이 형식을 쓴다. 본문에는 내용만 적는다. `orai send`로 직접 보낼 때도 같은 형식을 지킨다.
 
+본문에 토큰·키를 넣지 않는다. 보낸 뒤 `the message body may hold a secret` 경고가 나오면 보고에 그 사실을 적는다.
+
 | 일 | thread | 첫 줄 |
 |---|---|---|
 | change의 task | `change/<이름>` | `change: <이름> task: 1.2` (번호는 `tasks.md`의 것. `openspec instructions apply`의 순서 id가 아니다) |
