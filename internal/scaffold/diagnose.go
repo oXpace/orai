@@ -36,6 +36,10 @@ func Diagnose(root string) doctor.Check {
 		}
 	}
 	if len(stale) == 0 {
+		if target, linked := LinkedSkill(resolved); linked {
+			return doctor.New(component, doctor.Healthy, "AGENTS.md block and role guide blocks match this version; "+SkillDir+
+				" links to "+target+" (managed outside Orai, such as mise skills), which setup does not write", leaderHint(resolved))
+		}
 		return doctor.New(component, doctor.Healthy, "AGENTS.md block, skill and role guide blocks match this version", leaderHint(resolved))
 	}
 	sort.Strings(stale)
