@@ -15,12 +15,71 @@ import (
 	"github.com/oXpace/orai/internal/state"
 )
 
-const NoticePrefix = "오라이: 새 메시지\nIDs: "
+// NoticeHead starts every notice; the Claude channel leaves out "오라이: ".
+const NoticeHead = "오라이: 새 메시지"
 
-// Notice carries only new message IDs; the role receives them with `orai inbox <ID>`.
 // Settle is how long a notifier waits after finding new mail before it notifies, so
 // messages that arrive together go out in one notification. A variable for tests.
 var Settle = time.Second
+
+// SettleReplies is how long a notice whose waking IDs are all status or answers waits,
+// from when the first of them was seen, so a run of progress replies goes out once. A
+// request or other message ends the wait. A variable for tests; 0 turns it off.
+var SettleReplies = 10 * time.Second
+
+// Group is where a message goes in a notice, in notice order.
+type Group int
+
+const (
+	GroupRequest Group = iota // todo, review_request, question, decision, brainstorm
+	GroupOther                // no kind, an unknown kind, or an unreadable header
+	GroupReply                // status, answer, review_response, and passive messages
+)
+
+var groupNames = [...]string{"요청", "기타", "상태·답"}
+
+// GroupOf sorts a message by its header: passive ones and replies last, requests first.
+func GroupOf(h mail.Head) Group {
+	if h.Notify == mail.NotifyPassive {
+		return GroupReply
+	}
+	switch h.Kind {
+	case "todo", "review_request", "question", "decision", "brainstorm":
+		return GroupRequest
+	case "status", "answer", "review_response":
+		return GroupReply
+	}
+	return GroupOther
+}
+
+// ReplyHold holds a notice whose waking IDs are all replies for SettleReplies.
+type ReplyHold struct{ since time.Time }
+
+// Due reports whether announce goes out now: at once when any ID is not a reply,
+// otherwise once SettleReplies has passed since a reply-only notice was first held.
+func (h *ReplyHold) Due(announce []string, group func(string) Group, now time.Time) bool {
+	if len(announce) == 0 {
+		h.since = time.Time{}
+		return false
+	}
+	for _, id := range announce {
+		if group(id) != GroupReply {
+			h.since = time.Time{}
+			return true
+		}
+	}
+	if SettleReplies <= 0 {
+		return true
+	}
+	if h.since.IsZero() {
+		h.since = now
+	}
+	if now.Sub(h.since) < SettleReplies {
+		return false
+	}
+	h.since = time.Time{}
+	return true
+}
 
 // Fresh returns the pending IDs not yet announced. When there are some and settle is
 // set, it waits and reads again, so the IDs that arrived meanwhile join them.
@@ -76,36 +135,58 @@ func Remember(pending []string, fresh, announced []string) map[string]bool {
 	return out
 }
 
-// CachedPassive wraps a header check so each ID is read once per connection.
-func CachedPassive(check func(string) bool) func(string) bool {
-	if check == nil {
+// CachedHead wraps a header read so each ID is read once per connection; nil stays
+// nil (no header known: no message is passive, every one is 기타).
+func CachedHead(read func(string) mail.Head) func(string) mail.Head {
+	if read == nil {
 		return nil
 	}
-	seen := map[string]bool{}
-	return func(id string) bool {
+	seen := map[string]mail.Head{}
+	return func(id string) mail.Head {
 		value, ok := seen[id]
 		if !ok {
-			value = check(id)
+			value = read(id)
 			seen[id] = value
 		}
 		return value
 	}
 }
 
-func Notice(ids []string) string {
+// Checks turns a header read into the passive and group checks a notifier uses.
+func Checks(head func(string) mail.Head) (passive func(string) bool, group func(string) Group) {
+	if head == nil {
+		return nil, func(string) Group { return GroupOther }
+	}
+	return func(id string) bool { return head(id).Notify == mail.NotifyPassive },
+		func(id string) Group { return GroupOf(head(id)) }
+}
+
+// Notice carries the count per group and the short IDs, a line per group, requests
+// first; never a body, sender or subject. The role receives them with `orai inbox <ID>…`.
+func Notice(ids []string, head func(string) mail.Head) string {
+	_, group := Checks(head)
 	full := append([]string(nil), ids...)
 	sort.Strings(full) // full IDs start with the time: arrival order
-	sorted := make([]string, len(full))
-	for i, id := range full {
-		sorted[i] = mail.ShortID(id) // orai inbox, read and reply take the short form
+	lines := make([][]string, len(groupNames))
+	for _, id := range full {
+		g := group(id)
+		lines[g] = append(lines[g], mail.ShortID(id)) // orai inbox, read and reply take the short form
 	}
-	return NoticePrefix + strings.Join(sorted, ", ")
+	var counts, rows []string
+	for g, short := range lines {
+		if len(short) == 0 {
+			continue
+		}
+		counts = append(counts, fmt.Sprintf("%s %d", groupNames[g], len(short)))
+		rows = append(rows, groupNames[g]+" IDs: "+strings.Join(short, ", "))
+	}
+	return fmt.Sprintf("%s %d건 (%s)\n%s", NoticeHead, len(full), strings.Join(counts, ", "), strings.Join(rows, "\n"))
 }
 
 // ChannelNotice is Notice for the Claude channel. Claude shows a channel message after
 // the server's name ("orai: "), so the text leaves out its own "오라이: ".
-func ChannelNotice(ids []string) string {
-	return strings.TrimPrefix(Notice(ids), "오라이: ")
+func ChannelNotice(ids []string, head func(string) mail.Head) string {
+	return strings.TrimPrefix(Notice(ids, head), "오라이: ")
 }
 
 func SessionStartHook(command string) []any {
@@ -202,14 +283,16 @@ type CodexNotifier struct {
 	Nonce   string
 	Pending func() ([]string, error)
 	Queue   func(thread, message string) error
-	// Passive reports whether a pending ID carries notify: passive (nil: none does).
-	Passive func(id string) bool
+	// Header reads a pending ID's kind and notify (nil: none is passive, all are 기타).
+	Header func(id string) mail.Head
 	// UserNotice, when set, shows the user mailbox's new mail on the desktop.
 	UserNotice *UserNotice
 
 	delivered map[string]bool
-	passive   func(string) bool
+	head      func(string) mail.Head
+	headSet   bool
 	reRing    ReRing
+	hold      ReplyHold
 	// notified is each pending ID queued into the thread and when it first was (Unix
 	// seconds); lastNotified is the latest. Written with every delivery record.
 	notified     map[string]float64
@@ -259,24 +342,28 @@ func (n *CodexNotifier) deliver(current map[string]any) (bool, error) {
 			delete(n.delivered, id) // consumed; a reappearing ID is new again
 		}
 	}
-	if n.passive == nil {
-		n.passive = CachedPassive(n.Passive)
+	if !n.headSet {
+		n.head, n.headSet = CachedHead(n.Header), true
 	}
-	announce := Wakes(fresh, n.passive)
+	passive, group := Checks(n.head)
+	announce := Wakes(fresh, passive)
+	if !n.hold.Due(announce, group, time.Now()) {
+		announce = nil // only replies so far: they wait for SettleReplies or a request
+	}
 	thread, _ := current["session_id"].(string)
 	if len(announce) == 0 {
 		Record(&n.notified, &n.lastNotified, pending, nil, 0)
 		// Nothing new to wake for; one still unreceived long after its notice rings once more.
 		if again := n.reRing.Due(ids, time.Now()); len(again) > 0 {
-			if err := n.Queue(thread, Notice(again)); err != nil {
+			if err := n.Queue(thread, Notice(again, n.head)); err != nil {
 				return false, err
 			}
 			LedgerReRing(n.Files, "codex", n.Nonce, again, time.Now())
 			return true, nil
 		}
-		return false, nil // nothing, or only passive messages: no turn for them alone
+		return false, nil // nothing, only passive messages, or replies still waiting
 	}
-	if err := n.Queue(thread, Notice(announce)); err != nil {
+	if err := n.Queue(thread, Notice(announce, n.head)); err != nil {
 		Record(&n.notified, &n.lastNotified, pending, nil, 0)
 		return false, err // delivered stays unchanged, so the next step retries
 	}

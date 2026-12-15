@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/providers"
 	"github.com/oXpace/orai/internal/state"
 )
@@ -147,7 +148,7 @@ func TestASecondChannelOfTheRoleStandsBy(t *testing.T) {
 		t.Fatalf("standby channel_ready: %q", text)
 	}
 	mail.set("m1")
-	if got := a.notification(3 * time.Second); got != "새 메시지\nIDs: m1" {
+	if got := a.notification(3 * time.Second); got != "새 메시지 1건 (기타 1)\n기타 IDs: m1" {
 		t.Fatalf("owner notification %q", got)
 	}
 	if got := b.notification(300 * time.Millisecond); got != "" {
@@ -179,7 +180,7 @@ func TestAStandbyChannelTakesOverWhenTheOwnerEnds(t *testing.T) {
 	b.ready()
 	a.stop()
 	mail.set("m1")
-	if got := b.notification(3 * time.Second); got != "새 메시지\nIDs: m1" {
+	if got := b.notification(3 * time.Second); got != "새 메시지 1건 (기타 1)\n기타 IDs: m1" {
 		t.Fatalf("after take-over: %q", got)
 	}
 	b.waitState("ready", true)
@@ -200,7 +201,7 @@ func TestOnlyTheRegisteredRunNotifies(t *testing.T) {
 	if got := old.notification(500 * time.Millisecond); got != "" {
 		t.Fatalf("the old run notified %q", got)
 	}
-	if got := current.notification(3 * time.Second); got != "새 메시지\nIDs: m1" {
+	if got := current.notification(3 * time.Second); got != "새 메시지 1건 (기타 1)\n기타 IDs: m1" {
 		t.Fatalf("registered run: %q", got)
 	}
 	eventually(t, "the old run's standby reason", func() bool {
@@ -260,7 +261,14 @@ func TestTheChannelRecordsWhatItNotified(t *testing.T) {
 // Scenario: 수락 회신만 왔다 / 뒤이어 깨우는 메시지가 왔다 (Claude)
 func TestTheChannelHoldsPassiveMessagesForTheNextNotification(t *testing.T) {
 	fastRetry(t)
-	s := startWith(t, func(c *Channel) { c.Passive = func(id string) bool { return id == "p" } })
+	s := startWith(t, func(c *Channel) {
+		c.Header = func(id string) mail.Head {
+			if id == "p" {
+				return mail.Head{Kind: "status", Notify: mail.NotifyPassive}
+			}
+			return mail.Head{Kind: "question"}
+		}
+	})
 	s.initialize()
 	s.rpc("tools/call", map[string]any{"name": "channel_ready", "arguments": map[string]any{}}, 3)
 	s.waitState("ready", true)
@@ -270,7 +278,7 @@ func TestTheChannelHoldsPassiveMessagesForTheNextNotification(t *testing.T) {
 	}
 	s.mail.set([]string{"p", "w"}, nil)
 	note := s.next(3 * time.Second)
-	if note == nil || note["params"].(map[string]any)["content"] != "새 메시지\nIDs: p, w" {
+	if note == nil || note["params"].(map[string]any)["content"] != "새 메시지 2건 (요청 1, 상태·답 1)\n요청 IDs: w\n상태·답 IDs: p" {
 		t.Fatalf("notification %v", note)
 	}
 	eventually(t, "both IDs recorded as notified", func() bool {
@@ -288,7 +296,7 @@ func TestAnUnreadableRoleStateDoesNotRetireTheChannel(t *testing.T) {
 	a.ready()
 	a.waitState("ready", true)
 	mail.set("m1")
-	if got := a.notification(3 * time.Second); got != "새 메시지\nIDs: m1" {
+	if got := a.notification(3 * time.Second); got != "새 메시지 1건 (기타 1)\n기타 IDs: m1" {
 		t.Fatalf("notification %q", got)
 	}
 }
@@ -308,10 +316,47 @@ func TestTheChannelRingsAnUnreceivedNoticeOnceMore(t *testing.T) {
 		t.Fatal("no first notification")
 	}
 	again := s.next(3 * time.Second)
-	if again == nil || again["params"].(map[string]any)["content"] != "새 메시지\nIDs: m1" {
+	if again == nil || again["params"].(map[string]any)["content"] != "새 메시지 1건 (기타 1)\n기타 IDs: m1" {
 		t.Fatalf("second notification %v", again)
 	}
 	if third := s.next(time.Second); third != nil {
 		t.Fatalf("rang a third time: %v", third)
+	}
+}
+
+// Scenario: 상태만 온다 / 기다리는 중에 요청이 온다 (Claude)
+func TestTheChannelHoldsStatusOnlyNoticesUntilARequest(t *testing.T) {
+	fastRetry(t)
+	saved, savedSettle := providers.SettleReplies, providers.Settle
+	t.Cleanup(func() { providers.SettleReplies, providers.Settle = saved, savedSettle })
+	providers.SettleReplies, providers.Settle = 400*time.Millisecond, 0 // the hold, not the 1s settle, must keep s1 back
+	s := startWith(t, func(c *Channel) {
+		c.Header = func(id string) mail.Head {
+			if id == "t" {
+				return mail.Head{Kind: "todo"}
+			}
+			return mail.Head{Kind: "status"}
+		}
+	})
+	s.initialize()
+	s.rpc("tools/call", map[string]any{"name": "channel_ready", "arguments": map[string]any{}}, 3)
+	s.waitState("ready", true)
+	s.mail.set([]string{"s1"}, nil)
+	if early := s.next(300 * time.Millisecond); early != nil {
+		t.Fatalf("a status alone went out at once: %v", early)
+	}
+	note := s.next(3 * time.Second) // the next check after the wait sends it
+	if note == nil || note["params"].(map[string]any)["content"] != "새 메시지 1건 (상태·답 1)\n상태·답 IDs: s1" {
+		t.Fatalf("notification %v", note)
+	}
+	providers.SettleReplies = time.Hour
+	s.mail.set([]string{"s1", "s3"}, nil)
+	if early := s.next(300 * time.Millisecond); early != nil {
+		t.Fatalf("s3 alone went out at once: %v", early)
+	}
+	s.mail.set([]string{"s1", "s3", "t"}, nil)
+	note = s.next(3 * time.Second)
+	if note == nil || note["params"].(map[string]any)["content"] != "새 메시지 2건 (요청 1, 상태·답 1)\n요청 IDs: t\n상태·답 IDs: s3" {
+		t.Fatalf("notification %v", note)
 	}
 }

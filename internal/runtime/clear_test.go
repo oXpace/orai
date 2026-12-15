@@ -83,7 +83,7 @@ func TestClearMovesCodexNotificationsToTheNewThread(t *testing.T) {
 	}
 	pending = append(pending, "two")
 	notifier.Step()
-	if strings.Join(threads, ",") != sid+","+otherSID || messages[1] != providers.Notice([]string{"two"}) {
+	if strings.Join(threads, ",") != sid+","+otherSID || messages[1] != providers.Notice([]string{"two"}, nil) {
 		t.Fatalf("threads %v messages %v", threads, messages)
 	}
 }

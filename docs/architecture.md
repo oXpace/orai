@@ -91,7 +91,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   agents/<handle>/follow-ups/<id>.json     --follow-up 타이머 (AMQ follow-up schema 1)
 ```
 
-모든 상태 파일은 임시 파일에 쓰고 fsync한 뒤 rename으로 원자적으로 교체하며, 권한은 0600으로 만든다. 메시지 배달은 `inbox/tmp`에 쓴 뒤 `link(2)`로 `inbox/new`에 게시하므로 기존 메시지를 덮어쓰지 않는다. 메시지 파일은 `---json` 머리말(schema, id, from, to, thread, subject, created, refs, priority, kind)과 본문으로 되어 있다. 1:1 thread 이름은 `p2p/<작은 handle>__<큰 handle>`이다. 답장은 원본의 thread를 잇고 refs에 원본 ID를 넣으며, question에는 answer, review_request에는 review_response, todo에는 status kind를 붙인다(AMQ 0.124.0과 같다). `inbox`(drain)와 `inbox <ID>`(read)는 메시지를 `cur/`로 옮기고 drained receipt를 남긴다. 옮긴 뒤 receipt 쓰기가 실패해도 메시지는 돌려주고(`receipt_error`), 그 메시지를 다음에 ID로 읽을 때 receipt를 쓴다. `inbox --headers`(`--peek`)와 알림은 목록만 읽으며, 알림은 파일 이름(`<id>.md`)에서 ID만 얻고 파일을 파싱하지 않는다. 파싱할 수 없는 파일은 목록에서 빠지고, drain이나 그 ID의 read가 원본 그대로 `dlq/new/`로 옮긴다(`dead_lettered`). 그래서 깨진 파일 하나가 뒤의 메시지나 알림을 막지 않는다. 배달·이동·dlq 이동은 파일과 함께 디렉터리도 fsync하고, dlq는 복사본을 만든 뒤 원본을 지운다.
+모든 상태 파일은 임시 파일에 쓰고 fsync한 뒤 rename으로 원자적으로 교체하며, 권한은 0600으로 만든다. 메시지 배달은 `inbox/tmp`에 쓴 뒤 `link(2)`로 `inbox/new`에 게시하므로 기존 메시지를 덮어쓰지 않는다. 메시지 파일은 `---json` 머리말(schema, id, from, to, thread, subject, created, refs, priority, kind)과 본문으로 되어 있다. 1:1 thread 이름은 `p2p/<작은 handle>__<큰 handle>`이다. 답장은 원본의 thread를 잇고 refs에 원본 ID를 넣으며, question에는 answer, review_request에는 review_response, todo에는 status kind를 붙인다(AMQ 0.124.0과 같다). `inbox`(drain)와 `inbox <ID>`(read)는 메시지를 `cur/`로 옮기고 drained receipt를 남긴다. 옮긴 뒤 receipt 쓰기가 실패해도 메시지는 돌려주고(`receipt_error`), 그 메시지를 다음에 ID로 읽을 때 receipt를 쓴다. `inbox --headers`(`--peek`)와 알림은 목록만 읽으며, 알림은 파일 이름(`<id>.md`)에서 ID를 얻고 머리말(앞 4KB)만 읽는다. 파싱할 수 없는 파일은 목록에서 빠지고, drain이나 그 ID의 read가 원본 그대로 `dlq/new/`로 옮긴다(`dead_lettered`). 그래서 깨진 파일 하나가 뒤의 메시지나 알림을 막지 않는다. 배달·이동·dlq 이동은 파일과 함께 디렉터리도 fsync하고, dlq는 복사본을 만든 뒤 원본을 지운다.
 
 ## setup 흐름과 되돌리기
 
@@ -127,7 +127,7 @@ orai run <role>
 
 **정확한 재개.** 기본 동작은 캡처된 UUID로 재개하는 것이다. provider, cwd, 기록된 transcript 파일이 모두 일치해야 한다. "가장 최근 대화"를 추측하거나 writer lock을 지워 복구하지 않는다. `orai run`의 새 대화는 `--fresh`로만 시작하며, 이때 이전 상태는 `history/`로 옮긴다. 실행 중 `/clear`로 생긴 대화는 신원 캡처가 이어받으므로 다음 실행은 그 대화로 재개한다.
 
-**부트스트랩 분리.** 새 세션 시작, 재개 안내, compact hook, clear hook, 메시지 알림은 서로 다른 경로다. 알림은 메시지 ID만 전달한다.
+**부트스트랩 분리.** 새 세션 시작, 재개 안내, compact hook, clear hook, 메시지 알림은 서로 다른 경로다. 알림은 메시지 ID와 묶음별 개수만 전달한다.
 
 세션 문구는 짧게 두고 절차는 Orai 스킬에 맡긴다(0.12.0, 사용자 요청). 문구는 스킬을 `$orai`로 지목해 "세션 시작" 절을 따르게 한다. Codex는 입력 글의 `$<스킬>` 언급을 찾아 그 본문을 넣고(0.177.4 `skills/src/selection.rs`), 목록 예산 때문에 설명이 잘려도 지목한 스킬은 실린다. 다음 턴에는 들고 가지 않으므로 매 턴 규칙(턴 끝 확인, 수락만 하고 끝내지 않기, 묻기는 메시지로)은 역할 블록에 둔다. 명령과 옵션은 문구에 쓰지 않는다.
 
@@ -146,13 +146,23 @@ orai run <role>
 
 ## 알림
 
-알림 문구는 `오라이: 새 메시지\nIDs: <짧은 id,…>` 하나로 고정한다. 짧은 ID는 메시지 ID 끝의 무작위 16진수 8자리이고, ID를 받는 명령이 자기 메일함에서 그것으로 끝나는 메시지를 찾는다. Claude 채널은 서버 이름(`orai:`)을 앞에 붙여 보여 주므로 첫 줄을 `새 메시지`로 보낸다. 새 메시지를 찾으면 1초 기다려 잇달아 온 ID를 한 알림에 담는다. notifier와 채널은 `inbox/new` 목록과 새 파일의 머리말(앞 4KB까지, 본문은 읽지 않는다)만 읽으므로 메시지 소비와 receipt는 역할이 `orai msg inbox <ID>`를 실행할 때만 생긴다. 알림 성공, 큐 적재, 소비, 업무 완료는 모두 다른 상태다.
+알림 문구는 개수 줄과 묶음별 ID 줄이다.
+
+```
+오라이: 새 메시지 3건 (요청 1, 상태·답 2)
+요청 IDs: ab12cd34
+상태·답 IDs: ef567890, 01234567
+```
+
+묶음은 머리말로 나눈다. `notify: passive`면 `상태·답`, 아니면 kind가 todo·review_request·question·decision·brainstorm이면 `요청`, status·answer·review_response면 `상태·답`, 그 밖(kind 없음, 모르는 kind, 머리말을 읽지 못함)은 `기타`다. 줄은 요청, 기타, 상태·답 순서이고 빈 묶음은 빠진다. 묶음 안은 도착 순서다. 턴이 끝난 뒤 한꺼번에 넘어오는 알림에서 답할 요청이 상태 회신 사이에 묻히지 않게 하려는 것이다(AMQ 알림도 개수와 보낸 사람별 개수를 싣는다). 짧은 ID는 메시지 ID 끝의 무작위 16진수 8자리이고, ID를 받는 명령이 자기 메일함에서 그것으로 끝나는 메시지를 찾는다. Claude 채널은 서버 이름(`orai:`)을 앞에 붙여 보여 주므로 첫 줄의 `오라이: `를 뺀다. 본문, 보낸 사람, 제목은 싣지 않는다.
+
+새 메시지를 찾으면 1초 기다려 잇달아 온 ID를 한 알림에 담는다. 새로 알릴 깨우는 ID가 모두 `상태·답`이면 처음 본 때부터 10초(`SettleReplies`)까지 더 모은다. 그사이 요청이나 기타가 오면 기다리지 않고 함께 알린다. 대기는 확인 패스를 막지 않으므로 다시 알림, 채널 소유 확인, user 알림은 그대로 돈다. 확인이 2초 보조 주기로 돌아 실제 대기는 10~12초다. 구조(낮은 우선순위는 미루고 뒤에 온 메시지가 기한을 당긴다)는 AMQ wake의 `hold_low`를 따르고, 10초는 Orai의 값이다(AMQ 기본은 보류 없음). todo의 완료·반려·막힘 회신도 status라 이 대기를 거치지만 알림은 간다. notifier와 채널은 `inbox/new` 목록과 새 파일의 머리말(앞 4KB까지, 본문은 읽지 않는다)만 읽으므로 메시지 소비와 receipt는 역할이 `orai msg inbox <ID>`를 실행할 때만 생긴다. 알림 성공, 큐 적재, 소비, 업무 완료는 모두 다른 상태다.
 
 **다시 알림.** 한 연결은 ID마다 한 번 알리지만, 알린 뒤 3분이 지나도 받지 않은 ID는 한 번만 다시 알린다. 진행 중인 턴이나 확인 대화상자에 묻힌 알림을 사람이 보기 전에 되살리려는 것이다(AMQ `re_ring_after`, 기본 3분). 그 사이에 받았으면 다시 알리지 않고, 두 번째 뒤에는 더 알리지 않는다. 한 번 제한은 연결 안에서만 지킨다. 다시 알린 것은 알린 기록에 `re_ring: true`로 남는다.
 
 **규칙 변경 알림.** `orai setup` 뒤, 역할 실행, SessionStart hook(PATH의 orai가 돈다)에서 실행 중인 역할마다 규칙 버전(orai 버전 + Orai 스킬과 그 역할 지침의 내용 해시)을 `.orai/roles/<역할>.rules.json`의 기록과 비교한다. 다르면 그 역할 메일함에 label `rules-changed`인 passive status를 하나 넣는다(AMQ #2381). 역할별 잠금 아래에서 판정하고, 배달이 실패하면 기록하지 않아 다음에 다시 보낸다. 처음 보는 역할과 새 대화는 기록만 한다. 개발 빌드는 알리지 않는다.
 
-**깨울 필요 없는 메시지.** 머리말에 `notify: passive`(AMQ와 같은 필드·값)가 있는 메시지만 새로 왔으면 알리지 않는다. 받는 쪽이 할 일이 없는 메시지에 턴을 쓰지 않으려는 것이다. 그 ID는 다음에 깨우는 메시지를 알릴 때 같은 `IDs:` 줄에 함께 실린다. passive만 남아 있어도 `orai status`의 새 메시지 수와 `orai inbox`에는 나온다. 머리말을 읽지 못하거나 깨졌거나 4KB를 넘으면 깨우는 메시지로 본다. 같은 ID의 머리말은 한 연결 동안 한 번만 읽는다. Orai가 passive로 보내는 것은 `orai todo accept`의 수락 회신 하나다. 반려·막힘·완료는 보낸 쪽이 행동해야 하므로 깨운다. AMQ가 보낸 passive 메시지도 같은 뜻으로 읽는다.
+**깨울 필요 없는 메시지.** 머리말에 `notify: passive`(AMQ와 같은 필드·값)가 있는 메시지만 새로 왔으면 알리지 않는다. 받는 쪽이 할 일이 없는 메시지에 턴을 쓰지 않으려는 것이다. 그 ID는 다음에 깨우는 메시지를 알릴 때 `상태·답 IDs:` 줄에 함께 실린다. passive만 남아 있어도 `orai status`의 새 메시지 수와 `orai inbox`에는 나온다. 머리말을 읽지 못하거나 깨졌거나 4KB를 넘으면 깨우는 메시지로 본다. 같은 ID의 머리말은 한 연결 동안 한 번만 읽는다. Orai가 passive로 보내는 것은 `orai todo accept`의 수락 회신 하나다. 반려·막힘·완료는 보낸 쪽이 행동해야 하므로 깨운다. AMQ가 보낸 passive 메시지도 같은 뜻으로 읽는다.
 
 | provider | 경로 | 준비 조건 |
 |---|---|---|
@@ -169,7 +179,7 @@ orai run <role>
 
 **user 메일함 데스크톱 알림.** 실행 중인 notifier(알림을 맡은 Claude 채널, Codex notifier)는 매 패스에 `user.notice.lock`을 비차단으로 잡아 보고, 잡은 쪽만 `user` 메일함의 받지 않은 ID 가운데 `user.notice.json`에 없는 것을 "user에게 새 메시지 N건 (보낸 역할)"로 띄운다(macOS `osascript`, Linux `notify-send`가 있을 때, 2초 제한, AMQ `desktopnotice`). 본문과 ID는 담지 않고 passive 메시지는 혼자 알리지 않는다. 알림이 실패하면 `retry_after`(1분)까지 어느 notifier도 다시 띄우지 않는다. 띄운 알림은 `user`의 알린 기록에 provider `<notifier>/desktop`으로 남는다.
 
-**follow-up.** `orai todo|review --follow-up`은 보낸 쪽 메일함 `follow-ups/<요청-ID>.json`에 AMQ와 같은 타이머를 둔다. 채널과 Codex notifier는 대기 ID를 읽기 직전에, `orai inbox`는 받기 직전에 타이머 폴더를 본다. 시한 지난 타이머가 없으면 그것으로 끝이고(메시지를 파싱하지 않는다), 있을 때만 보낸 요청 판정(`orai inbox --open --sent`와 같다)을 읽어 열린 요청이면 label `follow-up`인 알림을 고정 ID로 `inbox/new`에 넣는다. 이미 같은 ID가 있으면 넣지 않으므로 두 프로세스가 같이 처리해도 알림은 하나다. 알림은 보통 메시지처럼 ID만 알린다. 보낸 쪽이 자기에게 넣은 알림은 그 요청의 답으로 세지 않는다.
+**follow-up.** `orai todo|review --follow-up`은 보낸 쪽 메일함 `follow-ups/<요청-ID>.json`에 AMQ와 같은 타이머를 둔다. 채널과 Codex notifier는 대기 ID를 읽기 직전에, `orai inbox`는 받기 직전에 타이머 폴더를 본다. 시한 지난 타이머가 없으면 그것으로 끝이고(메시지를 파싱하지 않는다), 있을 때만 보낸 요청 판정(`orai inbox --open --sent`와 같다)을 읽어 열린 요청이면 label `follow-up`인 알림을 고정 ID로 `inbox/new`에 넣는다. 이미 같은 ID가 있으면 넣지 않으므로 두 프로세스가 같이 처리해도 알림은 하나다. 알림은 보통 메시지처럼 알린다(kind status라 `상태·답` 묶음이다). 보낸 쪽이 자기에게 넣은 알림은 그 요청의 답으로 세지 않는다.
 
 ## 탐색 도구 연동
 
@@ -183,7 +193,7 @@ orai run <role>
 
 **CodeGraph (코드 그래프).** 엔진은 사용자가 설치한 CodeGraph이고, Orai는 운영을 맡는다. 그래프는 checkout마다 따로 둔다(`.codegraph/`). 역할이 자기 worktree에서 고친 파일은 그 checkout에만 있으므로, 프로젝트 폴더의 그래프를 보여 주면 다른 브랜치의 코드를 현재 코드처럼 읽게 된다. 그래서 `orai code init`과 `orai setup`은 프로젝트 폴더와 존재하는 역할 worktree마다 그래프를 만들고, `orai code sync`는 만들어진 것을 모두 갱신한다. 역할 실행 시에는 그 역할의 작업 폴더에 그래프가 있을 때만 MCP 서버 `codegraph`(`codegraph serve --mcp --path <작업 폴더>`)를 프로세스 인자로 주입한다. 그래프가 없으면 주입하지 않는다(서버가 엉뚱한 트리를 만들거나 읽지 않게). 이 서버는 파일 감시로 그래프를 스스로 갱신하므로 세션 중 코드 sync는 Orai가 따로 하지 않는다. Orai는 `codegraph install`을 실행하지 않고 전역 에이전트 설정도 바꾸지 않는다. 사용자가 전역에 같은 이름을 등록해 둔 경우의 우선순위는 provider가 정하며 확인하지 않았다. 진단은 `codegraph status --json`(완성 여부, 미동기화, `reindexRecommended`), 역할 worktree의 그래프 유무와 재색인 권고(`codegraph.worktrees`), (deep 모드에서) 알려진 심볼 조회다. 역할 세션과 주입하는 서버 정의의 `env`에는 `CODEGRAPH_TELEMETRY=0`을 넣는다(`[integrations.codegraph] telemetry = true`면 넣지 않는다). Codex는 MCP 서버에 부모 환경을 모두 넘기지 않으므로 서버 정의에도 넣는다.
 
-**검색과 읽기 (`orai search`, `orai read`).** 에이전트가 쓰는 찾기 입구는 MCP가 아니라 CLI다. 셸 출력은 어느 provider든 모델에 그대로 넘어가지만, MCP 결과는 provider가 일부만 넘길 수 있기 때문이다([호환성](compatibility.md#shelf-결과가-모델에-전달되는-범위)). `orai search`는 문서(shelf), 자기 메일함, 코드 그래프를 소스별로 검색해 상태 줄과 결과를 글로 찍는다. 소스마다 점수 체계가 달라 한 순위로 섞지 않는다. 문서는 기본으로 내장 키워드 검색이 답한다(종료 코드 0). QMD를 켰으면 shelf 서버에 lex+vec 질의를 보내고 결과의 `file`·`line`·`snippet`·`context`를 프로젝트 기준 경로로 바꿔 보여 준다. 서버가 없거나, 꺼졌거나, 다른 프로젝트 것이거나, 실패하면 선언한 묶음의 파일을 직접 키워드로 훑고(`internal/lexical`), 상태 줄에 이유와 고칠 명령을 적고 종료 코드 1로 끝난다. 키워드 검색은 색인 없이 매번 파일을 읽는다. 문서를 Markdown 제목으로 절을 나누고, 낱말마다 묶음 안에서 드문 정도(IDF)로 무게를 준다. 문서 제목·경로·절 제목에 맞으면 본문보다 무겁게, 한 줄에 여러 낱말이 모이면 더 무겁게 센다. 문서마다 가장 나은 절과 그 안의 줄을 결과로 낸다. 낱말 두 개 이하의 질문은 모든 낱말이, 그보다 긴 질문은 묶음에 있는 낱말 무게의 절반 이상이 맞아야 한다. `--also`로 받은 다른 표현은 각각 순위를 매긴 뒤 순위 역수(RRF)로 합친다. 첫 결과가 질문 무게의 60%에 못 미치면 `weak`로 알리고, 어느 문서에도 없는 낱말을 함께 적는다. 서버에는 표현마다 lex+vec 질의를 함께 보낸다. 마지막 `init`·`refresh`·`sync`가 남긴 표식(`.orai/shelf/synced-at`)보다 새 문서가 있으면 색인이 뒤처졌다고 알린다. 메일은 색인하지 않는다. 역할별 메일함을 공유 색인에 넣으면 신원 경계가 흐려지기 때문이다. 역할 세션에서는 그 역할의, 밖에서는 `--as user`일 때 사용자의 받은 메시지(`inbox/cur`)와 보낸 메시지(`outbox/sent`)만 키워드로 찾는다. 받지 않은 메시지(`inbox/new`)는 개수만 알리고 본문은 보이지 않는다. 코드는 검색하는 위치에서 가장 가까운 그래프에 `codegraph query --json`을 묻는다. 검색과 읽기는 상태를 바꾸지 않는다. 메시지를 받지 않고(수신은 `orai inbox`만 한다), 서버를 켜거나 색인을 갱신하지 않는다. `orai read`는 프로젝트 안의 파일 줄 범위나, 이미 받았거나 보낸 메시지를 보여 준다. 받지 않은 메시지 ID는 `orai inbox <ID>`를 안내하고 거부한다. 그래서 "알림은 ID만, 한 번만 수신" 계약이 어느 명령이 먼저 닿든 유지된다. `orai inbox|send|reply`는 `orai msg inbox|send|reply`와 같은 함수이고, 같은 출력을 내는지 계약 테스트가 확인한다.
+**검색과 읽기 (`orai search`, `orai read`).** 에이전트가 쓰는 찾기 입구는 MCP가 아니라 CLI다. 셸 출력은 어느 provider든 모델에 그대로 넘어가지만, MCP 결과는 provider가 일부만 넘길 수 있기 때문이다([호환성](compatibility.md#shelf-결과가-모델에-전달되는-범위)). `orai search`는 문서(shelf), 자기 메일함, 코드 그래프를 소스별로 검색해 상태 줄과 결과를 글로 찍는다. 소스마다 점수 체계가 달라 한 순위로 섞지 않는다. 문서는 기본으로 내장 키워드 검색이 답한다(종료 코드 0). QMD를 켰으면 shelf 서버에 lex+vec 질의를 보내고 결과의 `file`·`line`·`snippet`·`context`를 프로젝트 기준 경로로 바꿔 보여 준다. 서버가 없거나, 꺼졌거나, 다른 프로젝트 것이거나, 실패하면 선언한 묶음의 파일을 직접 키워드로 훑고(`internal/lexical`), 상태 줄에 이유와 고칠 명령을 적고 종료 코드 1로 끝난다. 키워드 검색은 색인 없이 매번 파일을 읽는다. 문서를 Markdown 제목으로 절을 나누고, 낱말마다 묶음 안에서 드문 정도(IDF)로 무게를 준다. 문서 제목·경로·절 제목에 맞으면 본문보다 무겁게, 한 줄에 여러 낱말이 모이면 더 무겁게 센다. 문서마다 가장 나은 절과 그 안의 줄을 결과로 낸다. 낱말 두 개 이하의 질문은 모든 낱말이, 그보다 긴 질문은 묶음에 있는 낱말 무게의 절반 이상이 맞아야 한다. `--also`로 받은 다른 표현은 각각 순위를 매긴 뒤 순위 역수(RRF)로 합친다. 첫 결과가 질문 무게의 60%에 못 미치면 `weak`로 알리고, 어느 문서에도 없는 낱말을 함께 적는다. 서버에는 표현마다 lex+vec 질의를 함께 보낸다. 마지막 `init`·`refresh`·`sync`가 남긴 표식(`.orai/shelf/synced-at`)보다 새 문서가 있으면 색인이 뒤처졌다고 알린다. 메일은 색인하지 않는다. 역할별 메일함을 공유 색인에 넣으면 신원 경계가 흐려지기 때문이다. 역할 세션에서는 그 역할의, 밖에서는 `--as user`일 때 사용자의 받은 메시지(`inbox/cur`)와 보낸 메시지(`outbox/sent`)만 키워드로 찾는다. 받지 않은 메시지(`inbox/new`)는 개수만 알리고 본문은 보이지 않는다. 코드는 검색하는 위치에서 가장 가까운 그래프에 `codegraph query --json`을 묻는다. 검색과 읽기는 상태를 바꾸지 않는다. 메시지를 받지 않고(수신은 `orai inbox`만 한다), 서버를 켜거나 색인을 갱신하지 않는다. `orai read`는 프로젝트 안의 파일 줄 범위나, 이미 받았거나 보낸 메시지를 보여 준다. 받지 않은 메시지 ID는 `orai inbox <ID>`를 안내하고 거부한다. 그래서 "알림은 본문 없이, 한 번만 수신" 계약이 어느 명령이 먼저 닿든 유지된다. `orai inbox|send|reply`는 `orai msg inbox|send|reply`와 같은 함수이고, 같은 출력을 내는지 계약 테스트가 확인한다.
 
 **역할 세션 중 문서 자동 sync.** QMD를 쓰는 프로젝트에서만 동작한다. 역할 세션이 떠 있는 동안 런처가 3초마다 shelf 묶음의 문서 목록과 수정 시각을 확인하다가, 문서가 바뀌고 3초간 조용하면 `orai shelf sync`와 같은 동작을 실행한다(꺼진 서버도 켠다). 세션 시작 때 표식보다 새 문서가 있으면 한 번 따라잡는다. 출력은 터미널이 아니라 `.orai/shelf/autosync.log`로 간다. 만들어지지 않은 shelf는 만들지 않는다. 역할이 여럿 떠 있어도 확인은 `.orai/shelf/autosync.lock`(flock)을 잡은 호스트 하나만 하고, 나머지는 주기마다 잠금을 시도해 그 호스트가 끝나면 넘겨받는다(이슈 #44). 확인 주기마다 `autosync` 설정을 다시 읽어 떠 있는 세션도 끄고 켠다(#47). sync 자체는 shelf 명령의 잠금이 순서를 정하고, 다른 sync가 이미 반영한 변경은 표식으로 알아보고 건너뛴다. 확인 대상은 묶음 패턴에 맞고 QMD가 색인하며 git이 무시하지 않는 문서다(`git ls-files --cached --others --exclude-standard`, git 밖이면 QMD가 건너뛰는 폴더를 뺀 탐색). 파일 변경 감시(fsnotify)를 쓰지 않는 이유: macOS kqueue는 감시 폴더의 파일마다 파일 핸들을 하나씩 열어, 큰 저장소에서 시스템 파일 표를 채웠다(이슈 #36). 확인은 끝나면 핸들을 남기지 않는다.
 

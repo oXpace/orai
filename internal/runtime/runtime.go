@@ -757,7 +757,7 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 				_, _ = work.PromoteFollowUps(root, role.Name, time.Now())
 				return root.Pending(role.Name)
 			}, Queue: providers.CodexQueue(env),
-			Passive: func(id string) bool { return root.Passive(role.Name, id) },
+			Header: func(id string) mail.Head { return root.Head(role.Name, id) },
 			UserNotice: &providers.UserNotice{Files: p.RoleFiles(config.UserHandle), Provider: "codex", Nonce: nonce,
 				Pending: func() ([]string, error) { return root.Pending(config.UserHandle) },
 				Passive: func(id string) bool { return root.Passive(config.UserHandle, id) },

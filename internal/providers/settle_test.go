@@ -34,11 +34,3 @@ func TestFreshWaitsForMessagesArrivingTogether(t *testing.T) {
 		t.Fatalf("nothing new: %v", fresh)
 	}
 }
-
-// 시나리오: 알림은 짧은 ID를 싣는다
-func TestNoticeCarriesShortIDs(t *testing.T) {
-	got := Notice([]string{"2026-12-01T01-09-57.577Z_pid21786_ff12ab34", "2026-12-01T01-09-58.000Z_pid2_0a000000"})
-	if got != NoticePrefix+"ff12ab34, 0a000000" { // arrival order, not the short IDs sorted
-		t.Fatalf("notice %q", got)
-	}
-}

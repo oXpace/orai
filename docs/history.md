@@ -332,6 +332,15 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - `TestRunningRolesHearOnceWhenRulesChange`는 root에서 0500 폴더에도 쓸 수 있어 배달 실패를 만들지 못했다. root면 그 부분만 건너뛴다.
 - 스킬: job(`detach --log`, detach한 프로세스는 `job show`의 pid로 끝냄, `waiting:` 줄), 진단 복구 표(`role.<역할>.env`, `orai.version`, 오래 잡힌 자리), 역할 흐름을 결정 A(2026-12-13)대로 "예시 흐름"으로, `rules-changed`를 받으면 다시 읽기.
 
+## 알림 묶음 (2026-12-15)
+
+사용자 보고(2026-12-15): todo 진행 회신이 잦아 역할이 새 todo를 놓친다. 원인: 알림은 `IDs:` 한 줄에 도착 순서로 ID만 싣고 1초만 모은다. Claude 채널은 바쁠 때 온 알림을 다음 턴에 묶어 넘기고 Codex queue는 스레드가 쉴 때만 턴을 시작해, 턴 끝에 요청과 상태 회신 ID가 섞인 한 줄이 온다. 결정(사용자 선택지 C): 알림 묶음 정리. Stop hook이나 todo를 깨우지 않게 바꾸는 일은 하지 않는다. change `group-notices-by-kind`.
+
+- 근거는 AMQ v0.273.0(`c8b87b3`, upstream 클론): `buildNotificationText`는 개수와 보낸 사람별 개수를 싣는다. wake의 `hold_normal`·`hold_low`는 우선순위별로 첫 알림을 미루고 뒤에 온 메시지가 기한을 당긴다(기본 0, 문서 예시 5분·30분). debounce 기본 250ms. Orai는 보낸 사람 대신 kind로 묶고, 상태·답만 있을 때 10초 모은다. 10초는 Orai의 값이다.
+- kind는 passive 판정이 이미 읽던 머리말 4KB에서 함께 얻는다(`mail.Root.Head`). 본문은 읽지 않는다.
+- 대기는 notifier 상태의 시각으로 하고 확인 패스를 막지 않는다. `Fresh` 안에서 잠들면 채널 소유 확인·user 알림·다시 알림·종료가 그동안 멈추고, passive만 남아도 매 패스가 막히기 때문이다.
+- 검증: fake·fixture 계약 테스트(문구, 요청 우선 순서, 상태만일 때 대기와 요청이 오면 바로 알림, 깨진 머리말은 기타로 바로 알림, 머리말만 읽음, Claude 채널 대기). 실제 Codex·Claude 역할 세션에서의 동작과 에이전트가 요청을 덜 놓치는지는 미검증이다.
+
 ## 검증 기록
 
 ### 2026-12-14, 0.13.2 (macOS)

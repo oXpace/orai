@@ -33,8 +33,8 @@ type Channel struct {
 	StateDir             string
 	Pending              func() ([]string, error)
 	Watch                func(ctx context.Context, wake func()) error
-	// Passive reports whether a pending ID carries notify: passive (nil: none does).
-	Passive func(id string) bool
+	// Header reads a pending ID's kind and notify (nil: none is passive, all are 기타).
+	Header func(id string) mail.Head
 	// UserNotice, when set, shows the user mailbox's new mail on the desktop; only the
 	// channel that notifies for its role runs it.
 	UserNotice *providers.UserNotice
@@ -82,8 +82,13 @@ func FromEnv(version string) (*Channel, error) {
 			_, _ = work.PromoteFollowUps(root, role, time.Now())
 			return root.Pending(role)
 		},
-		Watch:   func(ctx context.Context, wake func()) error { return root.Watch(ctx, role, Fallback, wake) },
-		Passive: func(id string) bool { return root != "" && root.Passive(role, id) },
+		Watch: func(ctx context.Context, wake func()) error { return root.Watch(ctx, role, Fallback, wake) },
+		Header: func(id string) mail.Head {
+			if root == "" {
+				return mail.Head{}
+			}
+			return root.Head(role, id)
+		},
 		UserNotice: &providers.UserNotice{Files: state.RoleFiles{Dir: dir, Role: config.UserHandle}, Provider: "claude", Nonce: nonce,
 			Pending: func() ([]string, error) { return root.Pending(config.UserHandle) },
 			Passive: func(id string) bool { return root.Passive(config.UserHandle, id) },
@@ -362,8 +367,10 @@ func (c *Channel) dispatch(line []byte) {
 
 func (c *Channel) poll(ctx context.Context) {
 	announced := map[string]bool{}
-	passive := providers.CachedPassive(c.Passive)
+	head := providers.CachedHead(c.Header)
+	passive, group := providers.Checks(head)
 	var reRing providers.ReRing
+	var hold providers.ReplyHold
 	for {
 		select {
 		case <-ctx.Done():
@@ -398,9 +405,12 @@ func (c *Channel) poll(ctx context.Context) {
 		}
 		// Passive messages alone start no turn; they ride along with the next one that does.
 		announce := providers.Wakes(fresh, passive)
+		if !hold.Due(announce, group, time.Now()) {
+			announce = nil // only replies so far: they wait for SettleReplies or a request
+		}
 		if len(announce) > 0 {
 			c.emit(map[string]any{"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": map[string]any{
-				"content": providers.ChannelNotice(announce),
+				"content": providers.ChannelNotice(announce, head),
 				"meta":    map[string]any{"source": "orai", "role": c.Role, "pending_count": strconv.Itoa(len(ids))},
 			}})
 			providers.Ledger(c.files(), "claude", c.Nonce, announce, time.Now())
@@ -408,7 +418,7 @@ func (c *Channel) poll(ctx context.Context) {
 		} else if again := reRing.Due(ids, time.Now()); len(again) > 0 {
 			// Still unreceived long after its notice (a turn buried it): once more.
 			c.emit(map[string]any{"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": map[string]any{
-				"content": providers.ChannelNotice(again),
+				"content": providers.ChannelNotice(again, head),
 				"meta":    map[string]any{"source": "orai", "role": c.Role, "pending_count": strconv.Itoa(len(ids))},
 			}})
 			providers.LedgerReRing(c.files(), "claude", c.Nonce, again, time.Now())
