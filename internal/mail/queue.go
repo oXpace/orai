@@ -200,6 +200,7 @@ func (r Root) Send(from string, to []string, body string, opt SendOptions) (Send
 	if err := r.requireHandles(append([]string{from}, to...)...); err != nil {
 		return SendResult{}, err
 	}
+	warnSecrets(body)
 	thread := opt.Thread
 	if thread == "" {
 		if len(to) != 1 {

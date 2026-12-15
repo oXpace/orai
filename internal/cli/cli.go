@@ -440,6 +440,8 @@ func init() {
 
 // Main runs the CLI and returns the process exit code.
 func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	mail.SecretWarnings = stderr
+	defer func() { mail.SecretWarnings = nil }()
 	code, err := dispatch(argv, stdin, stdout, stderr)
 	if err == nil {
 		return code
