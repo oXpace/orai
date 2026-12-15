@@ -1538,6 +1538,21 @@ func TestALinkedSkillFolderIsNotWrittenThrough(t *testing.T) {
 	if data, _ := os.ReadFile(old); !strings.Contains(string(data), "an older release") {
 		t.Fatal("the linked skill changed")
 	}
+	if c := scaffold.Diagnose(root); c.Status != "degraded" || !strings.Contains(c.Reason, "links to "+cache) || !strings.Contains(c.NextAction, "mise skills") {
+		t.Fatalf("doctor on an older linked skill: %+v", c)
+	}
+	if _, notes, err := scaffold.Plan(root, scaffold.Options{}); err != nil || !strings.Contains(strings.Join(notes, "\n"), "writes nothing through the link") {
+		t.Fatalf("setup must say it leaves the link: %v %v", notes, err)
+	}
+	// The link brings this Orai's skill: doctor is content.
+	for _, file := range scaffold.SkillFiles {
+		path := filepath.Join(cache, strings.TrimPrefix(file.Rel, scaffold.SkillDir+"/"))
+		_ = os.MkdirAll(filepath.Dir(path), 0o755)
+		_ = os.Remove(path)
+		if err := os.WriteFile(path, []byte(scaffold.Template(file.Template)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if c := scaffold.Diagnose(root); c.Status != "healthy" || !strings.Contains(c.Reason, "managed outside Orai") {
 		t.Fatalf("doctor: %+v", c)
 	}

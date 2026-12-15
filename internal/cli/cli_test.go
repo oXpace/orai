@@ -860,3 +860,24 @@ func TestSetupApplyUsage(t *testing.T) {
 		t.Fatalf("role session: %+v", r)
 	}
 }
+
+// A Stop hook that exits 2 keeps Claude from ending the turn, so the turn hooks never
+// fail, not even on a broken orai.toml; SessionStart still reports the problem.
+func TestTurnHooksNeverFail(t *testing.T) {
+	clearEnv(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "orai.toml"), []byte("schema = ["), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ORAI_PROJECT", dir)
+	t.Setenv("ORAI_ROLE", "dev")
+	t.Setenv("ORAI_RUN_NONCE", "n1")
+	for _, name := range []string{"Stop", "Interrupt", "StopFailure"} {
+		if r := run(`{"hook_event_name":"`+name+`","session_id":"x"}`, "_capture"); r.code != 0 || r.errOut != "" {
+			t.Fatalf("%s: %+v", name, r)
+		}
+	}
+	if r := run(`{"hook_event_name":"SessionStart","session_id":"x"}`, "_capture"); r.code == 0 {
+		t.Fatalf("SessionStart: %+v", r)
+	}
+}

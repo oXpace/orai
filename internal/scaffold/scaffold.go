@@ -88,6 +88,19 @@ func LinkedSkill(root string) (string, bool) {
 	return target, true
 }
 
+// StaleLinkedSkill lists the skill files that, read through a linked SkillDir, are not
+// what this Orai generates.
+func StaleLinkedSkill(root string) []string {
+	var stale []string
+	for _, file := range SkillFiles {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file.Rel)))
+		if err != nil || string(data) != Template(file.Template) {
+			stale = append(stale, file.Rel)
+		}
+	}
+	return stale
+}
+
 // RetiredSkillFiles are skill files an older Orai generated and this one no longer
 // does: the OpenSpec workflow copy and its notice (OpenSpec's own skills own those
 // steps now). setup moves them into its backup when they still carry the mark.
@@ -915,7 +928,14 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 		}
 	}
 
-	_, linked := LinkedSkill(root)
+	target, linked := LinkedSkill(root)
+	if linked {
+		note := SkillDir + " links to " + target + "; Orai writes nothing through the link"
+		if stale := StaleLinkedSkill(root); len(stale) > 0 {
+			note += ", and " + strings.Join(stale, ", ") + " differ from this Orai's: update the skill where the link is managed (for mise skills, `mise skills upgrade` then `mise skills sync`)"
+		}
+		notes = append(notes, note)
+	}
 	for _, file := range SkillFiles {
 		if linked {
 			break

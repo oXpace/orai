@@ -7,7 +7,7 @@ mise 2026.12(`[skills]`, `mise skills sync`, 아직 experimental)는 스킬을 `
 ## What Changes
 
 - `.agents/skills/orai`가 심볼릭 링크면 setup은 스킬 파일을 쓰거나 옮기지 않는다.
-- doctor `guidance`는 그 경우 healthy로 두고, 링크 대상과 Orai가 쓰지 않는다는 것을 이유에 적는다.
+- setup은 링크에 쓰지 않았다고 안내한다. doctor `guidance`는 링크를 따라 읽어 이 버전의 스킬과 다르면 degraded와 링크를 관리하는 쪽의 갱신(`mise skills upgrade`·`sync`)을, 같으면 healthy와 링크 대상을 보인다.
 
 ## Capabilities
 
