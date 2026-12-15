@@ -656,35 +656,73 @@ func descendantGroups(root int) []int {
 	return groups
 }
 
+// lsofHolders lists the pids that have path open (lsof -t). ok is false when lsof could
+// not say: it is missing or failed with output of its own. lsof exits 1 with no output
+// when nothing has the file open.
+var lsofHolders = func(path string) (pids []int, ok bool) {
+	out, err := exec.Command("lsof", "-t", path).Output()
+	var exit *exec.ExitError
+	if err != nil && !(errors.As(err, &exit) && len(strings.TrimSpace(string(out))) == 0 && len(exit.Stderr) == 0) {
+		return nil, false
+	}
+	for _, field := range strings.Fields(string(out)) {
+		var pid int
+		if _, err := fmt.Sscan(field, &pid); err == nil {
+			pids = append(pids, pid)
+		}
+	}
+	return pids, true
+}
+
+// others is the pids holding path that are not the Orai of a job under way (or in its
+// group): those open the slot only to wait on it.
+func others(p *project.Project, path string) (pids []int, table map[int][2]int, ok bool) {
+	all, ok := lsofHolders(path)
+	if !ok {
+		return nil, nil, false
+	}
+	table = processes()
+	skip := oraiPIDs(p)
+	for pid := range skip {
+		if g := table[pid][1]; g > 1 {
+			skip[-g] = true
+		}
+	}
+	for _, pid := range all {
+		if !skip[pid] && !skip[-table[pid][1]] {
+			pids = append(pids, pid)
+		}
+	}
+	return pids, table, true
+}
+
 // holders is the process groups of what holds the lock at path, by lsof where there is
 // one: a job's task outlives its Orai and mise, and only the slot it inherited leads
 // to it. The Orai of a job under way and its group are left alone: it opens the slot
 // only to wait on it.
 func holders(p *project.Project, path string) []int {
-	out, err := exec.Command("lsof", "-t", path).Output()
-	if err != nil {
-		return nil
-	}
-	table := processes()
-	seen := oraiPIDs(p)
-	for pid := range seen {
-		if g := table[pid][1]; g > 1 {
-			seen[-g] = true
-		}
-	}
+	pids, table, _ := others(p, path)
+	seen := map[int]bool{}
 	var groups []int
-	for _, field := range strings.Fields(string(out)) {
-		var pid int
-		if _, err := fmt.Sscan(field, &pid); err != nil || seen[pid] {
-			continue
-		}
-		seen[pid] = true
-		if g := table[pid][1]; g > 1 && !seen[-g] {
-			seen[-g] = true
+	for _, pid := range pids {
+		if g := table[pid][1]; g > 1 && !seen[g] {
+			seen[g] = true
 			groups = append(groups, g)
 		}
 	}
 	return groups
+}
+
+// heldByOthers reports whether the slot at path is held by something other than the Orai
+// of a job under way. A waiting job takes the slot the moment its holder lets go and
+// writes its own ID only after, so "locked and still naming the old job" alone does not
+// mean the old job holds it. When lsof cannot say, the lock alone decides.
+func heldByOthers(p *project.Project, path string) bool {
+	if !held(path) {
+		return false
+	}
+	pids, _, ok := others(p, path)
+	return !ok || len(pids) > 0
 }
 
 // summarize runs the project's summary task on a finished job, within SummaryTimeout.
@@ -908,9 +946,16 @@ func Cancel(p *project.Project, id string, out io.Writer) (View, error) {
 	if r, err = Load(p, id); err != nil {
 		return View{}, err
 	}
-	v := view(p, r, snapshots{})
+	path := SlotPath(p, r)
+	// stuck reads the job again and keeps LockHeld only while something other than a
+	// waiting job's Orai holds the slot.
+	stuck := func() View {
+		v := view(p, r, snapshots{})
+		v.LockHeld = v.LockHeld && heldByOthers(p, path)
+		return v
+	}
+	v := stuck()
 	if v.LockHeld && !held(aliveLock(p, id)) {
-		path := SlotPath(p, r)
 		groups := holders(p, path)
 		if r.PGID > 0 {
 			groups = append(groups, r.PGID)
@@ -922,14 +967,14 @@ func Cancel(p *project.Project, id string, out io.Writer) (View, error) {
 			}
 		}
 		signal(syscall.SIGTERM)
-		for wait := Now().Add(KillGrace); v.LockHeld && Now().Before(wait); v = view(p, r, snapshots{}) {
+		for wait := Now().Add(KillGrace); v.LockHeld && Now().Before(wait); v = stuck() {
 			time.Sleep(Poll)
 		}
 		if v.LockHeld {
 			groups = append(groups, holders(p, path)...)
 			signal(syscall.SIGKILL)
 			time.Sleep(Poll)
-			v = view(p, r, snapshots{})
+			v = stuck()
 		}
 	}
 	if r.Status == Running || r.Status == Waiting {
@@ -938,7 +983,7 @@ func Cancel(p *project.Project, id string, out io.Writer) (View, error) {
 		if err := write(p, r); err != nil {
 			return v, err
 		}
-		v = view(p, r, snapshots{})
+		v = stuck()
 	}
 	return v, nil
 }

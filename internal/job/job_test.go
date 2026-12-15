@@ -539,6 +539,41 @@ func TestCancelOfAnAbandonedSlotSparesTheWaiter(t *testing.T) {
 	}
 }
 
+// A waiting job takes the slot the moment the abandoned task lets go, and writes its own
+// ID only after. Cancel reading in that gap sees the old ID on a locked slot; the lock is
+// the waiter's, so the old job no longer holds it.
+func TestCancelSeesTheWaiterTakeTheSlotBeforeItsID(t *testing.T) {
+	l := newLab(t, true)
+	ghost := "2026-11-30T00-00-00.000Z_pid1_0badc0de"
+	if err := write(l.p, &Record{Schema: 1, ID: ghost, Task: "ghost", Status: Running, Cwd: l.p.Root,
+		Worktree: l.p.Root, DeadlineAt: stamp(time.Now().Add(time.Hour))}); err != nil {
+		t.Fatal(err)
+	}
+	// This process is the waiter: a job under way whose Orai has just locked the slot.
+	f, err := openLock(runLock(l.p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if ok, err := tryLock(f); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	f.WriteAt([]byte(ghost+"\n"), 0)
+	var out bytes.Buffer
+	v, err := Cancel(l.p, ghost, &out)
+	if err != nil || v.Status != Cancelled || v.LockHeld {
+		t.Fatalf("the waiter's lock was taken for the ghost's: %+v %v %q", v, err, out.String())
+	}
+
+	// When lsof cannot say who holds the slot, the lock alone decides, as before.
+	old := lsofHolders
+	lsofHolders = func(string) ([]int, bool) { return nil, false }
+	t.Cleanup(func() { lsofHolders = old })
+	if !heldByOthers(l.p, runLock(l.p)) {
+		t.Fatal("without lsof a held slot must count as held")
+	}
+}
+
 // waitRunning waits until some job holds the slot and runs, instead of guessing how
 // long starting takes on a slow machine.
 func waitRunning(t *testing.T, l lab) {
