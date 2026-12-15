@@ -246,3 +246,69 @@ func TestProcessStoppedReadsAStoppedProcess(t *testing.T) {
 		t.Fatal("missing process reported stopped")
 	}
 }
+
+// Contract tests for show-cut-claude-turns (openspec role-sessions).
+
+func devHook(t *testing.T, f fixture, event map[string]string) {
+	t.Helper()
+	t.Setenv("ORAI_ROLE", "dev")
+	t.Setenv("ORAI_RUN_NONCE", "n1")
+	value := map[string]string{"cwd": f.p.Root, "session_id": sid}
+	for k, v := range event {
+		value[k] = v
+	}
+	data, _ := json.Marshal(value)
+	var out bytes.Buffer
+	if err := Capture(f.p, bytes.NewReader(data), &out); err != nil || out.Len() != 0 {
+		t.Fatalf("%v: out %q err %v", event, out.String(), err)
+	}
+}
+
+// Scenario: 사람이 Esc로 끊었다 / 다음 턴이 정상으로 끝났다 / API 오류
+func TestStatusShowsACutClaudeTurnUntilTheNextTurnEnds(t *testing.T) {
+	f := newFixture(t)
+	runningDev(t, f)
+	channelState(t, f, nil)
+	devHook(t, f, map[string]string{"hook_event_name": "Interrupt", "source": "user", "reason": "stop", "via": "terminal"})
+	if got := devTable(t, f); !strings.Contains(got, "마지막 턴 끊김 (user, stop, terminal · ") {
+		t.Fatalf("table:\n%s", got)
+	}
+	cut, _ := devJSON(t, f)["turn_cut"].(map[string]any)
+	if cut["event"] != "Interrupt" || cut["source"] != "user" || cut["via"] != "terminal" {
+		t.Fatalf("json: %v", cut)
+	}
+	devHook(t, f, map[string]string{"hook_event_name": "Stop"})
+	if got := devTable(t, f); strings.Contains(got, "마지막 턴") || devJSON(t, f)["turn_cut"] != nil {
+		t.Fatalf("the next turn ended normally:\n%s", got)
+	}
+	devHook(t, f, map[string]string{"hook_event_name": "StopFailure", "error": "server_error"})
+	if got := devTable(t, f); !strings.Contains(got, "마지막 턴 실패 (server_error · ") {
+		t.Fatalf("table:\n%s", got)
+	}
+}
+
+// Scenario: 다른 세션의 기록 (and hooks of other runs, subagents and sessions change nothing)
+func TestCutTurnsOfOtherSessionsAreIgnored(t *testing.T) {
+	f := newFixture(t)
+	runningDev(t, f)
+	channelState(t, f, nil)
+	devHook(t, f, map[string]string{"hook_event_name": "Interrupt", "source": "user", "session_id": otherSID})
+	devHook(t, f, map[string]string{"hook_event_name": "Interrupt", "source": "user", "agent_id": "a1"})
+	t.Setenv("ORAI_RUN_NONCE", "old-run")
+	if err := Capture(f.p, strings.NewReader(`{"hook_event_name":"StopFailure","session_id":"`+sid+`"}`), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f.p.RoleFiles("dev").Turn()); !os.IsNotExist(err) {
+		t.Fatalf("recorded: %v", err)
+	}
+	// A record of the session before /clear is not shown.
+	devHook(t, f, map[string]string{"hook_event_name": "Interrupt", "source": "user"})
+	st, _ := state.ReadJSON(f.p.RoleFiles("dev").State())
+	st["session_id"] = otherSID
+	if err := state.WriteJSON(f.p.RoleFiles("dev").State(), st); err != nil {
+		t.Fatal(err)
+	}
+	if got := devTable(t, f); strings.Contains(got, "마지막 턴") {
+		t.Fatalf("table:\n%s", got)
+	}
+}

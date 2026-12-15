@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -293,5 +294,27 @@ func TestReRingOffAtZero(t *testing.T) {
 	r.Announced([]string{"a"}, time.Now().Add(-time.Hour))
 	if due := r.Due([]string{"a"}, time.Now()); len(due) != 0 {
 		t.Fatalf("due %v", due)
+	}
+}
+
+// Scenario: 사람이 Esc로 끊었다 (Claude settings carry the turn hooks)
+func TestClaudeSettingsCarryTheTurnHooks(t *testing.T) {
+	args, _ := ClaudeArgs(config.Role{Name: "dev"}, "", "id", "prompt", "hook cmd", "/root", nil, "p/dev", []string{"orai", "_channel"})
+	var settings struct {
+		Hooks map[string][]struct {
+			Hooks []struct{ Command string } `json:"hooks"`
+		} `json:"hooks"`
+	}
+	for i, a := range args {
+		if a == "--settings" {
+			if err := json.Unmarshal([]byte(args[i+1]), &settings); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, event := range []string{"SessionStart", "Interrupt", "StopFailure", "Stop"} {
+		if h := settings.Hooks[event]; len(h) != 1 || h[0].Hooks[0].Command != "hook cmd" {
+			t.Fatalf("%s: %+v", event, settings.Hooks)
+		}
 	}
 }

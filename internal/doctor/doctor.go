@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -214,6 +215,26 @@ func Output(argv ...string) (string, error) {
 
 var semver = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
+// ClaudeTurnHooks is the first Claude Code with the Interrupt hook role sessions use.
+const ClaudeTurnHooks = "2.1.335"
+
+// AtLeast compares dotted versions numerically; an unreadable version passes, since
+// nothing then says it is too old.
+func AtLeast(version, min string) bool {
+	if !semver.MatchString(version) {
+		return true
+	}
+	a, b := strings.Split(semver.FindString(version), "."), strings.Split(min, ".")
+	for i := range b {
+		x, _ := strconv.Atoi(a[i])
+		y, _ := strconv.Atoi(b[i])
+		if x != y {
+			return x > y
+		}
+	}
+	return true
+}
+
 func VersionOf(binary string) string {
 	out, _ := Output(binary, "--version")
 	return semver.FindString(out)
@@ -296,18 +317,27 @@ func claudeSignedIn(text string) bool {
 func ToolChecks(providers map[string]bool) []Check {
 	var checks []Check
 	if providers["codex"] {
-		checks = append(checks, Tool("tool.codex", "codex", true, []Requirement{
+		codex := Tool("tool.codex", "codex", true, []Requirement{
 			{[]string{"codex", "queue", "--help"}, []string{"--thread", "--message"}},
 			{[]string{"codex", "resume", "--help"}, []string{"SESSION_ID"}},
 			{[]string{"codex", "--help"}, []string{"--add-dir"}},
-		}, InstallCodex, "SessionStart hook trust is confirmed by Codex at launch (/hooks)."))
+		}, InstallCodex, "SessionStart hook trust is confirmed by Codex at launch (/hooks).")
+		if codex.Status != Healthy && !strings.Contains(codex.Reason, "not on PATH") {
+			codex.NextAction += "; `codex doctor` checks Codex's own install, login and config"
+		}
+		checks = append(checks, codex)
 		checks = append(checks, Account("account.codex", []string{"codex", "login", "status"},
 			func(t string) bool { return strings.Contains(t, "Logged in") }, "codex login"))
 	}
 	if providers["claude"] {
-		checks = append(checks, Tool("tool.claude", "claude", true, []Requirement{
+		claude := Tool("tool.claude", "claude", true, []Requirement{
 			{[]string{"claude", "--help"}, []string{"--session-id", "--resume", "--settings", "--mcp-config", "--name", "--effort", "--add-dir"}},
-		}, InstallClaude, "Development channel consent is hidden from --help; Claude asks at launch."))
+		}, InstallClaude, "Development channel consent is hidden from --help; Claude asks at launch.")
+		if v, _ := claude.Detail["version"].(string); claude.Status == Healthy && !AtLeast(v, ClaudeTurnHooks) {
+			claude.Status, claude.Reason = Degraded, "Claude Code "+v+" has no Interrupt hook: orai status cannot show cut turns, and the role warns of an unknown hook at launch"
+			claude.NextAction = "Upgrade Claude Code to " + ClaudeTurnHooks + " or later (`claude update`)"
+		}
+		checks = append(checks, claude)
 		checks = append(checks, Account("account.claude", []string{"claude", "auth", "status"}, claudeSignedIn, "claude auth login"))
 	}
 	return checks

@@ -39,7 +39,7 @@ func stateFiles(p *project.Project, role string) []string {
 }
 
 func recordFiles(f state.RoleFiles) []string {
-	return []string{f.Notified(), f.Notified() + ".1", f.Hook()}
+	return []string{f.Notified(), f.Notified() + ".1", f.Hook(), f.Turn()}
 }
 
 // isRecord reports a record file: a rename keeps the new name's own instead of refusing.
