@@ -59,3 +59,14 @@ func TestInstallHintsAreCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestAtLeastComparesNumerically(t *testing.T) {
+	for _, c := range []struct {
+		v    string
+		want bool
+	}{{"2.1.347", true}, {"2.1.335", true}, {"2.1.99", false}, {"2.1.334", false}, {"3.0.0", true}, {"", true}} {
+		if got := AtLeast(c.v, ClaudeTurnHooks); got != c.want {
+			t.Errorf("%q: %v", c.v, got)
+		}
+	}
+}

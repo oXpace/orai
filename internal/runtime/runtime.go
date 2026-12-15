@@ -334,7 +334,15 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 	}
 	// Provider hooks also run inside subagents (Claude Code marks them with agent_id); they
 	// are not the role's conversation.
-	if str(event, "hook_event_name") != "SessionStart" || str(event, "agent_id") != "" {
+	if str(event, "agent_id") != "" {
+		return nil
+	}
+	switch str(event, "hook_event_name") {
+	case "Interrupt", "StopFailure", "Stop":
+		recordTurn(p.RoleFiles(roleName), nonce, event)
+		return nil
+	case "SessionStart":
+	default:
 		return nil
 	}
 	role, ok := p.Config.Roles[roleName]
@@ -400,6 +408,52 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 		"hookEventName": "SessionStart", "additionalContext": restored}})
 	_, err = fmt.Fprintln(out, string(data))
 	return err
+}
+
+// recordTurn keeps how the role's last turn was cut (Interrupt, StopFailure) and clears
+// it when a later turn ends normally (Stop). Only the current run's recorded session
+// counts; anything else is ignored without an error, as Claude would show one at every
+// turn end.
+func recordTurn(files state.RoleFiles, nonce string, event map[string]any) {
+	current, _ := state.ReadJSON(files.State())
+	sid, err := CanonicalUUID(str(event, "session_id"))
+	if current == nil || err != nil || str(current, "nonce") != nonce || str(current, "status") != "running" ||
+		str(current, "session_id") != sid {
+		return
+	}
+	name := str(event, "hook_event_name")
+	if name == "Stop" {
+		_ = os.Remove(files.Turn())
+		return
+	}
+	cut := map[string]any{"event": name, "session_id": sid, "at": float64(time.Now().Unix())}
+	for _, key := range []string{"source", "reason", "via", "error"} {
+		if v := str(event, key); v != "" {
+			cut[key] = v
+		}
+	}
+	_ = state.WriteJSON(files.Turn(), cut)
+}
+
+// TurnCut is the role's last cut Claude turn, with the hook's values as given.
+type TurnCut struct {
+	Event  string    `json:"event"`
+	At     time.Time `json:"at"`
+	Source string    `json:"source,omitempty"`
+	Reason string    `json:"reason,omitempty"`
+	Via    string    `json:"via,omitempty"`
+	Error  string    `json:"error,omitempty"`
+}
+
+// turnCut reads the role's cut turn when it is of sessionID.
+func turnCut(files state.RoleFiles, sessionID any) *TurnCut {
+	value, _ := state.ReadJSON(files.Turn())
+	at, ok := value["at"].(float64)
+	if !ok || value["session_id"] != sessionID {
+		return nil
+	}
+	return &TurnCut{Event: str(value, "event"), At: time.Unix(int64(at), 0), Source: str(value, "source"),
+		Reason: str(value, "reason"), Via: str(value, "via"), Error: str(value, "error")}
 }
 
 // insidePath reports whether dir is root or a folder under it, comparing both with
@@ -847,6 +901,9 @@ type RoleStatus struct {
 	NotifiedPending  int         `json:"notified_pending,omitempty"`
 	OldestNotifiedAt float64     `json:"oldest_notified_at,omitempty"`
 	StandbyChannels  []int       `json:"standby_channels,omitempty"`
+	// TurnCut is how the current session's last turn was cut (Claude roles; absent once a
+	// later turn ends normally).
+	TurnCut *TurnCut `json:"turn_cut,omitempty"`
 
 	// Whether the delivery record, and so LastError, is of the current run. Not in the JSON.
 	deliveryOfThisRun bool
@@ -949,6 +1006,7 @@ func roleStatus(p *project.Project, role config.Role, work progressCache) RoleSt
 		}
 	}
 	if active && role.Provider == "claude" {
+		item.TurnCut = turnCut(files, current["session_id"])
 		item.StandbyChannels = standbyChannels(files)
 		if len(item.StandbyChannels) > 0 {
 			item.DeliveryReady = false

@@ -345,6 +345,23 @@ func notifyNotes(item RoleStatus, now time.Time) string {
 		minutes := int(now.Sub(time.Unix(int64(item.OldestNotifiedAt), 0)).Minutes())
 		notes += fmt.Sprintf(" · 알렸지만 받지 않음 %d건 (가장 오래된 것 %d분 전)", item.NotifiedPending, minutes)
 	}
+	if c := item.TurnCut; c != nil {
+		what, values := "끊김", []string{c.Source, c.Reason, c.Via}
+		if c.Event == "StopFailure" {
+			what, values = "실패", []string{c.Error}
+		}
+		var shown []string
+		for _, v := range values {
+			if v != "" {
+				shown = append(shown, v)
+			}
+		}
+		when := age(now.Sub(c.At)) + " 전"
+		if len(shown) > 0 {
+			when = strings.Join(shown, ", ") + " · " + when
+		}
+		notes += fmt.Sprintf(" · 마지막 턴 %s (%s)", what, when)
+	}
 	if len(item.StandbyChannels) > 0 {
 		pids := make([]string, len(item.StandbyChannels))
 		for i, pid := range item.StandbyChannels {

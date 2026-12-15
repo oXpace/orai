@@ -72,6 +72,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   roles/<role>.channel.standby.json             잠금을 기다리는 같은 역할의 다른 채널 (pid/nonce별 항목)
   roles/<role>.notified.jsonl (+ .1)            알린 기록: 알린 ID마다 한 줄(시각, provider, pid, nonce). 256 KiB에서 회전본 하나
   roles/<role>.hook.json                        마지막 SessionStart hook 캡처 시각과 처리한 orai 버전 (실행·--fresh에 지우지 않음)
+  roles/<role>.turn.json                        Claude 역할의 마지막 턴 끊김(Interrupt·StopFailure hook 값, 세션 ID). 같은 세션의 Stop hook이 지운다
   roles/user.notice.lock, user.notice.json      user 메일함 데스크톱 알림의 패스 잠금과 이미 알린 받지 않은 ID
   history/                  --fresh나 /clear로 교체된 이전 상태
   backups/<stamp>/          setup 실행 하나가 바꾼 것: 원본(프로젝트 밖은 outside/<절대경로>)과 manifest.json
@@ -113,6 +114,7 @@ orai run <role>
   │           바꾸고 작업 폴더의 `mise env --json` 값을 넣는다(역할 mise 환경, 신원 변수는 Orai 값이 이긴다)
   │     전역 설정은 바꾸지 않는다. Claude는 프로세스 인자, Codex는 프로젝트 설정 파일의 Orai 블록
   │       - SessionStart hook: command -v orai … || exit 0; exec orai _capture
+  │                 (Claude는 같은 명령을 Interrupt·StopFailure·Stop hook으로도 받는다: 끊긴 턴 기록)
   │                 (Claude는 $CLAUDE_ENV_FILE에 mise hook-env 줄을 한 번 적어 Bash 도구가 역할 환경을 받게 한다)
   │       - Codex:  resume <UUID> | 새 대화, --model, --add-dir. hook은 main checkout의 .codex/config.toml,
   │                 추론 강도·MCP는 역할 작업 폴더의 .codex/config.toml(같은 폴더면 한 파일)
@@ -174,6 +176,8 @@ orai run <role>
 **역할마다 알리는 채널은 하나다.** Codex notifier는 런처 안에서 역할 잠금과 수명이 같아 역할당 하나뿐이다. Claude 채널은 Claude가 띄우는 MCP 서버라, 같은 역할의 대화가 둘이면 채널도 둘이 된다(#82). 그래서 채널은 시작할 때 `<역할>.channel.lock`을 non-blocking으로 잠그고, 잡은 채널(소유자)만 알리고 `<역할>.channel.json`을 쓴다. 역할 잠금은 런처와 provider가 이미 쥐고 있어 채널이 다시 잡을 수 없으므로 따로 둔다. 잠금을 못 잡은 채널은 대기한다. MCP 요청에는 답하되 메일함을 읽지 않고, `channel_ready` 결과(오류가 아니라 결과)로 다른 채널(pid)이 알림을 맡고 있으니 다른 터미널에서도 같은 역할을 열었는지 확인하라고 알린다. 대기 채널은 `<역할>.channel.standby.json`에 자기 항목을 두고 2초마다 잠금을 다시 시도해, 소유자가 끝나면 이어받아 남은 ID를 알린다. 소유자는 알리기 전마다(2초 주기 포함) 역할 상태의 nonce가 자기 실행의 것인지 확인한다. 다르면 두 번째 `orai <역할>`이 새 실행을 등록한 것이므로 알리지 않고 잠금을 놓은 뒤 대기 항목에 `not the current run`을 적고 다시 잡지 않는다. 그래서 등록된 실행의 채널이 이어받는다.
 
 **알린 기록.** 소유자 채널과 Codex notifier는 상태 파일에 `notified`(받지 않은 ID → 처음 알린 Unix 초)와 `last_notified_at`을 쓰고, `inbox/new`에서 사라진 ID는 지운다. 채널은 알린 직후와 목록이 줄었을 때만 쓴다. 이 기록은 Orai가 그 연결로 알림을 보냈다는 것까지만 뜻하고, provider가 대화에 보였는지나 처리했는지는 알 수 없다. `orai status`는 실행 중인 역할의 알림 항목에 "알렸지만 받지 않음 N건 (가장 오래된 것 M분 전)"과 살아 있는 대기 채널(pid의 명령줄에 `_channel`이 있는 것만)을 덧붙이고, JSON에 `notified_pending`, `oldest_notified_at`, `standby_channels`를 더한다. 대기 채널이 살아 있으면 알림이 사람이 보는 대화로 간다고 보장할 수 없으므로 `delivery_ready`는 false다. `orai doctor`는 대기 채널이 있거나, 알린 지 10분(AMQ 대화상자 hook의 주의 기준)이 지나도록 받지 않은 메시지가 있으면 `role.<역할>`을 degraded로 알린다. 받지 않은 메시지를 주기적으로 다시 알리지는 않는다.
+
+**끊긴 턴 (Claude).** Claude 역할은 SessionStart와 같은 hook 명령을 `Interrupt`(사람·다른 세션·시스템이 턴을 끊음, Claude Code 2.1.335부터), `StopFailure`(API 오류로 턴이 끝남), `Stop`(턴이 정상으로 끝남)으로도 받는다. `_capture`는 지금 실행(nonce)의 기록된 세션에서 온 것만 받아, 앞의 둘은 hook 값(`source`·`reason`·`via`·`error`)을 가공하지 않고 `roles/<역할>.turn.json`에 쓰고 `Stop`은 지운다. 다른 실행·서브에이전트·세션의 hook은 오류 없이 무시한다(오류를 내면 Claude가 턴마다 hook 오류를 보인다). `orai status`는 실행 중인 역할의 기록이 지금 세션의 것이면 알림 항목에 "마지막 턴 끊김 (user, stop, terminal · 3m 전)" 또는 "마지막 턴 실패 (server_error · …)"를 붙이고 JSON에 `turn_cut`을 더한다. 끊겨도 다시 깨우지 않는다(사람의 Esc는 의도다). Codex에는 같은 hook이 없다. 2026-12-15 Claude Code 2.1.347에서 Esc는 `source:"user", reason:"stop", via:"terminal"`, SDK 중단은 `via:"client"`, API 연결 실패는 `StopFailure`의 `error:"server_error"`로 오는 것을 확인했다.
 
 **알린 기록과 trace.** 위 기록은 받으면 지워져 지난 메시지가 어느 대화로 알려졌는지 남지 않는다(#82). 그래서 소유자 채널과 Codex notifier는 알릴 때마다 `<역할>.notified.jsonl`에 ID마다 한 줄(UTC 시각, provider, pid, 실행 nonce)을 덧붙인다. 알림이 성공한 뒤 쓰고 실패를 무시한다. `orai trace <ID>`는 이 기록과 메일함 헤더(보낸 편지함 사본, 수신자마다 `inbox/new`·`cur`·`dlq`, drained 영수증, refs로 이어진 회신)만 잇는 읽기 전용 명령이다(AMQ `amq trace`). 근거가 없는 단계를 성공으로 추정하지 않고, 다른 메일함의 본문은 읽지 않는다. 배달 위치는 파일이 있는지로 정하므로 헤더를 읽지 못한 사본(dlq 포함)도 그 자리에 보이고 이유는 적재 단계에 적힌다. 역할 이름 바꾸기·지우기는 알린 기록과 hook 기록을 다른 상태 파일처럼 옮기거나 보관한다.
 

@@ -194,6 +194,13 @@ func SessionStartHook(command string) []any {
 		"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 10}}}}
 }
 
+// TurnHooks run command when a Claude turn is cut (Interrupt: someone stopped it;
+// StopFailure: an API error ended it) and when one ends normally (Stop).
+func TurnHooks(command string) map[string]any {
+	hook := []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 10}}}}
+	return map[string]any{"Interrupt": hook, "StopFailure": hook, "Stop": hook}
+}
+
 // TOML renders a value as an inline TOML literal for `codex -c key=value`.
 func TOML(value any) string {
 	switch v := value.(type) {
@@ -267,7 +274,9 @@ func ClaudeArgs(role config.Role, sessionID, newID, prompt, hook, root string, s
 		args = append(args, "--effort", role.Effort)
 	}
 	args = append(args, "--name", displayName)
-	settings := map[string]any{"hooks": map[string]any{"SessionStart": SessionStartHook(hook)}}
+	hooks := TurnHooks(hook)
+	hooks["SessionStart"] = SessionStartHook(hook)
+	settings := map[string]any{"hooks": hooks}
 	all := toAny(servers)
 	all[ChannelServer] = map[string]any{"command": channel[0], "args": channel[1:]}
 	settingsJSON, _ := json.Marshal(settings)
