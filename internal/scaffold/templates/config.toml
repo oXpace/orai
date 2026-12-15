@@ -27,14 +27,14 @@ collections = { docs = "docs", specs = "openspec/specs" }   # name = folder. To 
 "openspec/specs" = "OpenSpec 스펙: 기능별 요구(SHALL)와 시나리오(WHEN/THEN). 구현과 테스트의 기준"
 # "docs/adr" = "..."
 
-# Code graph: symbol and call index in .codegraph/ (CodeGraph,
-# `npm install -g @colbymchenry/codegraph`). Remove this table to opt out.
+# Code graph: symbol and call index in .codegraph/ (CodeGraph; `orai setup` installs it
+# with `mise use -g codegraph` when it is missing). Remove this table to opt out.
 [integrations.codegraph]
 # smoke_symbol = "main"     # optional; a symbol `orai doctor --deep` must find
 
-# Specs: OpenSpec (`npm install -g @fission-ai/openspec@latest`, 2.0 or later) keeps the
-# specs in openspec/specs and proposed changes in openspec/changes. `orai setup` runs
-# `openspec init --tools none` once and writes a starter openspec/config.yaml with
-# test-first rules. Remove this table to opt out.
+# Specs: OpenSpec (2.0 or later; `orai setup` installs it with mise when it is missing)
+# keeps the specs in openspec/specs and proposed changes in openspec/changes. `orai setup`
+# runs `openspec init` once (OpenSpec's skills go to your home folder, for every project)
+# and writes a starter openspec/config.yaml with test-first rules. Remove this table to opt out.
 [integrations.openspec]
 # telemetry = true          # OpenSpec's usage reporting; off in role sessions unless set
