@@ -49,6 +49,15 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise use github:oXpace/orai@<이전 번호>`와 `orai setup`. `mise upgrade`는 이전 버전을 24시간 남겨 두므로 바로 돌아간다. 문제가 풀리면 `mise use github:oXpace/orai`로 다시 latest를 따른다.
 
+### 0.13.2 → 0.14.0
+
+| 대상 | 해야 할 일 |
+|---|---|
+| 생성 스킬·AGENTS.md 블록 | `orai upgrade` 뒤 `orai setup`으로 갱신하고 커밋한다(알림 묶음, 비밀값 경고, 끊긴 턴 진단) |
+| 실행 중인 Claude 역할 | 끊긴 턴 표시는 새 hook으로 동작한다. 역할을 다시 시작해야 hook을 받는다 |
+| Claude Code | 2.1.335보다 낮으면 doctor가 degraded로 알린다. `claude update` |
+| mise skills로 스킬을 링크한 프로젝트 | setup이 링크를 건드리지 않는다. 내용이 다르면 doctor 안내대로 `mise skills upgrade`·`mise skills sync` |
+
 ### 0.13.1 → 0.13.2
 
 | 대상 | 해야 할 일 |
@@ -167,7 +176,7 @@ collections = { docs = "docs", specs = "openspec/specs" }   # 기존 묶음에 s
 [integrations.openspec]
 ```
 
-그다음 `orai setup`을 실행하면 `openspec/config.yaml`(테스트 우선 시작 규칙, 이미 있으면 건드리지 않는다)을 만들고 `openspec init --tools none`을 실행한다(`openspec/changes`가 이미 있으면 실행하지 않는다). QMD를 쓰면 `orai shelf stop && orai shelf refresh`로 새 묶음을 등록한다(내장 검색은 할 일이 없다). OpenSpec을 이미 쓰던 프로젝트는 기존 `openspec/`과 `config.yaml`이 그대로 남는다. 작업 흐름은 Orai 스킬이 안내한다. 이미 설치된 `openspec-*` 스킬은 프로젝트든 전역이든 그대로 남고, 세션에 함께 보일 수 있다.
+그다음 `orai setup`을 실행하면 `openspec/config.yaml`(테스트 우선 시작 규칙, 이미 있으면 건드리지 않는다)을 만들고 `openspec init --tools claude,codex --scope global`을 실행한다(OpenSpec 스킬은 사용자 폴더에 한 번 깔리고 프로젝트에는 들어가지 않는다. `openspec/changes`가 이미 있고 스킬도 있으면 실행하지 않는다). QMD를 쓰면 `orai shelf stop && orai shelf refresh`로 새 묶음을 등록한다(내장 검색은 할 일이 없다). OpenSpec을 이미 쓰던 프로젝트는 기존 `openspec/`과 `config.yaml`이 그대로 남는다. 작업 흐름은 Orai 스킬이 안내한다. 이미 설치된 `openspec-*` 스킬은 프로젝트든 전역이든 그대로 남고, 세션에 함께 보일 수 있다.
 
 ### 0.5.x → 0.6.0
 

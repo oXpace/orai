@@ -341,7 +341,34 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 대기는 notifier 상태의 시각으로 하고 확인 패스를 막지 않는다. `Fresh` 안에서 잠들면 채널 소유 확인·user 알림·다시 알림·종료가 그동안 멈추고, passive만 남아도 매 패스가 막히기 때문이다.
 - 검증: fake·fixture 계약 테스트(문구, 요청 우선 순서, 상태만일 때 대기와 요청이 오면 바로 알림, 깨진 머리말은 기타로 바로 알림, 머리말만 읽음, Claude 채널 대기). 실제 Codex·Claude 역할 세션에서의 동작과 에이전트가 요청을 덜 놓치는지는 미검증이다.
 
+## 0.14.0 (2026-12-15)
+
+- job cancel 경쟁(B): `Cancel`이 Orai 없는 job의 자리를 정리한 뒤, 기다리던 job이 그 사이 자리를 잡으면 `LockHeld`가 참으로 남아 `cancelled`인데 막힘으로 보고했다. 막힘 판정을 lsof로 찾은 자리 쥔 프로세스 기준으로 하고, Orai와 그 그룹은 뺀다. lsof를 못 쓰면 예전대로 잠금만 본다.
+- 비밀값 경고(D): `orai send`·`reply`가 본문에서 private key, `sk-`, GitHub·Slack 토큰, AWS 키 ID, `*_TOKEN=` 같은 대입을 찾으면 stderr에 종류와 줄을 알린다. 본문은 그대로 보낸다. change `warn-secrets-in-messages`.
+- 끊긴 Claude 턴(C): Claude 역할에 Interrupt·StopFailure·Stop hook을 넣어 `<역할>.turn.json`에 기록하고 `orai status`에 `마지막 턴 끊김`·`실패`를 보인다. 다음 턴이 끝나면(Stop) 지운다. 서브에이전트와 다른 세션의 이벤트는 무시한다. change `show-cut-claude-turns`.
+  - 맥 실험(Claude Code 2.1.347, 스크래치 폴더): Esc → `{"hook_event_name":"Interrupt","source":"user","reason":"stop","via":"terminal"}`, SDK `control_request interrupt` → `via:"client"`. 끊긴 턴에는 Stop이 오지 않는다. 연결할 수 없는 `ANTHROPIC_BASE_URL` → StopFailure `error:"server_error"`. `--settings`의 모르는 hook 이름은 경고하고 무시하며 SessionStart는 그대로 돈다. Interrupt는 2.1.335 changelog에 있고 공식 hook 문서에는 필드가 없다.
+  - Stop hook이 exit 2로 끝나면 Claude가 턴을 끝내지 못한다(빌드한 바이너리로 재현). SessionStart가 아닌 turn hook은 설정이 깨져도 항상 0으로 끝낸다.
+- doctor(G): Claude가 2.1.335보다 낮으면 degraded와 `claude update`. Codex가 healthy가 아니면 `codex doctor` 안내를 붙인다.
+- mise skills(F 실험, mise 2026.12.6, `MISE_EXPERIMENTAL=1`): Orai가 먼저 쓴 폴더는 mise가 "링크가 아니다"며 건너뛴다. mise가 먼저 링크하면 예전 setup이 링크를 따라 공유 캐시(`~/.local/share/mise/skills`)를 덮어썼다. setup은 링크된 스킬 폴더에 쓰지 않고 안내만 하며, doctor는 내용이 다르면 degraded로 알린다. change `respect-linked-skill`. Orai 스킬을 mise로 배포하는 일은 하지 않았다.
+
 ## 검증 기록
+
+### 2026-12-15, 0.14.0 (macOS)
+
+PR 163~167. change `group-notices-by-kind`는 PR 163에서, 나머지 셋은 릴리스 준비에서 보관했다.
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check` | fake·fixture | 통과(macOS, CI macos-15·ubuntu-24.04) |
+| 취소 경쟁 | `TestCancelSeesTheWaiterTakeTheSlotBeforeItsID` | 수정 전 `cancelled`·`LockHeld:true`로 실패, 수정 후 통과 |
+| 취소(실제 mise 2026.12.6) | 스크래치 프로젝트, SIGKILL한 job의 자리와 기다리는 job | `cancel` 2.27초·exit 0, 기다리던 job `passed` |
+| hook 입력 | 실제 Claude Code 2.1.347(pty·SDK) | 위 0.14.0 절의 값 |
+| 끊긴 턴 표시·turn hook exit 0 | fake 입력, 빌드한 바이너리 | 통과 |
+| worktree 자동 생성, `setup --uninstall`·`--restore`, doctor | 스크래치 프로젝트(lead=codex, dev·design=claude), 빌드한 orai | 역할 worktree·브랜치 생성, 복원 뒤 `git status` 깨끗·파일 같음, codex·claude·계정·설치·역할 환경·지침 healthy |
+| AMQ 교차 | 실제 amq 0.259.0 | Orai의 settle 표식(label `settled-through`, context `superseded_by`·`settlement_reason`, `deviation`)을 읽음. AMQ에 대조할 판정 기능은 없다 |
+| 스펙 | `openspec validate --all` | 통과(`doc-ownership` Purpose 자리표시 경고는 이전부터) |
+
+미검증: 실제 역할 세션의 알림 묶음과 10초 모음, 실제 `orai <역할>`에서 Esc 뒤 표시와 다음 턴의 지움, 서브에이전트 중단, 대화형에서의 모르는 hook 경고, 실제 Release로의 `orai upgrade`.
 
 ### 2026-12-14, 0.13.2 (macOS)
 
