@@ -329,7 +329,7 @@ func TestTheChannelHoldsStatusOnlyNoticesUntilARequest(t *testing.T) {
 	fastRetry(t)
 	saved, savedSettle := providers.SettleReplies, providers.Settle
 	t.Cleanup(func() { providers.SettleReplies, providers.Settle = saved, savedSettle })
-	providers.SettleReplies, providers.Settle = 400*time.Millisecond, 0 // the hold, not the 1s settle, must keep s1 back
+	providers.SettleReplies, providers.Settle = time.Second, 0 // the hold, not the 1s settle, must keep s1 back
 	s := startWith(t, func(c *Channel) {
 		c.Header = func(id string) mail.Head {
 			if id == "t" {

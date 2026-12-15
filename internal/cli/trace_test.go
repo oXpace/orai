@@ -73,6 +73,10 @@ func TestTraceFollowsOneMessage(t *testing.T) {
 		!strings.Contains(r.out, "알림 기록 파일은 있지만 이 ID는 없음") {
 		t.Fatalf("passive: %+v", r)
 	}
+	answer, _ := root.Send("lead", []string{"dev"}, "답", mail.SendOptions{Kind: "answer"})
+	if r := run("", "trace", answer.ID); !strings.Contains(r.out, "상태·답 메시지라 요청이 함께 오지 않으면") {
+		t.Fatalf("reply: %+v", r)
+	}
 
 	// 시나리오: 없는 메시지 — the whole result, then exit 3.
 	r = run("", "trace", "2026-01-01T00-00-00.000Z_pid1_deadbeef")

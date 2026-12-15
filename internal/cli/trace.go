@@ -240,6 +240,8 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 	}
 	if header.Notify == mail.NotifyPassive {
 		notes = append(notes, "passive 메시지라 혼자서는 알리지 않는다(다음에 깨우는 메시지와 함께 받는다)")
+	} else if len(notified) == 0 && providers.GroupOf(mail.Head{Kind: header.Kind}) == providers.GroupReply {
+		notes = append(notes, "상태·답 메시지라 요청이 함께 오지 않으면 처음 본 뒤 10초까지 모아서 알린다")
 	}
 	notification := leg(notified, strings.Join(notes, "; "),
 		"알림을 보냈다고 추정하지 않는다. 기록은 이 버전부터 남고, 역할이 실행 중일 때만 생긴다. 지금 상태: "+statusCommands(recipients))

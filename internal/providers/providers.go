@@ -57,6 +57,7 @@ type ReplyHold struct{ since time.Time }
 
 // Due reports whether announce goes out now: at once when any ID is not a reply,
 // otherwise once SettleReplies has passed since a reply-only notice was first held.
+// The wait ends only with Sent, so a failed delivery is retried without a new wait.
 func (h *ReplyHold) Due(announce []string, group func(string) Group, now time.Time) bool {
 	if len(announce) == 0 {
 		h.since = time.Time{}
@@ -74,12 +75,11 @@ func (h *ReplyHold) Due(announce []string, group func(string) Group, now time.Ti
 	if h.since.IsZero() {
 		h.since = now
 	}
-	if now.Sub(h.since) < SettleReplies {
-		return false
-	}
-	h.since = time.Time{}
-	return true
+	return now.Sub(h.since) >= SettleReplies
 }
+
+// Sent ends the wait once a notice went out.
+func (h *ReplyHold) Sent() { h.since = time.Time{} }
 
 // Fresh returns the pending IDs not yet announced. When there are some and settle is
 // set, it waits and reads again, so the IDs that arrived meanwhile join them.
@@ -367,6 +367,7 @@ func (n *CodexNotifier) deliver(current map[string]any) (bool, error) {
 		Record(&n.notified, &n.lastNotified, pending, nil, 0)
 		return false, err // delivered stays unchanged, so the next step retries
 	}
+	n.hold.Sent()
 	Ledger(n.Files, "codex", n.Nonce, announce, time.Now())
 	n.reRing.Announced(announce, time.Now())
 	n.delivered = Remember(ids, fresh, announce)

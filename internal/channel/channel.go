@@ -413,6 +413,7 @@ func (c *Channel) poll(ctx context.Context) {
 				"content": providers.ChannelNotice(announce, head),
 				"meta":    map[string]any{"source": "orai", "role": c.Role, "pending_count": strconv.Itoa(len(ids))},
 			}})
+			hold.Sent()
 			providers.Ledger(c.files(), "claude", c.Nonce, announce, time.Now())
 			reRing.Announced(announce, time.Now())
 		} else if again := reRing.Due(ids, time.Now()); len(again) > 0 {

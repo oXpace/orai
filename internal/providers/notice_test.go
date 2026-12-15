@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,27 @@ func TestCodexAnnouncesAnUnreadableHeaderAtOnce(t *testing.T) {
 	}
 	if reads["b"] != 1 {
 		t.Fatalf("header read %d times", reads["b"])
+	}
+}
+
+// 시나리오: 전달 실패 — a status batch whose wait has passed is retried at once.
+func TestCodexRetriesAFailedStatusNoticeWithoutANewWait(t *testing.T) {
+	withSettleReplies(t, 200*time.Millisecond)
+	h := newHarness(t, true, "run-one")
+	h.pending = [][]string{{"s"}, {"s"}, {"s"}, {"s", "s2"}, {"s", "s2"}}
+	h.queue = []error{errors.New("offline")}
+	n := h.notifier()
+	n.Header = heads(map[string]string{"s": "status", "s2": "status"})
+	n.Step()
+	time.Sleep(250 * time.Millisecond)
+	n.Step() // the wait has passed; delivery fails
+	n.Step() // retried at once
+	if len(h.calls) != 2 || h.calls[1] != "오라이: 새 메시지 1건 (상태·답 1)\n상태·답 IDs: s" {
+		t.Fatalf("calls %q", h.calls)
+	}
+	n.Step() // a new status starts a new wait
+	if len(h.calls) != 2 {
+		t.Fatalf("s2 went out without its own wait: %q", h.calls)
 	}
 }
 
