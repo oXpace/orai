@@ -510,7 +510,9 @@ orai job detach [--log FILE] -- <명령…>                    # task 안에서�
 - 결과: `passed`(0), `failed`, `changed`(실행 중 HEAD나 무시되지 않는 파일이 바뀜), `timeout`, `wait_timeout`, `interrupted`, `cancelled`, `source_mismatch`, `error`(1). 다시 실행하지 않는다. `list`와 `show`는 지금 그 worktree가 같은 코드인지 함께 보여 준다.
 - 기다리는 사이의 코드 변경: 요청할 때와 시작할 때의 HEAD·내용 해시를 모두 기록한다(`queued_source`, `source`, `changed_while_waiting`). 다르면 시작할 때 알리고 결과에 "the code changed while it waited"를 붙인다. `--require-same-source`를 주면 task를 돌리지 않고 `source_mismatch`와 원인(HEAD 이동, 같은 HEAD에서 파일 변경)을 남긴다. Git 밖에서는 이 옵션을 거부한다(종료 코드 2).
 - 취소: `orai job cancel <ID>`는 기다리는 job을 바로 끝내고, 실행 중인 job은 task의 프로세스 그룹 전체에 TERM, 10초 뒤 KILL을 보낸 뒤 `cancelled`로 남긴다. mise는 task마다 프로세스 그룹을 따로 만들므로, Orai는 mise의 그룹과 그 아래 모든 프로세스의 그룹에 신호를 보낸다. 중단 신호·실행 제한도 같다. job의 Orai가 이미 없고 task만 자리를 잡고 있으면 자리 파일을 쥔 프로세스(`lsof`, 없으면 기록된 그룹만)의 그룹을 끝내고(그 자리를 기다리는 다른 Orai와 그 그룹은 빼고) `cancelled`로 기록한다. 끝난 job이 남긴 자식이 자리를 쥐고 있을 때도 `orai job cancel <ID>`가 그 그룹을 끝낸다. detach한 프로세스는 어느 경우에도 끝내지 않는다. 실제 mise 2026.12.6에서 TERM을 무시하는 자식까지 끝나는 것을 확인했다. 정상 종료한 task가 남긴 프로세스(빌드 데몬 등)는 건드리지 않는다.
-- 요약: `[jobs] summary`에 mise task를 적으면 job이 끝난 뒤 그 task를 30초 제한으로 돌리고(`ORAI_JOB_ID`, `ORAI_JOB_TASK`, `ORAI_JOB_STATUS`, `ORAI_JOB_LOG`) 첫 30줄을 결과의 요약으로 남긴다. `run`의 출력과 `show`에 보인다. 요약 task의 실패는 알리기만 하고 결과를 바꾸지 않는다. 테스트 수·실패 항목처럼 도구마다 다른 출력은 프로젝트의 요약 task가 읽는다.
+- 요약: `[jobs] summary`에 mise task를 적으면 job이 끝난 뒤 그 task를 30초 제한으로 돌리고(`ORAI_JOB_ID`, `ORAI_JOB_TASK`, `ORAI_JOB_STATUS`, `ORAI_JOB_LOG`, `ORAI_JOB_FILES`(모은 파일 폴더, 없으면 빈 값), `ORAI_JOB_RECORD`(job.json), `ORAI_JOB_CWD`, `ORAI_JOB_STARTED_AT`) 첫 30줄을 결과의 요약으로 남긴다. `run`의 출력과 `show`에 보인다. 요약 task의 실패는 알리기만 하고 결과를 바꾸지 않는다. 테스트 수·실패 항목처럼 도구마다 다른 출력은 프로젝트의 요약 task가 읽는다.
+- 결과 파일 모으기: `[jobs] collect = ["build/test-results/**/*.xml"]`(job 폴더 기준 glob, `**`는 여러 폴더)에 맞고 그 job이 시작한 뒤 쓴 파일을, 자리를 놓기 전에 `.orai/jobs/<ID>/files/`로 복사한다. 다음 job이 같은 경로의 XML을 덮어써도 앞 job의 결과가 남는다. 요약 task는 복사본(`ORAI_JOB_FILES`)을 읽는다. 실패·취소·시간 초과에도 모으고, 1000개·64MiB를 넘는 파일은 복사하지 않고 기록의 `collect_note`와 출력에 적는다. `.git`과 `.orai`는 보지 않는다.
+- 남은 프로세스: task가 끝났을 때 detach하지 않은 자손이 살아 있으면 기록의 `leftover`(pid·명령)에 남긴다. 자리를 놓았는데 남았으면(핸들을 닫은 자식) 경고한다. 다음 job은 그 옆에서 시작할 수 있다. Orai는 실행 중 1초마다 본 자손만 안다. 그 사이에 생겼다 그룹을 떠난 자식은 모른다. 스스로 끝난 task에만 본다(취소·제한 뒤에는 보지 않는다).
 - 공유: job ID를 `orai send`나 `reply` 본문에 적는다.
 - 기록은 자동으로 지우지 않는다. 필요 없으면 `.orai/jobs/<ID>/`를 지운다. 실행 중이거나 기다리는 job의 폴더는 지우지 않는다.
 - 신뢰되지 않은 mise 설정은 `mise tasks ls`가 실패해 `error`로 끝난다. 그 worktree에서 `mise trust`를 실행한다.
@@ -547,8 +549,26 @@ requires = ["gradle"]
 - `values`가 있으면 자리 수는 값의 수다(`slots`를 함께 쓰면 같아야 한다). task는 잡은 자리의 값을 `ORAI_RESOURCE_<이름>`(대문자, `-`는 `_`)으로 받는다. 예: `adb -s "$ORAI_RESOURCE_ANDROID_DEVICE" …`.
 - 없는 자원 이름, `slots` 0, 같은 자원을 두 번, 개수가 다른 `values`는 `orai.toml`을 읽을 때 오류다. 설정이 없으면 예전과 같다.
 - 양보: 자원을 요구하는 job이 `yield_after`(`[jobs] yield_after`, 기본 `"2m"`)보다 오래 기다리면, 뒤에 온 job은 그 job이 요구하는 자원을 잡지 않는다(`waiting_reason` `yield`). 겹치지 않는 자원만 쓰는 job은 그대로 진행한다. 가장 오래 기다린 job은 누구에게도 양보하지 않으므로 서로 기다리지 않는다. 그 밖의 순서는 보장하지 않는다. 그래서 자원을 많이 요구하는 job은 `yield_after`까지 밀릴 수 있다.
-- 대기 사유: 기다리는 job의 기록과 `orai job show`·`list`·`--json`에 `waiting_reason`(`lane`, `worktree`, `resource`, `yield`, `stale`)과 `waiting_on`(레인 또는 자원, 쥔 job ID, 그 job의 프로세스 pid·명령)이 있다. `show`에서는 `waiting:  resource gradle (job <ID>, pid 4312 java)`처럼 보인다. `stale`은 쥔 쪽이 살아 있는 job이 아니라는 뜻이고 1분 뒤 `wait_timeout`으로 끝난다. 시작하면 지운다. 잡은 자원은 `resources`(이름, 자리, 값)에 남는다.
+- 대기 사유: 기다리는 job의 기록과 `orai job show`·`list`·`--json`에 `waiting_reason`(`lane`, `worktree`, `resource`, `yield`, `stale`, `budget`, `pressure`)과 `waiting_on`(레인 또는 자원, 쥔 job ID, 그 job의 프로세스 pid·명령)이 있다. `show`에서는 `waiting:  resource gradle (job <ID>, pid 4312 java)`처럼 보인다. `stale`은 쥔 쪽이 살아 있는 job이 아니라는 뜻이고 1분 뒤 `wait_timeout`으로 끝난다. 시작하면 지운다. 잡은 자원은 `resources`(이름, 자리, 값)에 남는다.
 - 자리를 모두 잡은 직후 task를 시작하기 전에 취소와 `--wait-timeout`을 다시 본다. 실행 제한은 시작한 때부터 센다(기다린 시간을 빼지 않는다).
+
+**메모리 예산.** 무거운 task의 예상 사용량을 적고, 이 컴퓨터의 예산은 `orai.local.toml`에 둔다.
+
+```toml
+# orai.toml 또는 orai.local.toml
+[jobs.tasks.test-android-ui]
+memory = "8GiB"
+
+# orai.local.toml
+[jobs.budget]
+memory = "12GiB"
+pause_on_memory_pressure = true
+```
+
+- `memory`를 적은 task는 자리와 자원을 모두 잡은 뒤, 실행 중인 job들의 `memory` 합과 자기 것이 예산 안일 때만 시작한다. 아니면 잡은 것을 모두 놓고 기다린다(`waiting_reason` `budget`, `waiting_on.detail`에 합계). 판정과 예약은 자리를 잡는 짧은 잠금 안에서 한다. 예약은 그 job의 Orai가 살아 있는 동안만 센다(강제 종료된 runner의 예약은 사라진다).
+- 한 task의 `memory`가 예산보다 크면 기다리지 않고 바로 `error`로 끝난다.
+- `pause_on_memory_pressure`: 시스템이 메모리 압력(macOS 경고·위험, Linux PSI)을 알리는 동안 `memory`를 적은 job은 시작하지 않고(`pressure`), 정상으로 돌아오면 이어서 시작한다. 읽지 못하는 환경에서는 예산만 쓴다. 근거와 값은 [호환성](compatibility.md#메모리-압력-job).
+- `memory`를 적지 않은 task는 예산과 압력에 묶이지 않는다. 실행 중인 job은 예산이나 압력 때문에 끝내지 않는다. `memory`는 예약에만 쓰는 예상값이고 실제 사용량을 재지 않는다.
 
 **잠금이 따라가는 범위.** 실행·자원 자리는 task가 물려받은 파일 핸들로 유지된다. 그래서 다음을 지킨다.
 

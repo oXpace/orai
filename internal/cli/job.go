@@ -66,9 +66,14 @@ lanes, resources and summary, in orai.toml (orai.local.toml may change them for 
 computer):
   [jobs]
   summary = "job-summary"      # a mise task run after each job (30s limit) with
-                               # ORAI_JOB_ID, ORAI_JOB_TASK, ORAI_JOB_STATUS, ORAI_JOB_LOG;
-                               # its first 30 lines are kept as the summary. Its
-                               # failure is shown and never changes the result
+                               # ORAI_JOB_ID, ORAI_JOB_TASK, ORAI_JOB_STATUS, ORAI_JOB_LOG,
+                               # ORAI_JOB_FILES, ORAI_JOB_RECORD (job.json), ORAI_JOB_CWD,
+                               # ORAI_JOB_STARTED_AT; its first 30 lines are kept as the
+                               # summary. Its failure is shown and never changes the result
+  collect = ["build/test-results/**/*.xml"]   # files the task wrote (from its folder,
+                               # ** for any folders), copied to .orai/jobs/<ID>/files
+                               # before the slots are let go, so the next job cannot
+                               # overwrite them first (1000 files, 64MiB)
   [jobs.lanes.build]
   slots = 2                    # jobs of this lane that run at once, one per worktree
   tasks = ["test", "build"]    # the tasks of this lane (a task is in one lane)
@@ -88,6 +93,18 @@ computer):
   ([jobs] yield_after, default "2m") keeps the resources it requires from younger
   jobs, which go on only with other resources. Order is otherwise not guaranteed.
   The task's children inherit every slot it holds (ORAI_JOB_SLOT lists the files).
+  A child that closes them (Python's close_fds=True) holds nothing: the job warns of
+  what it left running and records it (leftover).
+
+memory, in orai.local.toml (this computer):
+  [jobs.tasks.test-android-ui]
+  memory = "8GiB"              # expected use; reserved while it runs (orai.toml is fine)
+  [jobs.budget]
+  memory = "12GiB"             # jobs that declare memory start only while the running
+                               # ones' sum and theirs fit; a task asking more fails at once
+  pause_on_memory_pressure = true   # and only while the system reports no memory
+                               # pressure (macOS warn or critical; Linux PSI some avg10
+                               # from 10%). Running jobs are never stopped
 `
 
 func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
@@ -348,6 +365,10 @@ func waitingText(v job.View) string {
 		return fmt.Sprintf("yield: %s is kept for job %s, which has waited longer", what, on.Job)
 	case job.WaitWorktree:
 		return "worktree: another job of lane " + on.Lane + " runs in this worktree"
+	case job.WaitBudget:
+		return "memory budget: " + on.Detail
+	case job.WaitPressure:
+		return "memory pressure: " + on.Detail
 	}
 	text := what
 	if v.WaitingReason == job.WaitStale {
@@ -386,6 +407,9 @@ func printJobView(out io.Writer, p *project.Project, v job.View) {
 		}
 		fmt.Fprintln(out)
 	}
+	if v.Memory > 0 {
+		fmt.Fprintf(out, "  memory:   %s (reserved while it runs)\n", job.Size(v.Memory))
+	}
 	if w := waitingText(v); w != "" {
 		fmt.Fprintf(out, "  waiting:  %s\n", w)
 	}
@@ -418,6 +442,15 @@ func printJobView(out io.Writer, p *project.Project, v job.View) {
 		fmt.Fprintf(out, "  asked on: %s (the code changed while it waited)\n", v.QueuedSource.Head)
 	}
 	fmt.Fprintf(out, "  log:      %s\n", v.Log)
+	if len(v.Files) > 0 {
+		fmt.Fprintf(out, "  files:    %d in %s\n", len(v.Files), v.FilesDir)
+	}
+	if v.CollectNote != "" {
+		fmt.Fprintf(out, "  collect:  %s\n", v.CollectNote)
+	}
+	for _, l := range v.Leftover {
+		fmt.Fprintf(out, "  left:     pid %d %s (running when the task ended, not detached)\n", l.PID, l.Command)
+	}
 	if len(v.Summary) > 0 {
 		fmt.Fprintf(out, "\n--- summary ---\n%s\n", strings.Join(v.Summary, "\n"))
 	}

@@ -82,8 +82,10 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   jobs/resources/<자원>-<n>.lock  자원 자리 (`[jobs.resources]`, 모든 레인·worktree 공통, 실행 자리와 같은 규칙)
   jobs/admit.lock           자리를 잡는 시도 하나(레인 자리 → 자원 이름순, 모두 아니면 모두 놓음)와 잡은 자리에 job ID 쓰기를 묶는 짧은 잠금
   jobs/waiting/<ID>         자원을 요구하며 기다리는 job의 표시 (양보 판정이 읽는다, 끝나면 지움)
+  jobs/running/<ID>         `memory`를 적은 실행 중 job의 예약(바이트). 예산 판정은 Orai가 살아 있는 것만 더한다
+  jobs/<ID>/files/          `[jobs] collect`가 자리를 놓기 전에 복사한 결과 파일
   jobs/<ID>/cancel          `orai job cancel`의 표시 (job의 Orai가 읽고 그룹을 끝냄)
-  jobs/<ID>/job.json        job 기록: task, 레인·자리, 요구·잡은 자원, 대기 사유, 역할, worktree, 상태, 시각, task 종료 코드, 요청·시작 때의 HEAD·내용 해시, 프로세스 그룹, 요약
+  jobs/<ID>/job.json        job 기록: task, 레인·자리, 요구·잡은 자원, 예상 메모리, 대기 사유, 모은 파일, 남은 프로세스, 역할, worktree, 상태, 시각, task 종료 코드, 요청·시작 때의 HEAD·내용 해시, 프로세스 그룹, 요약
   jobs/<ID>/alive.lock      job을 관리하는 Orai의 생존 표시 (자식에 넘기지 않음)
   jobs/<ID>/output.log      mise 출력
   jobs/<ID>/detached.json   task가 `orai job detach`로 띄운 프로세스: pid, 명령, 시각, 로그 (취소·제한 시간에 끝내지 않음)

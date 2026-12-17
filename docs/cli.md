@@ -337,9 +337,14 @@ lanes, resources and summary, in orai.toml (orai.local.toml may change them for 
 computer):
   [jobs]
   summary = "job-summary"      # a mise task run after each job (30s limit) with
-                               # ORAI_JOB_ID, ORAI_JOB_TASK, ORAI_JOB_STATUS, ORAI_JOB_LOG;
-                               # its first 30 lines are kept as the summary. Its
-                               # failure is shown and never changes the result
+                               # ORAI_JOB_ID, ORAI_JOB_TASK, ORAI_JOB_STATUS, ORAI_JOB_LOG,
+                               # ORAI_JOB_FILES, ORAI_JOB_RECORD (job.json), ORAI_JOB_CWD,
+                               # ORAI_JOB_STARTED_AT; its first 30 lines are kept as the
+                               # summary. Its failure is shown and never changes the result
+  collect = ["build/test-results/**/*.xml"]   # files the task wrote (from its folder,
+                               # ** for any folders), copied to .orai/jobs/<ID>/files
+                               # before the slots are let go, so the next job cannot
+                               # overwrite them first (1000 files, 64MiB)
   [jobs.lanes.build]
   slots = 2                    # jobs of this lane that run at once, one per worktree
   tasks = ["test", "build"]    # the tasks of this lane (a task is in one lane)
@@ -359,6 +364,18 @@ computer):
   ([jobs] yield_after, default "2m") keeps the resources it requires from younger
   jobs, which go on only with other resources. Order is otherwise not guaranteed.
   The task's children inherit every slot it holds (ORAI_JOB_SLOT lists the files).
+  A child that closes them (Python's close_fds=True) holds nothing: the job warns of
+  what it left running and records it (leftover).
+
+memory, in orai.local.toml (this computer):
+  [jobs.tasks.test-android-ui]
+  memory = "8GiB"              # expected use; reserved while it runs (orai.toml is fine)
+  [jobs.budget]
+  memory = "12GiB"             # jobs that declare memory start only while the running
+                               # ones' sum and theirs fit; a task asking more fails at once
+  pause_on_memory_pressure = true   # and only while the system reports no memory
+                               # pressure (macOS warn or critical; Linux PSI some avg10
+                               # from 10%). Running jobs are never stopped
 ```
 
 ## orai handoff
