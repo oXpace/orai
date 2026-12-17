@@ -361,12 +361,14 @@ orai run <role>            # 또는 orai <role>. 기본은 캡처된 대화의 �
 orai run <role> --fresh    # 새 대화 (이전 대화는 provider에 남고 상태는 .orai/history로)
 orai run <role> --dry-run  # 실행할 명령·경로·큐만 출력, 아무것도 만들지 않음
 orai run <role> --quiet    # -q. 실행·종료 안내 없이 경고와 오류만
-orai status                # 역할마다 실행 여부, 대화, 알림 준비, 새 메시지 수, 진행 중인 change 요약 (--json은 JSON)
+orai status                # 역할마다 실행 여부, 대화, 알림 준비, 새 메시지 수, 미결 요청 수, 진행 중인 change 요약 (--json은 JSON)
 orai status --changes      # 작업 항목에 진행 중인 change를 모두 나열
 orai status <role>         # 그 역할의 상태 항목표
 ```
 
 **Codex 역할의 설정 파일.** Codex 역할을 실행하면 Orai가 main checkout의 `.codex/config.toml`에 SessionStart hook(이름 `Orai session context`)을, 역할 작업 폴더의 `.codex/config.toml`에 추론 강도와 MCP 서버를 표식 블록(`# orai:begin …`~`# orai:end`)으로 쓴다. 블록 밖의 줄은 바꾸지 않는다. 처음 한 번 Codex가 `/hooks`에서 이 hook을 검토하라고 묻는다. 신뢰해야 대화가 기록되고 알림이 온다(`orai doctor`의 `hook.codex`가 확인한다). 프로젝트를 Codex에서 신뢰하지 않으면 Codex가 이 파일을 읽지 않는다. 저장소가 `.codex/config.toml`을 추적하면 Orai는 쓰지 않고 실행을 멈춘다. 추적을 끊고(`git rm --cached .codex/config.toml`) 무시 목록에 넣은 뒤 다시 실행한다. 같은 키를 그 파일이 이미 정하면 그 값을 두고 실행 안내에 경고한다. `-c`를 쓰지 않으므로 Codex 공유 app-server가 떠 있으면 역할도 그 서버에서 돈다.
+
+**미결 항목.** 역할이 받은 요청 중 닫히지 않은 수를 종류별로 보인다(`검수 2 · 질문 1 · 작업 3 (시한 지남 1)`). 0인 종류는 빼고, 모두 0이면 `-`다. 집계는 그 역할의 `orai inbox --open`과 같다: 읽은 검수 요청은 판정 전까지 남고, todo의 수락·막힘은 닫지 않으며, 이 컴퓨터의 `--close` 표시는 닫힌 것으로 센다. 보낸 요청과 `user` 메일함은 넣지 않는다. 메시지를 받거나 본문을 읽어 보이지 않는다. 세지 못하면 `확인 못 함 (<이유>)`이다. `--json`에는 `open_requests`(`review_request`, `question`, `todo`, `late`)와 실패 시 `open_requests_error`가 들어간다.
 
 **작업 항목.** `[integrations.openspec]`이 있고 역할 작업 폴더에 `openspec/`가 있으면 `orai status`의 `작업` 항목이 그 폴더에서 진행 중인 change 수와 남은 task 수, 남은 task가 많은 change 셋을 보인다(`변경 5개 · 남은 과제 17개 (b 0/9 · d 2/6 · e 0/3 외 1개) · 전체: orai status --changes`). 앞에서 보인 역할과 같은 폴더를 쓰는 역할은 `<역할> 역할과 같음`으로 줄인다. `orai status --changes`는 change마다 체크한 task 수를 모두 나열한다(`add-x 2/5 · fix-y 0/3`). 병합 전 역할 worktree의 진행도 보인다. 값은 그 폴더에서 `openspec list --json`(5초 제한, `OPENSPEC_TELEMETRY`는 프로젝트 설정을 따름)을 실행해 얻고, 같은 폴더를 쓰는 역할끼리는 한 번만 실행한다. 진행 중인 change가 없으면 `-`, OpenSpec이 없거나 실패하면 `확인 못 함 (<이유>)`이다. `--json`에는 `changes`(`name`, `completed`, `total`)와 실패 시 `changes_error`가 들어간다. 다른 역할의 메일은 읽지 않는다.
 

@@ -217,22 +217,54 @@ func sourceContext(p *project.Project, role config.Role, source string) string {
 // --open's judgment, this computer's marks included) and how many of them are past the
 // requester's follow-up deadline (AMQ's owed clock, #2077, #2338). It receives nothing.
 func owedCount(p *project.Project, role string) (owed, late int, err error) {
+	counts, err := openRequests(p, role)
+	if err != nil {
+		return 0, 0, err
+	}
+	return counts.ReviewRequest + counts.Question + counts.Todo, counts.Late, nil
+}
+
+// OpenRequests are the requests a role received and has not closed, by kind, and how
+// many of them are past the requester's follow-up deadline.
+type OpenRequests struct {
+	ReviewRequest int `json:"review_request"`
+	Question      int `json:"question"`
+	Todo          int `json:"todo"`
+	Late          int `json:"late"`
+}
+
+// openRequests counts as orai inbox --open does for the role (received only, this
+// computer's close marks included). It reads headers and receives nothing; a mailbox not
+// created yet owes nothing.
+func openRequests(p *project.Project, role string) (OpenRequests, error) {
+	var counts OpenRequests
 	root := mail.Root(p.MailRoot())
 	closed, err := work.LoadClosed(filepath.Join(p.StateDir(), "open-requests", role+".json"))
 	if err != nil {
-		return 0, 0, err
+		return counts, err
+	}
+	if !root.Initialized() {
+		return counts, nil
 	}
 	open, err := work.Open(root, role, false, work.Marks{Closed: closed})
 	if err != nil {
-		return 0, 0, err
+		return counts, err
 	}
 	now := Now()
 	for _, r := range open {
+		switch r.Kind {
+		case "review_request":
+			counts.ReviewRequest++
+		case "question":
+			counts.Question++
+		case "todo":
+			counts.Todo++
+		}
 		if due, ok := work.FollowUpDue(root, r.With, r.ID); ok && now.After(due) {
-			late++
+			counts.Late++
 		}
 	}
-	return len(open), late, nil
+	return counts, nil
 }
 
 // Now is the clock of the session contexts; tests replace it.
@@ -901,6 +933,10 @@ type RoleStatus struct {
 	NotifiedPending  int         `json:"notified_pending,omitempty"`
 	OldestNotifiedAt float64     `json:"oldest_notified_at,omitempty"`
 	StandbyChannels  []int       `json:"standby_channels,omitempty"`
+	// OpenRequests are the requests the role received and has not closed (orai inbox
+	// --open); absent when they could not be counted, with OpenRequestsError saying why.
+	OpenRequests      *OpenRequests `json:"open_requests,omitempty"`
+	OpenRequestsError string        `json:"open_requests_error,omitempty"`
 	// TurnCut is how the current session's last turn was cut (Claude roles; absent once a
 	// later turn ends normally).
 	TurnCut *TurnCut `json:"turn_cut,omitempty"`
@@ -987,6 +1023,11 @@ func roleStatus(p *project.Project, role config.Role, work progressCache) RoleSt
 		item.MailError = err.Error()
 	}
 	item.Pending = pending
+	if counts, err := openRequests(p, name); err != nil {
+		item.OpenRequestsError = err.Error()
+	} else {
+		item.OpenRequests = &counts
+	}
 	if active && item.deliveryOfThisRun && root.Initialized() {
 		notified, _ := delivery["notified"].(map[string]any)
 		if ids, err := root.Pending(name); err == nil && len(notified) > 0 {

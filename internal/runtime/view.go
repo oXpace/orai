@@ -248,7 +248,7 @@ func statusRole(p *project.Project, name string, out io.Writer, work progressCac
 	}
 	// The labels are all two Hangul syllables, so plain spaces line the values up.
 	rows := [][2]string{{"상태", run}, {"실행", engine(role)}, {"대화", talk},
-		{"폴더", folder(role)}, {"알림", notify}, {"메일", unread(item.Pending)}}
+		{"폴더", folder(role)}, {"알림", notify}, {"메일", unread(item.Pending)}, {"미결", openLine(item)}}
 	switch {
 	case item.ChangesError != "":
 		reason, _, _ := strings.Cut(item.ChangesError, "\n")
@@ -277,6 +277,33 @@ func statusRole(p *project.Project, name string, out io.Writer, work progressCac
 		}
 	}
 	return nil
+}
+
+// openLine is the 미결 row: the received requests not closed, by kind (zero kinds left
+// out), and how many are past their deadline; "-" when none, said when not counted.
+func openLine(item RoleStatus) string {
+	if item.OpenRequests == nil {
+		reason, _, _ := strings.Cut(item.OpenRequestsError, "\n")
+		return "확인 못 함 (" + reason + ")"
+	}
+	c := *item.OpenRequests
+	var parts []string
+	for _, kind := range []struct {
+		label string
+		n     int
+	}{{"검수", c.ReviewRequest}, {"질문", c.Question}, {"작업", c.Todo}} {
+		if kind.n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", kind.label, kind.n))
+		}
+	}
+	if len(parts) == 0 {
+		return "-"
+	}
+	line := strings.Join(parts, " · ")
+	if c.Late > 0 {
+		line += fmt.Sprintf(" (시한 지남 %d)", c.Late)
+	}
+	return line
 }
 
 // workTop is how many changes with tasks left the summary names.

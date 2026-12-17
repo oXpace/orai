@@ -196,7 +196,8 @@ func TestRoleTable(t *testing.T) {
 			"  대화    " + talk + "\n" +
 			"  폴더    프로젝트 폴더\n" +
 			"  알림    " + notify + "\n" +
-			fmt.Sprintf("  메일    새 메시지 %d\n", unreadCount)
+			fmt.Sprintf("  메일    새 메시지 %d\n", unreadCount) +
+			"  미결    -\n"
 		if got := table(); got != want {
 			t.Fatalf("got\n%s\nwant\n%s", got, want)
 		}

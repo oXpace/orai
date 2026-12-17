@@ -206,7 +206,9 @@ const statusHelp = `usage: orai status [role] [--json] [--project PATH]
 
 Prints each role's state as a table to read (one role when named). A role stopped
 with Ctrl+Z in its terminal shows 일시정지: it holds the role but answers nothing and
-receives no notification (run fg there). With [integrations.openspec], the 작업 row
+receives no notification (run fg there). The 미결 row counts the requests the role
+received and has not closed, as its orai inbox --open does (검수, 질문, 작업, and how
+many are past their deadline); it receives nothing. With [integrations.openspec], the 작업 row
 counts the changes in progress in the role's worktree and their tasks left, from
 ` + "`openspec list --json`" + ` run there, and names the three with the most left; a
 role sharing a worktree already shown says so instead. --changes lists every change
@@ -215,7 +217,9 @@ with its checked/total tasks.
 --json prints JSON instead (for scripts; a list, with one entry when a role is named): the settings in effect (provider, worktree, model, effort)
 and which of them orai.local.toml set ("local"; "." means the whole role), whether it
 is running, its saved session, whether notifications can be delivered, the last
-delivery error, pending mail, the OpenSpec changes in progress in its worktree
+delivery error, pending mail, the received requests not closed as orai inbox --open
+counts them ("open_requests": review_request, question, todo, late;
+"open_requests_error" when they could not be counted), the OpenSpec changes in progress in its worktree
 ("changes": name, completed, total; "changes_error" when they could not be read),
 and with QMD its part in keeping the index in step
 ("autosync": looking, standing by, off). "suspended": true marks a running role whose
