@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oXpace/orai/internal/config"
 )
@@ -497,5 +498,49 @@ func TestDocOwnersMapPatternsToDocuments(t *testing.T) {
 	}
 	if _, err := config.Overlay([]byte("schema = 2\nname = \"x\"\n"), []byte("[docs.owners]\n\"a\" = [\"b.md\"]\n")); err == nil {
 		t.Error("orai.local.toml set [docs.owners]")
+	}
+}
+
+func TestJobResourcesAndTaskRequirements(t *testing.T) {
+	cfg := mustParse(t, "schema = 2\n"+`
+[jobs]
+yield_after = "90s"
+[jobs.resources.gradle]
+slots = 1
+[jobs.resources.android-device]
+values = ["emulator-5554", "emulator-5556"]
+[jobs.tasks.android-ui]
+requires = ["gradle", "android-device"]
+[jobs.tasks.jvm-test]
+requires = ["gradle"]
+`)
+	j := cfg.Jobs
+	if j.Resources["gradle"].Slots != 1 || j.Resources["android-device"].Slots != 2 ||
+		strings.Join(j.Resources["android-device"].Values, ",") != "emulator-5554,emulator-5556" {
+		t.Fatalf("resources: %+v", j.Resources)
+	}
+	if got := strings.Join(j.Requires("android-ui"), ","); got != "android-device,gradle" {
+		t.Fatalf("requires (sorted): %s", got)
+	}
+	if j.Requires("other") != nil || j.Yield() != 90*time.Second {
+		t.Fatalf("other: %v %v", j.Requires("other"), j.Yield())
+	}
+	var none *config.Jobs
+	if none.Yield() != config.DefaultYieldAfter || none.Requires("x") != nil {
+		t.Fatal("no [jobs]")
+	}
+	for _, bad := range []string{
+		"[jobs.tasks.x]\nrequires = [\"missing\"]\n",
+		"[jobs.resources.a]\nslots = 0\n",
+		"[jobs.resources.a]\n[jobs.tasks.x]\nrequires = [\"a\", \"a\"]\n",
+		"[jobs.resources.a]\nslots = 3\nvalues = [\"p\", \"q\"]\n",
+		"[jobs.resources.a]\nvalues = [\"p\", \"p\"]\n",
+		"[jobs.resources.A]\n",
+		"[jobs.resources.a]\nsize = 1\n",
+		"[jobs]\nyield_after = \"soon\"\n",
+	} {
+		if _, err := parse(t, "schema = 2\n"+bad); err == nil {
+			t.Errorf("accepted:\n%s", bad)
+		}
 	}
 }

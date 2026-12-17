@@ -152,6 +152,8 @@ shared and local settings:
   setup never writes orai.local.toml except to add a role with --local, and never
   changes what orai.toml already says.
 
+jobs: lanes, resources and the summary task are in ` + "`orai job --help`" + `.
+
 documents that describe code (orai.toml only):
   [docs.owners]
   "internal/cli/**" = ["docs/operations.md", "README.md"]

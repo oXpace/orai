@@ -66,23 +66,30 @@ var (
 
 // Record is .orai/jobs/<ID>/job.json.
 type Record struct {
-	Schema        int      `json:"schema"`
-	ID            string   `json:"id"`
-	Task          string   `json:"task"`
-	Args          []string `json:"args,omitempty"`
-	Lane          string   `json:"lane,omitempty"`
-	Slot          int      `json:"slot,omitempty"` // 1-based, within the lane
-	Role          string   `json:"role,omitempty"`
-	Worktree      string   `json:"worktree"`
-	Cwd           string   `json:"cwd"`
-	Status        string   `json:"status"`
-	CreatedAt     string   `json:"created_at"`
-	StartedAt     string   `json:"started_at,omitempty"`
-	DeadlineAt    string   `json:"deadline_at,omitempty"`
-	EndedAt       string   `json:"ended_at,omitempty"`
-	TaskExitCode  *int     `json:"task_exit_code"`
-	Source        *Source  `json:"source"`
-	SourceChanged *bool    `json:"source_changed"`
+	Schema int      `json:"schema"`
+	ID     string   `json:"id"`
+	Task   string   `json:"task"`
+	Args   []string `json:"args,omitempty"`
+	Lane   string   `json:"lane,omitempty"`
+	Slot   int      `json:"slot,omitempty"` // 1-based, within the lane
+	// Requires are the resources the task requires ([jobs.tasks]); Resources the slots
+	// of them it took.
+	Requires  []string       `json:"requires,omitempty"`
+	Resources []HeldResource `json:"resources,omitempty"`
+	// WaitingReason and WaitingOn say why a waiting job waits (absent once it runs).
+	WaitingReason string     `json:"waiting_reason,omitempty"`
+	WaitingOn     *WaitingOn `json:"waiting_on,omitempty"`
+	Role          string     `json:"role,omitempty"`
+	Worktree      string     `json:"worktree"`
+	Cwd           string     `json:"cwd"`
+	Status        string     `json:"status"`
+	CreatedAt     string     `json:"created_at"`
+	StartedAt     string     `json:"started_at,omitempty"`
+	DeadlineAt    string     `json:"deadline_at,omitempty"`
+	EndedAt       string     `json:"ended_at,omitempty"`
+	TaskExitCode  *int       `json:"task_exit_code"`
+	Source        *Source    `json:"source"`
+	SourceChanged *bool      `json:"source_changed"`
 	// QueuedSource is the code when the job was asked for; ChangedWhileWaiting says
 	// whether Source (the code at the start) differs from it.
 	QueuedSource        *Source `json:"queued_source,omitempty"`
@@ -255,7 +262,7 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	lane, slots := p.Config.Jobs.LaneOf(opt.Task)
 	now := Now()
 	r := &Record{Schema: 1, ID: mail.NewID(now), Task: opt.Task, Args: opt.Args, Lane: lane, Role: opt.Role, Cwd: cwd,
-		Worktree: cwd, Status: Waiting, CreatedAt: stamp(now), QueuedSource: queued}
+		Worktree: cwd, Status: Waiting, CreatedAt: stamp(now), QueuedSource: queued, Requires: p.Config.Jobs.Requires(opt.Task)}
 	if top, err := worktreeTop(cwd); err == nil {
 		r.Worktree = top
 	}
@@ -278,12 +285,12 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	}
 
 	if slots > 1 {
-		own, err := openLock(worktreeLock(p, lane, r.Worktree))
+		own, err := openGroup("worktree", lane, []string{worktreeLock(p, lane, r.Worktree)}, nil)
 		if err != nil {
 			return fail(err)
 		}
-		defer own.Close()
-		_, status, err := waitFor(p, r.ID, []*os.File{own}, nil, opt.WaitTimeout, signals, out)
+		defer own.close()
+		status, err := waitAll(p, r, []*group{own}, opt.WaitTimeout, signals, out, nil)
 		if err != nil {
 			return fail(err)
 		}
@@ -292,16 +299,61 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 			return r, write(p, r)
 		}
 	}
-	files := make([]*os.File, slots)
 	paths := make([]string, slots)
-	for i := range files {
+	for i := range paths {
 		paths[i] = slotLock(p, lane, i)
-		if files[i], err = openLock(paths[i]); err != nil {
+	}
+	laneGroup, err := openGroup("lane", lane, paths, nil)
+	if err != nil {
+		return fail(err)
+	}
+	defer laneGroup.close()
+	groups := []*group{laneGroup}
+	for _, name := range r.Requires {
+		res := p.Config.Jobs.Resources[name]
+		paths := make([]string, res.Slots)
+		for i := range paths {
+			paths[i] = resourceLock(p, name, i)
+		}
+		g, err := openGroup("resource", name, paths, res.Values)
+		if err != nil {
 			return fail(err)
 		}
-		defer files[i].Close() // closing (not unlocking) leaves the lock with a child that inherited it
+		defer g.close()
+		groups = append(groups, g)
 	}
-	taken, status, err := waitFor(p, r.ID, files, paths, opt.WaitTimeout, signals, out)
+	var started time.Time
+	// Under the admission lock: the record carries the deadline and every slot names
+	// this job before another waiter can judge them, so none takes the previous job's
+	// ended record for an abandoned slot.
+	admitted := func() error {
+		r.Slot = laneGroup.taken + 1
+		r.Resources = nil
+		for _, g := range groups[1:] {
+			held := HeldResource{Name: g.name, Slot: g.taken + 1}
+			if g.values != nil {
+				held.Value = g.values[g.taken]
+			}
+			r.Resources = append(r.Resources, held)
+		}
+		started = Now()
+		r.Status, r.StartedAt, r.DeadlineAt = Running, stamp(started), stamp(started.Add(opt.Timeout))
+		r.WaitingReason, r.WaitingOn = "", nil
+		if err := write(p, r); err != nil {
+			return err
+		}
+		for _, g := range groups {
+			f := g.files[g.taken]
+			if err := f.Truncate(0); err != nil {
+				return err
+			}
+			if _, err := f.WriteAt([]byte(r.ID+"\n"), 0); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	status, err := waitAll(p, r, groups, opt.WaitTimeout, signals, out, admitted)
 	if err != nil {
 		return fail(err)
 	}
@@ -309,28 +361,18 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 		r.Status, r.EndedAt = status, stamp(Now())
 		return r, write(p, r)
 	}
-	slot := files[taken]
-	r.Slot = taken + 1
-	for _, f := range files {
-		if f != slot {
-			f.Close()
+	var held []*os.File
+	var env, heldPaths []string
+	for _, g := range groups {
+		held = append(held, g.keep())
+		heldPaths = append(heldPaths, g.paths[0])
+	}
+	for _, res := range r.Resources {
+		if res.Value != "" {
+			env = append(env, ResourceEnv(res.Name)+"="+res.Value)
 		}
 	}
-
-	started := Now()
-	r.Status, r.StartedAt, r.DeadlineAt = Running, stamp(started), stamp(started.Add(opt.Timeout))
-	if err := write(p, r); err != nil {
-		return fail(err)
-	}
-	// Right after the record carries the deadline, so a waiter reading the ID can judge
-	// it, and before the slow first steps: until then the slot still names the previous
-	// job, whose ended record a waiter would take for an abandoned slot.
-	if err := slot.Truncate(0); err != nil {
-		return fail(err)
-	}
-	if _, err := slot.WriteAt([]byte(r.ID+"\n"), 0); err != nil {
-		return fail(err)
-	}
+	env = append(env, EnvJobSlot+"="+strings.Join(heldPaths, string(os.PathListSeparator)))
 	if r.Source, err = snapshot(cwd); err != nil {
 		return fail(err)
 	}
@@ -352,13 +394,19 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	if lane != config.DefaultLane || slots > 1 {
 		where += fmt.Sprintf(", lane %s slot %d/%d", lane, r.Slot, slots)
 	}
+	for _, res := range r.Resources {
+		where += ", " + res.Name
+		if res.Value != "" {
+			where += " " + res.Value
+		}
+	}
 	fmt.Fprintf(out, "job %s: running %s in %s (limit %s)\n", r.ID, r.Task, where, Short(opt.Timeout))
 
 	onStart := func(pgid int) {
 		r.PGID = pgid
 		_ = write(p, r)
 	}
-	res, err := execute(p, r.ID, cwd, opt, slot, r.Log, signals, out, onStart)
+	res, err := execute(p, r.ID, cwd, opt, held, env, r.Log, signals, out, onStart)
 	if err != nil {
 		return fail(err)
 	}
@@ -392,8 +440,10 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	}
 	// Let go of the slot before the slow steps (recording, the summary task): a waiter
 	// that sees this job ended while the slot is still held counts it as abandoned.
-	// What the task left running keeps the slot through the handle it inherited.
-	slot.Close()
+	// What the task left running keeps the slots through the handles it inherited.
+	for _, g := range groups {
+		g.close()
+	}
 	if summary := p.Config.Jobs; summary != nil && summary.Summary != "" && !res.cancelled {
 		if err := write(p, r); err != nil {
 			return r, err
@@ -425,63 +475,6 @@ func shortHead(head string) string {
 		return head[:12]
 	}
 	return head
-}
-
-// waitFor takes one of files' locks and returns its index, or -1 and the status that
-// ended the wait (wait_timeout, interrupted, cancelled). A wait ends as abandoned only
-// when no holder is a live job. paths name the slot files whose holders are judged; nil for
-// the worktree lock, whose holder is always a live Orai.
-func waitFor(p *project.Project, id string, files []*os.File, paths []string, limit time.Duration, signals <-chan os.Signal, out io.Writer) (int, string, error) {
-	begin := Now()
-	announced, staleHolder := "\x00", ""
-	var staleSince time.Time
-	for {
-		for i, f := range files {
-			ok, err := tryLock(f)
-			if err != nil {
-				return -1, "", err
-			}
-			if ok {
-				return i, "", nil
-			}
-		}
-		if cancelled(p, id) {
-			fmt.Fprintln(out, "cancelled while waiting")
-			return -1, Cancelled, nil
-		}
-		holder, legit, note, path := "", len(paths) == 0, "another job of this lane in this worktree", ""
-		for i, slotPath := range paths {
-			h, l, n := judgeHolder(p, slotPath)
-			if i == 0 || (l && !legit) {
-				holder, legit, note, path = h, l, n, slotPath
-			}
-		}
-		if holder != announced {
-			announced = holder
-			fmt.Fprintf(out, "waiting: %s\n", note)
-			if !legit && path != "" {
-				fmt.Fprintf(out, "  %s\n", SlotAdvice(p, path, holder))
-			}
-		}
-		now := Now()
-		if legit {
-			staleSince, staleHolder = time.Time{}, ""
-		} else if staleSince.IsZero() || staleHolder != holder {
-			staleSince, staleHolder = now, holder
-		} else if now.Sub(staleSince) >= StaleGrace {
-			fmt.Fprintf(out, "the job slot is held without a running job (%s); %s\n", note, SlotAdvice(p, path, holder))
-			return -1, WaitTimeout, nil
-		}
-		if limit > 0 && now.Sub(begin) >= limit {
-			fmt.Fprintf(out, "gave up after waiting %s (--wait-timeout)\n", limit)
-			return -1, WaitTimeout, nil
-		}
-		select {
-		case <-signals:
-			return -1, Interrupted, nil
-		case <-time.After(Poll):
-		}
-	}
 }
 
 // judgeHolder reads who holds the slot and whether waiting on it is legitimate: its
@@ -522,7 +515,7 @@ type outcome struct {
 // execute runs mise in its own process group with the slot inherited and output going
 // to the log, and follows the log onto out. An interrupt, a cancel or the limit ends the
 // whole group: TERM, then KILL after KillGrace. started gets the group's ID.
-func execute(p *project.Project, id, cwd string, opt Options, slot *os.File, logPath string, signals <-chan os.Signal, out io.Writer, started func(int)) (outcome, error) {
+func execute(p *project.Project, id, cwd string, opt Options, slots []*os.File, env []string, logPath string, signals <-chan os.Signal, out io.Writer, started func(int)) (outcome, error) {
 	res := outcome{exit: -1}
 	logFile, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
@@ -537,8 +530,8 @@ func execute(p *project.Project, id, cwd string, opt Options, slot *os.File, log
 	cmd := exec.Command(MiseCommand, argv...)
 	cmd.Dir = cwd
 	cmd.Stdout, cmd.Stderr = logFile, logFile // a file, not a pipe: leftover children cannot hold Orai open
-	cmd.ExtraFiles = []*os.File{slot}
-	cmd.Env = append(os.Environ(), EnvJob+"="+p.Root, EnvJobID+"="+id, EnvJobSlot+"="+slot.Name())
+	cmd.ExtraFiles = slots
+	cmd.Env = append(append(os.Environ(), EnvJob+"="+p.Root, EnvJobID+"="+id), env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		logFile.Close()
@@ -848,9 +841,9 @@ func view(p *project.Project, r *Record, now snapshots) View {
 	if !Terminal(r.Status) && !held(aliveLock(p, r.ID)) {
 		v.Status = Interrupted
 	}
-	if path := SlotPath(p, r); path != "" {
-		if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == r.ID {
-			v.LockHeld = held(path)
+	for _, path := range SlotPaths(p, r) {
+		if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == r.ID && held(path) {
+			v.LockHeld = true
 		}
 	}
 	v.Detached, _ = loadDetached(p, r.ID)
@@ -925,6 +918,39 @@ func SlotPath(p *project.Project, r *Record) string {
 	return ""
 }
 
+// SlotPaths are the slot files a job ran in: its lane's and its resources'.
+func SlotPaths(p *project.Project, r *Record) []string {
+	var paths []string
+	if path := SlotPath(p, r); path != "" {
+		paths = append(paths, path)
+	}
+	for _, res := range r.Resources {
+		paths = append(paths, resourceLock(p, res.Name, res.Slot-1))
+	}
+	return paths
+}
+
+// HeldSlot is the first slot file of r that still names r and is held ("" if none).
+func HeldSlot(p *project.Project, r *Record) string {
+	for _, path := range SlotPaths(p, r) {
+		if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == r.ID && held(path) {
+			return path
+		}
+	}
+	return ""
+}
+
+// heldInName reports whether a slot of r still names r and is held by something other
+// than the Orai of a job under way.
+func heldInName(p *project.Project, r *Record) bool {
+	for _, path := range SlotPaths(p, r) {
+		if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == r.ID && heldByOthers(p, path) {
+			return true
+		}
+	}
+	return false
+}
+
 // Cancel ends a waiting or running job: it leaves a mark the job's Orai acts on within
 // a poll, and waits for the job to end. A job whose Orai is gone but whose task still
 // holds its slot has its process group ended directly.
@@ -946,17 +972,24 @@ func Cancel(p *project.Project, id string, out io.Writer) (View, error) {
 	if r, err = Load(p, id); err != nil {
 		return View{}, err
 	}
-	path := SlotPath(p, r)
+	paths := SlotPaths(p, r)
 	// stuck reads the job again and keeps LockHeld only while something other than a
-	// waiting job's Orai holds the slot.
+	// waiting job's Orai holds a slot in its name.
 	stuck := func() View {
 		v := view(p, r, snapshots{})
-		v.LockHeld = v.LockHeld && heldByOthers(p, path)
+		v.LockHeld = v.LockHeld && heldInName(p, r)
 		return v
+	}
+	holdersOf := func() []int {
+		var groups []int
+		for _, path := range paths {
+			groups = append(groups, holders(p, path)...)
+		}
+		return groups
 	}
 	v := stuck()
 	if v.LockHeld && !held(aliveLock(p, id)) {
-		groups := holders(p, path)
+		groups := holdersOf()
 		if r.PGID > 0 {
 			groups = append(groups, r.PGID)
 		}
@@ -971,7 +1004,7 @@ func Cancel(p *project.Project, id string, out io.Writer) (View, error) {
 			time.Sleep(Poll)
 		}
 		if v.LockHeld {
-			groups = append(groups, holders(p, path)...)
+			groups = append(groups, holdersOf()...)
 			signal(syscall.SIGKILL)
 			time.Sleep(Poll)
 			v = stuck()

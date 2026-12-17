@@ -39,9 +39,13 @@ it.
                         not the code when it was asked for (HEAD or files changed
                         while it waited): result source_mismatch. Without it the job
                         runs on the code as it is then and records that it changed
-  list                  every job of the project and its result
-  show <ID>             one job: result, summary, the end of its log, and whether its
-                        worktree still holds the same code
+  list                  every job of the project and its result; a waiting job says
+                        why ([waiting: ...])
+  show <ID>             one job: result, summary, the end of its log, whether its
+                        worktree still holds the same code, the resources it took,
+                        and while it waits, why: waiting_reason lane, worktree,
+                        resource, yield or stale, and waiting_on (the lane or
+                        resource, the job and pid holding it)
   cancel <ID>           end a waiting or running job: the task's whole process group
                         gets TERM, then KILL after 10s. Waits for the job to end
   detach -- COMMAND     inside a job's task only: start COMMAND without the job's slot,
@@ -58,7 +62,8 @@ wait_timeout, interrupted, cancelled, source_mismatch, error (exit 1). A long jo
 it with the calling tool's background execution. Records stay in .orai/jobs.
 Send the job ID with ` + "`orai send`" + ` or ` + "`orai reply`" + ` to share a result.
 
-lanes and summary, in orai.toml (orai.local.toml may change them for this computer):
+lanes, resources and summary, in orai.toml (orai.local.toml may change them for this
+computer):
   [jobs]
   summary = "job-summary"      # a mise task run after each job (30s limit) with
                                # ORAI_JOB_ID, ORAI_JOB_TASK, ORAI_JOB_STATUS, ORAI_JOB_LOG;
@@ -71,6 +76,18 @@ lanes and summary, in orai.toml (orai.local.toml may change them for this comput
   tasks = ["test-android-ui"]  # slots = 1
   Tasks no lane names run in the lane "default" (one slot unless
   [jobs.lanes.default] says slots). Lanes do not wait for each other.
+  [jobs.resources.gradle]
+  slots = 1                    # shared by every lane and worktree of the project
+  [jobs.resources.android-device]
+  values = ["emulator-5554", "emulator-5556"]   # one slot per value; the task reads
+                               # the one it took from ORAI_RESOURCE_ANDROID_DEVICE
+  [jobs.tasks.test-android-ui]
+  requires = ["gradle", "android-device"]
+  A task starts only when it holds its lane's slot and a slot of every resource it
+  requires; while it waits it holds none of them. A job that has waited yield_after
+  ([jobs] yield_after, default "2m") keeps the resources it requires from younger
+  jobs, which go on only with other resources. Order is otherwise not guaranteed.
+  The task's children inherit every slot it holds (ORAI_JOB_SLOT lists the files).
 `
 
 func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
@@ -298,7 +315,48 @@ func jobLine(p *project.Project, v job.View) string {
 	if v.LockHeld && job.Terminal(v.Status) {
 		line += "  [what it started still holds the job slot]"
 	}
+	if w := waitingText(v); w != "" {
+		line += "  [waiting: " + w + "]"
+	}
 	return line
+}
+
+// waitingText says why a waiting job waits: the reason, the lane or resource, and the
+// job and process holding it ("resource gradle: job <ID>, pid 4312 java").
+func waitingText(v job.View) string {
+	if v.Status != job.Waiting || v.WaitingReason == "" || v.WaitingOn == nil {
+		return ""
+	}
+	on := *v.WaitingOn
+	what := "lane " + on.Lane
+	if on.Resource != "" {
+		what = "resource " + on.Resource
+	}
+	var who []string
+	if on.Job != "" {
+		who = append(who, "job "+on.Job)
+	}
+	if on.PID > 0 {
+		pid := fmt.Sprintf("pid %d", on.PID)
+		if on.Command != "" {
+			pid += " " + on.Command
+		}
+		who = append(who, pid)
+	}
+	switch v.WaitingReason {
+	case job.WaitYield:
+		return fmt.Sprintf("yield: %s is kept for job %s, which has waited longer", what, on.Job)
+	case job.WaitWorktree:
+		return "worktree: another job of lane " + on.Lane + " runs in this worktree"
+	}
+	text := what
+	if v.WaitingReason == job.WaitStale {
+		text = "stale: " + what + ", held by no running job"
+	}
+	if len(who) > 0 {
+		text += " (" + strings.Join(who, ", ") + ")"
+	}
+	return text
 }
 
 func printJobView(out io.Writer, p *project.Project, v job.View) {
@@ -318,6 +376,19 @@ func printJobView(out io.Writer, p *project.Project, v job.View) {
 		}
 		fmt.Fprintln(out)
 	}
+	if len(v.Requires) > 0 {
+		fmt.Fprintf(out, "  requires: %s\n", strings.Join(v.Requires, ", "))
+	}
+	for _, res := range v.Resources {
+		fmt.Fprintf(out, "  resource: %s (slot %d)", res.Name, res.Slot)
+		if res.Value != "" {
+			fmt.Fprintf(out, " %s", res.Value)
+		}
+		fmt.Fprintln(out)
+	}
+	if w := waitingText(v); w != "" {
+		fmt.Fprintf(out, "  waiting:  %s\n", w)
+	}
 	fmt.Fprintf(out, "  created:  %s\n", v.CreatedAt)
 	if v.StartedAt != "" {
 		fmt.Fprintf(out, "  started:  %s (limit %s)\n", v.StartedAt, v.DeadlineAt)
@@ -334,7 +405,7 @@ func printJobView(out io.Writer, p *project.Project, v job.View) {
 	}
 	fmt.Fprintf(out, "  %s\n", codeNote(v))
 	if v.LockHeld && job.Terminal(v.Status) {
-		fmt.Fprintf(out, "  the job slot is still held by what it started: %s\n", job.SlotAdvice(p, job.SlotPath(p, &v.Record), v.ID))
+		fmt.Fprintf(out, "  the job slot is still held by what it started: %s\n", job.SlotAdvice(p, job.HeldSlot(p, &v.Record), v.ID))
 	}
 	for _, d := range v.Detached {
 		state := "ended"

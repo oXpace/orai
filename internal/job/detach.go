@@ -17,8 +17,9 @@ import (
 	"github.com/oXpace/orai/internal/state"
 )
 
-// A job hands its task these besides EnvJob: its ID and the slot file it holds, so
-// `orai job detach` can start what must outlive the job without the slot.
+// A job hands its task these besides EnvJob: its ID and the slot files it holds (its
+// lane's, then its resources', joined as in PATH), so `orai job detach` can start what
+// must outlive the job without them.
 const (
 	EnvJobID   = "ORAI_JOB_ID"
 	EnvJobSlot = "ORAI_JOB_SLOT"
@@ -62,7 +63,7 @@ func Detach(argv []string, logPath string) (Detached, error) {
 	if _, err := os.Stat(recordDir(p, id)); err != nil {
 		return Detached{}, fmt.Errorf("job %s: %v", id, err)
 	}
-	if slot := os.Getenv(EnvJobSlot); slot != "" {
+	for _, slot := range filepath.SplitList(os.Getenv(EnvJobSlot)) {
 		if err := keepFromChildren(slot); err != nil {
 			return Detached{}, err
 		}

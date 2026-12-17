@@ -1023,10 +1023,13 @@ func roleStatus(p *project.Project, role config.Role, work progressCache) RoleSt
 		item.MailError = err.Error()
 	}
 	item.Pending = pending
-	if counts, err := openRequests(p, name); err != nil {
-		item.OpenRequestsError = err.Error()
-	} else {
-		item.OpenRequests = &counts
+	// A nil cache (doctor) needs only the delivery state, not the whole mailbox.
+	if work != nil {
+		if counts, err := openRequests(p, name); err != nil {
+			item.OpenRequestsError = err.Error()
+		} else {
+			item.OpenRequests = &counts
+		}
 	}
 	if active && item.deliveryOfThisRun && root.Initialized() {
 		notified, _ := delivery["notified"].(map[string]any)

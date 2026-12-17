@@ -506,7 +506,7 @@ orai job detach [--log FILE] -- <명령…>                    # task 안에서�
 - 프로젝트의 모든 worktree를 통틀어 job은 하나씩 돈다. `orai.toml`에 레인을 두면 레인마다 따로 돈다(아래 "레인"). task 이름은 `mise tasks ls`의 이름과 정확히 같아야 하고, 패턴·여러 task는 받지 않는다(종료 코드 2). task 인자는 `--` 뒤에만 쓰고 그대로 넘긴다. 의존 task는 mise가 같은 job 안에서 돌린다.
 - 명령은 호출한 프로세스의 자식으로, 호출한 폴더와 권한에서 돈다. 표준 입력은 받지 않는다. 출력은 `.orai/jobs/<ID>/output.log`에 쓰면서 화면에 보여 준다.
 - 기다림: 앞 job의 Orai가 살아 있거나 실행 기한 안이면 끝날 때까지 기다린다. 앞 job이 이미 끝났거나 Orai 없이 기한을 넘겼는데 자리가 1분 넘게 잡혀 있으면 `wait_timeout`으로 끝난다. 기다리기 시작할 때와 끝날 때 자리를 쥔 프로세스의 pid·명령 이름(`lsof`·`ps`, 기다리는 다른 Orai는 빼고)과, job 뒤에도 살아야 하면 `orai job detach`로 띄우고 끝내려면 `orai job cancel <ID>`라고 알린다. Orai는 그 프로세스를 스스로 죽이지 않는다.
-- detach: task의 자식은 실행 자리(`ORAI_JOB_SLOT`의 잠금 파일)를 물려받아, 살아 있는 동안 다음 job이 기다린다. 빌드 자식이 남으면 직렬화되는 것이 의도다. 에뮬레이터·서버처럼 job 뒤에도 재사용할 것은 task에서 `orai job detach [--log FILE] -- <명령…>`으로 띄운다. 자리 파일을 연 fd를 번호가 아니라 파일(dev/inode)로 찾아 넘기지 않고, 새 세션·표준 입력 없음·`ORAI_JOB*` 환경 없이 띄운 뒤 pid를 출력하고 바로 끝난다. 출력은 `--log` 또는 `.orai/jobs/<ID>/detached.log`, 기록은 `.orai/jobs/<ID>/detached.json`이고 `orai job show`가 pid·명령·생존을 보인다. 취소·실행 제한은 detach한 프로세스를 끝내지 않으므로 필요 없어지면 직접 끝낸다. job 밖에서는 종료 코드 2.
+- detach: task의 자식은 실행 자리와 자원 자리(`ORAI_JOB_SLOT`에 `:`로 나열한 잠금 파일)를 물려받아, 살아 있는 동안 다음 job이 기다린다. 빌드 자식이 남으면 직렬화되는 것이 의도다. 에뮬레이터·서버처럼 job 뒤에도 재사용할 것은 task에서 `orai job detach [--log FILE] -- <명령…>`으로 띄운다. 자리 파일을 연 fd를 번호가 아니라 파일(dev/inode)로 찾아 넘기지 않고, 새 세션·표준 입력 없음·`ORAI_JOB*` 환경 없이 띄운 뒤 pid를 출력하고 바로 끝난다. 출력은 `--log` 또는 `.orai/jobs/<ID>/detached.log`, 기록은 `.orai/jobs/<ID>/detached.json`이고 `orai job show`가 pid·명령·생존을 보인다. 취소·실행 제한은 detach한 프로세스를 끝내지 않으므로 필요 없어지면 직접 끝낸다. job 밖에서는 종료 코드 2.
 - 결과: `passed`(0), `failed`, `changed`(실행 중 HEAD나 무시되지 않는 파일이 바뀜), `timeout`, `wait_timeout`, `interrupted`, `cancelled`, `source_mismatch`, `error`(1). 다시 실행하지 않는다. `list`와 `show`는 지금 그 worktree가 같은 코드인지 함께 보여 준다.
 - 기다리는 사이의 코드 변경: 요청할 때와 시작할 때의 HEAD·내용 해시를 모두 기록한다(`queued_source`, `source`, `changed_while_waiting`). 다르면 시작할 때 알리고 결과에 "the code changed while it waited"를 붙인다. `--require-same-source`를 주면 task를 돌리지 않고 `source_mismatch`와 원인(HEAD 이동, 같은 HEAD에서 파일 변경)을 남긴다. Git 밖에서는 이 옵션을 거부한다(종료 코드 2).
 - 취소: `orai job cancel <ID>`는 기다리는 job을 바로 끝내고, 실행 중인 job은 task의 프로세스 그룹 전체에 TERM, 10초 뒤 KILL을 보낸 뒤 `cancelled`로 남긴다. mise는 task마다 프로세스 그룹을 따로 만들므로, Orai는 mise의 그룹과 그 아래 모든 프로세스의 그룹에 신호를 보낸다. 중단 신호·실행 제한도 같다. job의 Orai가 이미 없고 task만 자리를 잡고 있으면 자리 파일을 쥔 프로세스(`lsof`, 없으면 기록된 그룹만)의 그룹을 끝내고(그 자리를 기다리는 다른 Orai와 그 그룹은 빼고) `cancelled`로 기록한다. 끝난 job이 남긴 자식이 자리를 쥐고 있을 때도 `orai job cancel <ID>`가 그 그룹을 끝낸다. detach한 프로세스는 어느 경우에도 끝내지 않는다. 실제 mise 2026.12.6에서 TERM을 무시하는 자식까지 끝나는 것을 확인했다. 정상 종료한 task가 남긴 프로세스(빌드 데몬 등)는 건드리지 않는다.
@@ -527,6 +527,35 @@ tasks = ["test-android-ui"]    # slots = 1
 ```
 
 레인에 없는 task는 `default` 레인(자리 하나, `[jobs.lanes.default] slots`로 바꿈)에서 돈다. `default`의 첫 자리는 예전과 같은 `.orai/jobs/run.lock`이고, 나머지는 `.orai/jobs/slots/<레인>-<번호>.lock`이다.
+
+**자원.** 레인이 다른 task가 같은 것(Gradle 데몬, 기기)을 쓰면 자원으로 선언한다. 자원은 프로젝트의 모든 레인·worktree가 함께 쓴다. task는 자기 레인의 자리와 요구한 자원의 자리를 모두 잡아야 시작하고, 하나라도 없으면 잡은 것을 모두 놓고 다시 기다린다. 기다리는 동안 자원 일부를 쥐지 않으므로 빈 기기를 쓰는 다른 task는 진행한다.
+
+```toml
+[jobs.resources.gradle]
+slots = 1
+
+[jobs.resources.android-device]
+values = ["emulator-5554", "emulator-5556"]   # 값마다 자리 하나
+
+[jobs.tasks.test-android-ui]
+requires = ["gradle", "android-device"]
+
+[jobs.tasks.test-jvm]
+requires = ["gradle"]
+```
+
+- `values`가 있으면 자리 수는 값의 수다(`slots`를 함께 쓰면 같아야 한다). task는 잡은 자리의 값을 `ORAI_RESOURCE_<이름>`(대문자, `-`는 `_`)으로 받는다. 예: `adb -s "$ORAI_RESOURCE_ANDROID_DEVICE" …`.
+- 없는 자원 이름, `slots` 0, 같은 자원을 두 번, 개수가 다른 `values`는 `orai.toml`을 읽을 때 오류다. 설정이 없으면 예전과 같다.
+- 양보: 자원을 요구하는 job이 `yield_after`(`[jobs] yield_after`, 기본 `"2m"`)보다 오래 기다리면, 뒤에 온 job은 그 job이 요구하는 자원을 잡지 않는다(`waiting_reason` `yield`). 겹치지 않는 자원만 쓰는 job은 그대로 진행한다. 가장 오래 기다린 job은 누구에게도 양보하지 않으므로 서로 기다리지 않는다. 그 밖의 순서는 보장하지 않는다. 그래서 자원을 많이 요구하는 job은 `yield_after`까지 밀릴 수 있다.
+- 대기 사유: 기다리는 job의 기록과 `orai job show`·`list`·`--json`에 `waiting_reason`(`lane`, `worktree`, `resource`, `yield`, `stale`)과 `waiting_on`(레인 또는 자원, 쥔 job ID, 그 job의 프로세스 pid·명령)이 있다. `show`에서는 `waiting:  resource gradle (job <ID>, pid 4312 java)`처럼 보인다. `stale`은 쥔 쪽이 살아 있는 job이 아니라는 뜻이고 1분 뒤 `wait_timeout`으로 끝난다. 시작하면 지운다. 잡은 자원은 `resources`(이름, 자리, 값)에 남는다.
+- 자리를 모두 잡은 직후 task를 시작하기 전에 취소와 `--wait-timeout`을 다시 본다. 실행 제한은 시작한 때부터 센다(기다린 시간을 빼지 않는다).
+
+**잠금이 따라가는 범위.** 실행·자원 자리는 task가 물려받은 파일 핸들로 유지된다. 그래서 다음을 지킨다.
+
+- 핸들을 닫고 띄운 자식(Python `subprocess`의 기본값 `close_fds=True` 등)은 자리를 쥐지 않는다. task가 끝나면 그 자식이 살아 있어도 다음 job이 시작한다. 같은 출력 폴더나 기기를 계속 쓰는 자식은 task가 끝나기 전에 직접 기다린다.
+- 다음 job과 함께 살아도 되는 것(에뮬레이터, 공유 서버)은 `orai job detach`로 띄운다.
+- 프로세스 이름만 보고 데몬을 한꺼번에 끝내지 않는다. 다른 job이 쓰는 데몬까지 끝난다. 끝낼 것은 `orai job cancel <ID>`가 그 job의 그룹과 자리를 쥔 프로세스만 끝낸다.
+- Gradle 빌드 안의 동시 사용 제한(빌드 서비스의 `maxParallelUsages`, `org.gradle.workers.max`)은 Gradle에, worktree와 레인 사이의 제한은 Orai 자원에 맡긴다.
 
 ## 진단
 
