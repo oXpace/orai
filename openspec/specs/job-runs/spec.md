@@ -224,3 +224,95 @@ Orai는 job을 요청할 때와 실행을 시작할 때 worktree의 HEAD와 무�
 #### Scenario: job 밖의 detach
 - **WHEN** job 밖에서 `orai job detach -- sleep 1`을 실행한다
 - **THEN** 아무것도 띄우지 않고 종료 코드 2로 끝난다
+
+### Requirement: 여러 자원을 한 번에 예약한다
+`orai.toml`의 `[jobs.resources.<이름>]`(`slots` 또는 `values`)는 프로젝트의 모든 레인과 worktree가 함께 쓰는 자원을, `[jobs.tasks.<task>] requires`는 task가 요구하는 자원을 선언한다. job은 자기 레인의 자리와 요구한 자원마다 자리 하나를 모두 잡았을 때만 task를 시작해야 하고(SHALL), 기다리는 동안에는 어떤 자리도 쥐고 있지 않아야 한다(MUST). 자원 자리는 실행 자리와 같이 task의 자식에게 넘어가고 detach한 프로세스는 놓는다. `values`가 있으면 job은 잡은 자리의 값을 `ORAI_RESOURCE_<이름>`(대문자, `-`는 `_`)으로 task에 넘겨야 한다(SHALL). 없는 자원, `slots` 0, 중복 요구, 개수가 다른 `values`는 설정 오류다. 자원 설정이 없으면 동작은 바뀌지 않는다. 기다린 순서대로 실행된다는 보장은 하지 않는다.
+
+#### Scenario: 겹치는 자원
+- **GIVEN** `gradle`, `device` 자원과 `jvm`(gradle), `ui`(gradle, device), `install`(device) task가 서로 다른 레인에 있다
+- **WHEN** `jvm`이 실행 중일 때 `ui`와 `install`을 실행한다
+- **THEN** `ui`는 기다리고 `install`은 바로 실행되며, `ui`는 `jvm`이 끝나 두 자원이 모두 비면 시작한다
+
+#### Scenario: 자원 값
+- **GIVEN** `[jobs.resources.device] values = ["emulator-5554"]`
+- **WHEN** device를 요구하는 task가 실행된다
+- **THEN** task는 `ORAI_RESOURCE_DEVICE=emulator-5554`를 받고, 기록의 `resources`에 이름·자리·값이 남는다
+
+#### Scenario: 남은 자식
+- **GIVEN** device를 요구한 task가 detach 없이 자식을 남기고 끝났다
+- **WHEN** device를 요구하는 다른 job을 실행한다
+- **THEN** 그 자식이 device를 쥔 동안 새 job은 시작하지 않는다
+
+### Requirement: 오래 기다린 job에게 자원을 양보한다
+자원을 기다리며(`waiting_reason` `resource` 또는 `yield`) `[jobs] yield_after`(기본 2분)보다 오래 기다린 job이 있으면, 그보다 늦게 요청된 job은 그 job이 요구하는 자원을 잡지 않아야 한다(SHALL). 겹치지 않는 자원만 요구하는 job, 자원을 요구하지 않는 job은 그대로 진행한다. 관리하는 Orai가 없는 대기 job에는 양보하지 않는다(MUST NOT).
+
+#### Scenario: 계속 들어오는 JVM 시험
+- **GIVEN** `ui`(gradle, device)가 device를 기다리며 `yield_after`를 넘겼다
+- **WHEN** gradle이 비었을 때 `jvm`을 실행한다
+- **THEN** `jvm`은 `waiting_reason` `yield`로 기다리고, `ui`가 시작한 뒤 실행된다
+
+### Requirement: 기다리는 이유를 보인다
+기다리는 job의 기록, `orai job show`·`list`와 JSON은 `waiting_reason`(`lane`, `worktree`, `resource`, `yield`, `stale`, `budget`, `pressure`)과 `waiting_on`(레인 또는 자원, 쥔 job ID, 쥔 프로세스의 pid·명령, 양보할 때는 그 job, 예산·압력일 때는 합계나 압력 단계)을 보여야 한다(SHALL). task를 시작하면 이 둘을 지운다.
+
+#### Scenario: 자원 대기
+- **GIVEN** `jvm`이 gradle을 쥐고 실행 중이다
+- **WHEN** `ui`가 기다린다
+- **THEN** `orai job show <ui>`와 JSON에 `waiting_reason` `resource`, `waiting_on`에 `gradle`과 `jvm`의 job ID, pid가 있다
+
+### Requirement: 자리를 잡은 직후 다시 확인한다
+job은 필요한 자리를 모두 잡은 직후 task를 시작하기 전에 취소와 `--wait-timeout`을 다시 확인해야 하고, 어느 하나에 걸리면 task를 시작하지 않고 잡은 자리를 모두 놓아야 한다(MUST). 대기 시간은 실행 제한에서 빼지 않는다.
+
+#### Scenario: 대기 끝의 취소와 시간 초과
+- **GIVEN** 자원을 기다리는 job
+- **WHEN** 취소되거나 `--wait-timeout`을 넘긴다
+- **THEN** task는 시작하지 않고, 그 자원을 요구하는 다른 job은 바로 시작한다
+
+### Requirement: 메모리 예산 안에서만 시작한다
+`[jobs.tasks.<task>] memory`(예상 사용량)를 적은 task는, `[jobs.budget] memory`가 있을 때 실행 중인 job들의 `memory` 합과 자기 것이 예산 안일 때만 시작해야 한다(SHALL). 자리와 자원을 모두 잡은 뒤 판정하고, 예산이 안 되면 잡은 것을 모두 놓고 기다린다. 한 task의 `memory`가 예산보다 크면 기다리지 않고 오류로 끝나야 한다(MUST). 예약은 그 job을 관리하는 Orai가 살아 있는 동안만 센다. 실행 중인 job은 예산 때문에 끝내지 않는다(MUST NOT). `memory`를 적지 않은 task는 예산에 묶이지 않는다.
+
+#### Scenario: 자원이 다른 두 무거운 job
+- **GIVEN** 예산 12GiB, 서로 다른 레인의 task 둘이 각각 `memory = "8GiB"`
+- **WHEN** 하나가 실행 중일 때 다른 하나를 실행한다
+- **THEN** 뒤의 job은 `waiting_reason` `budget`으로 기다리다가 앞 job이 끝나면 시작한다
+
+#### Scenario: 예산보다 큰 요청
+- **GIVEN** 예산 12GiB, task의 `memory = "20GiB"`
+- **WHEN** 그 task를 실행한다
+- **THEN** 기다리지 않고 상태 `error`와 두 값을 알리는 메시지로 끝난다
+
+### Requirement: 메모리 압력이 높으면 새 job을 미룬다
+`[jobs.budget] pause_on_memory_pressure = true`이면 `memory`를 적은 job은 시스템이 메모리 압력 경고 이상을 알리는 동안 시작하지 않고(`pressure`), 정상으로 돌아오면 시작해야 한다(SHALL). 압력을 읽지 못하는 환경에서는 예산만 쓴다.
+
+#### Scenario: 압력 보류와 재개
+- **GIVEN** 압력 읽기가 경고를 돌려준다
+- **WHEN** `memory`를 적은 job을 실행한다
+- **THEN** `pressure`로 기다리고, 압력이 정상으로 바뀌면 시작한다. `memory`를 적지 않은 job은 그동안에도 실행된다
+
+#### Scenario: 대기 뒤 예약이 남지 않는다
+- **GIVEN** 예산을 기다리는 job
+- **WHEN** 취소되거나 `--wait-timeout`을 넘기거나 `--require-same-source`가 불일치로 끝난다
+- **THEN** 그 job의 예약은 남지 않는다
+
+### Requirement: 자리를 놓기 전에 결과 파일을 모은다
+`[jobs] collect`의 glob(job 폴더 기준, `**`는 여러 폴더)에 맞고 그 job이 시작한 뒤 쓴 파일을, job은 자리를 놓기 전에 자기 기록 폴더로 복사해야 한다(SHALL). 개수·크기 상한을 넘는 파일은 복사하지 않고 기록에 적는다. 요약 task는 `ORAI_JOB_FILES`, `ORAI_JOB_RECORD`, `ORAI_JOB_CWD`, `ORAI_JOB_STARTED_AT`을 받는다.
+
+#### Scenario: 덮어쓴 JUnit XML
+- **GIVEN** 첫 job이 실패한 XML을 쓰고, 둘째 job이 같은 경로에 성공 XML을 쓴다
+- **WHEN** 첫 job의 기록을 본다
+- **THEN** 첫 job이 모은 파일과 요약에는 실패가 남는다
+
+### Requirement: 남긴 프로세스를 알린다
+스스로 끝난 task가 detach하지 않은 자손을 살려 둔 채 끝나면 job은 그것을 `leftover`(pid, 명령)로 기록해야 하고, 그 자손이 자리를 쥐지 않으면 경고해야 한다(SHALL). Orai는 그 자손을 끝내지 않는다.
+
+#### Scenario: 핸들을 닫은 자식
+- **GIVEN** task가 실행 자리 파일을 닫은 자식을 띄우고 끝났다
+- **WHEN** 같은 레인의 다음 job을 실행한다
+- **THEN** 첫 job의 기록에 그 자식이 `leftover`로 남고 경고가 보이며, 다음 job은 기다리지 않는다
+
+### Requirement: 깨진 기록을 빈 큐로 보지 않는다
+`orai job list`는 읽을 수 없는 기록을 빼지 않고 상태 `error`와 이유로 보여야 한다(SHALL). 그 ID가 쥔 자리는 비어 있는 것으로 보지 않는다(MUST NOT).
+
+#### Scenario: 깨진 job.json
+- **GIVEN** 실행 자리를 쥔 job의 `job.json`이 깨졌다
+- **WHEN** `orai job list`를 보고 새 job을 실행한다
+- **THEN** 목록에 그 job이 `error`로 보이고, 새 job은 바로 시작하지 않는다

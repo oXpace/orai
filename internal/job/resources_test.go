@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -52,7 +53,7 @@ func TestATaskStartsOnlyWithEveryResource(t *testing.T) {
 	until(t, "the UI test to wait on gradle", func() bool {
 		v, ok := viewOf(t, l, "ui", Waiting)
 		waiting = v
-		return ok && v.WaitingReason == WaitResource
+		return ok && v.WaitingReason == WaitResource && v.WaitingOn != nil && v.WaitingOn.PID > 0
 	})
 	running, _ := viewOf(t, l, "jvm", Running)
 	if on := waiting.WaitingOn; on == nil || on.Resource != "gradle" || on.Job != running.ID || on.PID == 0 {
@@ -111,10 +112,18 @@ func TestYoungerJobsYieldToALongWait(t *testing.T) {
 	freeGradle()
 	<-jvm
 	// gradle is free, but the UI test has waited longer and requires it: jvm2 yields.
-	until(t, "the second JVM test to yield", func() bool {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
 		v, ok := viewOf(t, l, "jvm2", Waiting)
-		return ok && v.WaitingReason == WaitYield && v.WaitingOn.Resource == "gradle"
-	})
+		if ok && v.WaitingReason == WaitYield && v.WaitingOn.Resource == "gradle" {
+			break
+		}
+		if time.Now().After(deadline) {
+			u, _ := viewOf(t, l, "ui", Waiting)
+			t.Fatalf("jvm2 did not yield: %+v %+v / ui %s %+v", v.WaitingReason, v.WaitingOn, u.WaitingReason, u.WaitingOn)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if marked(filepath.Join(dir, "jvm2")) {
 		t.Fatal("jvm2 took gradle from the older waiter")
 	}
@@ -134,7 +143,7 @@ func TestYieldIsOnlyForOlderLiveWaitersOfTheSameResource(t *testing.T) {
 	l := newLab(t, true)
 	mobile(l, 100*time.Millisecond)
 	old := time.Now().Add(-time.Hour)
-	dead := &Record{Schema: 1, ID: "2026-11-30T00-00-00.000Z_pid1_0badc0de", Task: "ui", Status: Waiting,
+	dead := &Record{Schema: 1, ID: "2026-11-30T00-00-00.000Z_pid1_0badc0de", Task: "ui", Status: Waiting, WaitingReason: WaitResource,
 		CreatedAt: stamp(old), Requires: []string{"device", "gradle"}}
 	if err := write(l.p, dead); err != nil {
 		t.Fatal(err)
@@ -245,5 +254,48 @@ func TestWaitingDoesNotEatTheRunLimit(t *testing.T) {
 	<-holder
 	if got := <-waiter; got.r.Status != Passed {
 		t.Fatalf("waiter: %+v", got.r)
+	}
+}
+
+// A job waiting on something other than a resource (its lane, the budget, memory
+// pressure) keeps nothing from younger jobs: the resource would sit idle.
+func TestNoYieldToAJobNotWaitingOnAResource(t *testing.T) {
+	l := newLab(t, true)
+	lanes(l, &config.Jobs{
+		Lanes: map[string]config.Lane{"dev": {Slots: 1, Tasks: []string{"ui", "install"}}, "jvm": {Slots: 1, Tasks: []string{"jvm"}},
+			"heavy": {Slots: 1, Tasks: []string{"heavy"}}},
+		Resources: map[string]config.Resource{"gradle": {Slots: 1}},
+		Tasks: map[string]config.Task{"ui": {Requires: []string{"gradle"}}, "jvm": {Requires: []string{"gradle"}},
+			"heavy": {Requires: []string{"gradle"}, Memory: 1 << 30}},
+		YieldAfter: 50 * time.Millisecond,
+		Budget:     config.Budget{PauseOnPressure: true},
+	})
+	var level atomic.Int32
+	level.Store(2)
+	fakePressure(t, &level)
+	path, open := gate(t)
+	l.task(t, "install", waitScript(path))
+	l.task(t, "ui", "true")
+	l.task(t, "jvm", "true")
+	l.task(t, "heavy", "true")
+	install := l.start(t, l.p.Root, "install", Options{})
+	until(t, "install to hold the lane", func() bool { return count(l, Running) == 1 })
+	ui := l.start(t, l.p.Root, "ui", Options{})       // waits on its lane
+	heavy := l.start(t, l.p.Root, "heavy", Options{}) // waits on memory pressure
+	until(t, "both to wait", func() bool {
+		u, uok := viewOf(t, l, "ui", Waiting)
+		h, hok := viewOf(t, l, "heavy", Waiting)
+		return uok && hok && u.WaitingReason == WaitLane && h.WaitingReason == WaitPressure
+	})
+	time.Sleep(100 * time.Millisecond) // past yield_after
+	if r, out, err := l.run(t, "jvm", Options{WaitTimeout: 5 * time.Second}); err != nil || r.Status != Passed || strings.Contains(out, "kept for job") {
+		t.Fatalf("jvm must not yield gradle to jobs that wait on other things: %+v %v %q", r, err, out)
+	}
+	level.Store(1)
+	open()
+	for _, ch := range []chan result{install, ui, heavy} {
+		if got := <-ch; got.r.Status != Passed {
+			t.Fatalf("%+v", got.r)
+		}
 	}
 }

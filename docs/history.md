@@ -351,7 +351,32 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - doctor(G): Claude가 2.1.335보다 낮으면 degraded와 `claude update`. Codex가 healthy가 아니면 `codex doctor` 안내를 붙인다.
 - mise skills(F 실험, mise 2026.12.6, `MISE_EXPERIMENTAL=1`): Orai가 먼저 쓴 폴더는 mise가 "링크가 아니다"며 건너뛴다. mise가 먼저 링크하면 예전 setup이 링크를 따라 공유 캐시(`~/.local/share/mise/skills`)를 덮어썼다. setup은 링크된 스킬 폴더에 쓰지 않고 안내만 하며, doctor는 내용이 다르면 degraded로 알린다. change `respect-linked-skill`. Orai 스킬을 mise로 배포하는 일은 하지 않았다.
 
+## 0.15.0 (개발 중, 2026-12-17)
+
+- `orai status`의 `미결`(#170): 세션 문구의 `owedCount`를 종류별로 나눈 `openRequests` 하나로 센다. `inbox --open`과 같은 판정이다. doctor처럼 캐시 없이 부르면 세지 않는다. change `show-open-requests-in-status`.
+- job 자원(#171 1단계, #172 2번): 레인 자리와 요구 자원을 `jobs/admit.lock` 안에서 모두 아니면 모두 잡는다. 자원 값은 `ORAI_RESOURCE_<이름>`(Buck2 local resources, Jenkins lock `variable`). 대기 사유 코드는 Slurm reason code와 GitLab "Waiting for resource"를 참고했다. 양보는 Slurm backfill의 예약을 실행 시간 예측 없이 옮긴 것이다. 자리를 모두 잡은 직후 취소·대기 제한을 다시 본다. change `reserve-job-resources`.
+- 메모리 예산·압력(#171 2·3단계): 예상량 예약(Bazel `--local_resources=memory`와 같은 방식)과 OS 압력(macOS sysctl, Linux PSI). 실행 중인 job은 끝내지 않는다. change `budget-job-memory`.
+- 결과 모으기(#172 3번): 0.14.0까지는 자리를 놓은 뒤 요약이 돌아 다음 job이 같은 경로의 XML을 덮어쓸 수 있었다. 자리를 쥔 채 복사한다.
+- 남은 자손(#172 1번): 핸들을 닫은 자식(Python `close_fds=True`)은 자리를 쥐지 않아 다음 job이 옆에서 시작한다. 이 동작은 유지하고 기록·경고만 한다. macOS의 `ps`는 다른 프로세스의 환경을 보여 주지 않아(`ps -E` 실측) `ORAI_JOB_ID`로 자손을 찾을 수 없다. 실행 중 1초마다 본 자손으로 판단한다.
+- 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
+- #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
+
 ## 검증 기록
+
+### 2026-12-17, 0.15.0 개발본 (macOS)
+
+PR 173~175. change 셋은 릴리스 준비에서 보관했다.
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check` | fake·fixture | 통과(macOS, CI macos-15·ubuntu-24.04) |
+| `go test -race ./internal/job` | fake mise, 반복(-count 2~3) | 통과 |
+| 자원 대기·값·설치 진행 | 실제 mise 2026.12.6, 빌드한 orai, 스크래치 프로젝트 | jvm 실행 중 ui는 `resource gradle (job …, pid … sleep)`로 대기, install은 `emulator-5554`로 바로 실행, ui는 jvm 뒤 실행 |
+| 예산·결과 모으기·남은 자손 | 같은 환경 | 8GiB 둘·예산 12GiB에서 둘째가 `budget`으로 대기 뒤 실행, 첫 job 요약 `<fail/>`·둘째 `<pass/>`, Python `close_fds=True` 자식 경고 뒤 다음 job 바로 시작 |
+| 메모리 압력 | macOS sysctl 실측, Linux PSI 가짜 입력 | 위 0.15.0 절의 값. Linux 실측 없음 |
+| 스펙 | `openspec validate --all` | 통과 |
+
+미검증: Linux의 실제 PSI 값과 압력 보류, 실제 Android·Gradle·Xcode 프로젝트에서의 자원 예약과 결과 모으기, 실제 역할 세션의 `미결` 표시, 1초보다 짧게 살았다 그룹을 떠난 자식의 감지.
 
 ### 2026-12-15, 0.14.0 (macOS)
 

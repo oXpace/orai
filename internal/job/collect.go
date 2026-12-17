@@ -61,9 +61,23 @@ func globPattern(pattern string) (*regexp.Regexp, error) {
 	return regexp.Compile(b.String())
 }
 
+// literalRoot is the folder a pattern can match under: its leading segments without
+// glob characters ("build/test-results" for "build/test-results/**/*.xml").
+func literalRoot(pattern string) string {
+	var lead []string
+	for _, seg := range strings.Split(filepath.ToSlash(pattern), "/") {
+		if strings.ContainsAny(seg, "*?[") {
+			break
+		}
+		lead = append(lead, seg)
+	}
+	return filepath.FromSlash(strings.Join(lead, "/"))
+}
+
 // collect copies the files under cwd that match patterns and were written since started
-// (earlier ones are not this job's) into the job's files folder, within the limits. It
-// skips .git and the project's .orai.
+// (earlier ones are not this job's: the previous job's ended before this one started)
+// into the job's files folder, within the limits. It walks only the folders the
+// patterns can match under, and skips .git and the project's .orai.
 func collect(p *project.Project, r *Record, patterns []string, started time.Time) (dir string, files []string, note string) {
 	var res []*regexp.Regexp
 	for _, pattern := range patterns {
@@ -74,10 +88,10 @@ func collect(p *project.Project, r *Record, patterns []string, started time.Time
 		res = append(res, re)
 	}
 	dir = filepath.Join(recordDir(p, r.ID), "files")
-	since := started.Add(-time.Second) // file times may be coarser than the clock
 	var total int64
 	var skipped []string
-	_ = filepath.WalkDir(r.Cwd, func(path string, d fs.DirEntry, err error) error {
+	seen := map[string]bool{}
+	visit := func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -97,9 +111,10 @@ func collect(p *project.Project, r *Record, patterns []string, started time.Time
 			}
 		}
 		info, err := d.Info()
-		if !matched || err != nil || !info.Mode().IsRegular() || info.ModTime().Before(since) {
+		if !matched || seen[rel] || err != nil || !info.Mode().IsRegular() || info.ModTime().Before(started) {
 			return nil
 		}
+		seen[rel] = true
 		if len(files) >= CollectMaxFiles || total+info.Size() > CollectMaxBytes {
 			skipped = append(skipped, rel)
 			return nil
@@ -111,7 +126,15 @@ func collect(p *project.Project, r *Record, patterns []string, started time.Time
 		total += info.Size()
 		files = append(files, rel)
 		return nil
-	})
+	}
+	walked := map[string]bool{}
+	for _, pattern := range patterns {
+		root := filepath.Join(r.Cwd, literalRoot(pattern))
+		if !walked[root] {
+			walked[root] = true
+			_ = filepath.WalkDir(root, visit)
+		}
+	}
 	sort.Strings(files)
 	if len(skipped) > 0 {
 		note = fmt.Sprintf("%d file(s) not copied (limit %d files, %s): %s", len(skipped), CollectMaxFiles,

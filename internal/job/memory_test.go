@@ -349,3 +349,26 @@ func TestSize(t *testing.T) {
 		}
 	}
 }
+
+// Back to back: a job that writes nothing collects nothing, not the previous job's file.
+func TestCollectTakesOnlyThisJobsFiles(t *testing.T) {
+	l := newLab(t, true)
+	lanes(l, &config.Jobs{Collect: []string{"out/**/*.xml", "out/top.xml"}})
+	os.WriteFile(filepath.Join(l.p.Root, ".gitignore"), []byte("/.orai/\n/out/\n"), 0o644)
+	git(t, l.p.Root, "commit", "-qam", "ignore out")
+	l.task(t, "write", "mkdir -p out/a; echo x > out/a/r.xml; echo y > out/top.xml")
+	l.task(t, "quiet", "true")
+	a, _, _ := l.run(t, "write", Options{})
+	b, _, _ := l.run(t, "quiet", Options{})
+	if strings.Join(a.Files, ",") != "out/a/r.xml,out/top.xml" || len(b.Files) != 0 || b.FilesDir != "" {
+		t.Fatalf("a %v, b %v %q", a.Files, b.Files, b.FilesDir)
+	}
+}
+
+func TestLiteralRoot(t *testing.T) {
+	for pattern, want := range map[string]string{"build/test-results/**/*.xml": "build/test-results", "*.xml": "", "a/b.xml": "a/b.xml", "a/[x]/c": "a"} {
+		if got := literalRoot(pattern); got != filepath.FromSlash(want) {
+			t.Errorf("%s: %q", pattern, got)
+		}
+	}
+}
