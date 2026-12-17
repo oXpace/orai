@@ -138,7 +138,7 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 역할 없이 한 역할에 일 맡기기 | `orai todo <역할> --name <이름> --as user '완료 조건'` |
 | 테스트·빌드를 겹치지 않게 돌리고 결과 나누기 | `orai job run <mise task>`, 받은 쪽은 `orai job show <job-ID>` |
 | 내가 받고 보낸 todo의 상태 | `orai todo list` |
-| 새 메시지가 없어도 답할 요청이 남았는지 | `orai inbox --open` (보낸 쪽은 `--open --sent`) |
+| 새 메시지가 없어도 답할 요청이 남았는지 | 역할마다 수는 `orai status`의 `미결`(`검수 2 · 질문 1 · 작업 3`), 목록은 `orai inbox --open` (보낸 쪽은 `--open --sent`) |
 | 다른 경로로 끝낸 지난 요청 한 번에 닫기 | `orai inbox --close --before 14d --dry-run` 후 `--dry-run` 없이 |
 | 하루 계획을 여러 역할에 한 번에 맡기기 | `orai todo --batch plan.json` |
 | 같은 일을 여러 역할에 맡기고 누가 끝냈는지 보기 | `orai todo engineer,reviewer <change>` → `orai inbox --open --sent` |
