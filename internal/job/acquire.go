@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -20,7 +21,17 @@ const (
 	WaitResource = "resource" // a resource it requires is taken
 	WaitYield    = "yield"    // an older job that has waited long requires that resource
 	WaitStale    = "stale"    // what holds the slot is no live job; given up after StaleGrace
+	WaitBudget   = "budget"   // the memory the running jobs reserved leaves too little
+	WaitPressure = "pressure" // the system reports memory pressure
 )
+
+// PausePressure is the system memory pressure level from which jobs that declare memory
+// wait (macOS's warn; see systemPressure).
+const PausePressure = 2
+
+// MemoryPressure reads the system memory pressure: 1 normal, 2 warn, 4 critical; ok is
+// false where it cannot be read. Tests replace it.
+var MemoryPressure = systemPressure
 
 // WaitingOn is what a waiting job waits for: the lane or resource, and the job and
 // process that hold it (or, when it yields, the older job it yields to).
@@ -30,6 +41,8 @@ type WaitingOn struct {
 	Job      string `json:"job,omitempty"`
 	PID      int    `json:"pid,omitempty"`
 	Command  string `json:"command,omitempty"`
+	// Detail is the memory sums for budget, the pressure level for pressure.
+	Detail string `json:"detail,omitempty"`
 }
 
 // HeldResource is a resource slot a job took: 1-based, and the slot's value if the
@@ -46,6 +59,43 @@ func admitLock(p *project.Project) string { return filepath.Join(Dir(p), "admit.
 // so a resource never shares a file with a lane of the same name.
 func resourceLock(p *project.Project, name string, i int) string {
 	return filepath.Join(Dir(p), "resources", fmt.Sprintf("%s-%d.lock", name, i+1))
+}
+
+func runningMark(p *project.Project, id string) string {
+	return filepath.Join(Dir(p), "running", id)
+}
+
+// memoryInUse is the memory reserved by the running jobs other than id whose Orai is
+// alive, from their running marks (bytes in each).
+func memoryInUse(p *project.Project, id string) int64 {
+	entries, _ := os.ReadDir(filepath.Join(Dir(p), "running"))
+	var sum int64
+	for _, e := range entries {
+		other := e.Name()
+		if other == id || !idPattern.MatchString(other) || !held(aliveLock(p, other)) {
+			continue
+		}
+		data, _ := os.ReadFile(runningMark(p, other))
+		var n int64
+		if _, err := fmt.Sscan(strings.TrimSpace(string(data)), &n); err == nil && n > 0 {
+			sum += n
+		}
+	}
+	return sum
+}
+
+// Size prints bytes as orai.toml takes them: 8GiB, 1.5GiB, 512MiB.
+func Size(n int64) string {
+	for _, u := range []struct {
+		name string
+		size int64
+	}{{"TiB", 1 << 40}, {"GiB", 1 << 30}, {"MiB", 1 << 20}, {"KiB", 1 << 10}} {
+		if n >= u.size {
+			text := strconv.FormatFloat(float64(n)/float64(u.size), 'f', 1, 64)
+			return strings.TrimSuffix(text, ".0") + u.name
+		}
+	}
+	return fmt.Sprintf("%dB", n)
 }
 
 func waitingMark(p *project.Project, id string) string {
@@ -130,6 +180,7 @@ type blocker struct {
 	reason, name string
 	group        *group
 	olderJob     string // the job yielded to
+	detail       string // budget and pressure
 }
 
 // attempt takes one slot of every group, or none: it lets go of what it took when one
@@ -152,6 +203,24 @@ func attempt(p *project.Project, r *Record, groups []*group) (*blocker, error) {
 			}
 			reason := map[string]string{"lane": WaitLane, "resource": WaitResource, "worktree": WaitWorktree}[g.kind]
 			return &blocker{reason: reason, name: g.name, group: g}, nil
+		}
+	}
+	// Memory last: with every slot taken, so the sum is judged only for a job that could
+	// start now. A job declaring no memory is not held back.
+	if r.Memory > 0 && groups[0].kind != "worktree" {
+		var b *blocker
+		budget := p.Config.Jobs.Limits()
+		if used := memoryInUse(p, r.ID); budget.Memory > 0 && used+r.Memory > budget.Memory {
+			b = &blocker{reason: WaitBudget, detail: fmt.Sprintf("%s asked, %s of %s reserved by running jobs",
+				Size(r.Memory), Size(used), Size(budget.Memory))}
+		} else if level, ok := MemoryPressure(); budget.PauseOnPressure && ok && level >= PausePressure {
+			b = &blocker{reason: WaitPressure, detail: fmt.Sprintf("system memory pressure level %d", level)}
+		}
+		if b != nil {
+			for _, g := range groups {
+				g.release()
+			}
+			return b, nil
 		}
 	}
 	return nil, nil
@@ -260,7 +329,7 @@ func waitAll(p *project.Project, r *Record, groups []*group, limit time.Duration
 		if !legit {
 			reason = WaitStale
 		}
-		key := reason + "\x00" + b.name + "\x00" + holder
+		key := reason + "\x00" + b.name + "\x00" + holder + "\x00" + b.detail
 		if key != shown {
 			shown = key
 			if holderOf == nil {
@@ -317,6 +386,10 @@ func judgeBlocker(p *project.Project, b *blocker) (on WaitingOn, legit bool, not
 		return on, true, fmt.Sprintf("resource %s is kept for job %s, which has waited longer", b.name, b.olderJob), "", b.olderJob
 	case WaitWorktree:
 		return WaitingOn{Lane: b.name}, true, "another job of this lane in this worktree", "", ""
+	case WaitBudget:
+		return WaitingOn{Detail: b.detail}, true, "memory budget: " + b.detail, "", ""
+	case WaitPressure:
+		return WaitingOn{Detail: b.detail}, true, b.detail, "", ""
 	}
 	for i, slotPath := range b.group.paths {
 		h, l, n := judgeHolder(p, slotPath)

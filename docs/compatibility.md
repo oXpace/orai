@@ -63,6 +63,10 @@ Orai는 서버와 provider 사이에 끼지 않으므로 MCP로는 이 차이를
 
 `user` 메일함 알림은 macOS의 `osascript`(`display notification`)와 Linux의 `notify-send`(PATH에 있을 때만)를 쓴다. 둘 다 없거나 다른 플랫폼이면 알림을 띄우지 않는다. 2026-12-12 기준 실제 알림 표시는 자동 테스트하지 않았다(함수를 바꿔 끼운 테스트만).
 
+### 메모리 압력 (job)
+
+`[jobs.budget] pause_on_memory_pressure`는 macOS에서 `sysctl kern.memorystatus_vm_pressure_level`(1 정상, 2 경고, 4 위험; `DISPATCH_MEMORYPRESSURE_*` 값), Linux에서 `/proc/pressure/memory`(PSI, `some avg10` 10% 이상을 경고, 40% 이상을 위험으로 본다)를 읽는다. 외부 도구는 쓰지 않는다. 경고부터 새 job을 미룬다. 2026-12-17 Apple Silicon Mac(32GiB)에서 메모리를 채우는 프로세스 둘을 띄우자 값이 1 → 2 → 4로 오르고, 끝내자 1초 안에 1로 돌아왔다. Linux 값은 가짜 입력으로만 시험했다(**미검증**). 읽지 못하는 환경에서는 고정 예산만 쓴다.
+
 ### AMQ (선택, 필요 없음)
 
 0.2.0부터 Orai는 메일함을 직접 관리하므로 AMQ가 필요 없다. 디스크 형식은 AMQ schema 1과 같다. 그래서 AMQ를 설치했다면 `amq`로 같은 메일함을 읽고 쓸 수 있고, 역할 세션에는 이를 위한 `AM_ROOT`·`AM_ME`·`AM_SESSION`이 설정된다. 호환성은 AMQ 0.160.0(2026-11-22 CI macOS, `0750b87`)과 0.85.0(Homebrew `avivsinai/tap/amq`, 이전에는 0.80.1)의 양방향 테스트로 확인했다(Orai → `amq drain`·`amq reply`, `amq send` → Orai 수신·답장). 머리말의 선택 필드 `notify: passive`(AMQ 0.172.0부터)는 Orai 0.10.0이 같은 뜻으로 읽고 쓴다(2026-12-03 실제 amq 0.209.0과 양방향 확인). 0.11.0의 닫는 label(`done`·`merged`·`closed`·`wontfix`), 정리 표식(label `settled-through`), follow-up 타이머(`follow-ups/<ID>.json` schema 1), `orai trace`의 단계·상태 이름은 AMQ v0.230.0 소스에 맞췄고, 실제 `amq`와 같은 메일함에서 교차 확인하지는 않았다. AMQ가 이 형식을 바꾸면 이 호환성은 깨질 수 있다.

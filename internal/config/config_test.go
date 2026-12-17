@@ -544,3 +544,37 @@ requires = ["gradle"]
 		}
 	}
 }
+
+func TestJobMemoryBudgetAndCollect(t *testing.T) {
+	cfg := mustParse(t, "schema = 2\n"+`
+[jobs]
+collect = ["build/test-results/**/*.xml"]
+[jobs.budget]
+memory = "12GiB"
+pause_on_memory_pressure = true
+[jobs.tasks.android-ui]
+memory = "8GiB"
+`)
+	j := cfg.Jobs
+	if j.Budget.Memory != 12<<30 || !j.Budget.PauseOnPressure || j.Memory("android-ui") != 8<<30 || j.Memory("x") != 0 ||
+		len(j.Collect) != 1 {
+		t.Fatalf("%+v", j)
+	}
+	for text, want := range map[string]int64{"512MiB": 512 << 20, "6GB": 6e9, "1.5GiB": 3 << 29, "100": 100} {
+		if got, err := config.ParseSize(text); err != nil || got != want {
+			t.Errorf("%s: %d %v", text, got, err)
+		}
+	}
+	for _, bad := range []string{
+		"[jobs.budget]\nmemory = \"lots\"\n",
+		"[jobs.budget]\nmemory = \"0GiB\"\n",
+		"[jobs.budget]\npause_on_memory_pressure = \"yes\"\n",
+		"[jobs.tasks.x]\nmemory = 8\n",
+		"[jobs]\ncollect = [\"/abs/*.xml\"]\n",
+		"[jobs]\ncollect = [\"../up/*.xml\"]\n",
+	} {
+		if _, err := parse(t, "schema = 2\n"+bad); err == nil {
+			t.Errorf("accepted:\n%s", bad)
+		}
+	}
+}

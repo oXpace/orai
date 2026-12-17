@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -160,6 +161,18 @@ type Jobs struct {
 	// YieldAfter is how long a job that requires resources may wait before younger jobs
 	// stop taking the resources it requires (0: DefaultYieldAfter).
 	YieldAfter time.Duration
+	// Collect are glob patterns (from the job's folder, ** for any folders) of files a
+	// job's task writes, copied into the job's record before its slots are let go.
+	Collect []string
+	// Budget limits the memory the jobs of this computer may reserve at once.
+	Budget Budget
+}
+
+// Budget is [jobs.budget]: Memory in bytes (0: none), and whether new jobs that declare
+// memory wait while the system reports memory pressure.
+type Budget struct {
+	Memory          int64
+	PauseOnPressure bool
 }
 
 // Resource is a set of slots; Values, when given, names each slot (slot i is Values[i])
@@ -172,6 +185,49 @@ type Resource struct {
 // Task is what a task needs besides its lane: the resources it requires, by name.
 type Task struct {
 	Requires []string
+	Memory   int64 // bytes the task is expected to use; reserved against the budget
+}
+
+// Patterns is [jobs] collect (none without [jobs]).
+func (j *Jobs) Patterns() []string {
+	if j == nil {
+		return nil
+	}
+	return j.Collect
+}
+
+// Limits is [jobs.budget] (zero without [jobs]).
+func (j *Jobs) Limits() Budget {
+	if j == nil {
+		return Budget{}
+	}
+	return j.Budget
+}
+
+// Memory is the memory task is expected to use (0 when not declared).
+func (j *Jobs) Memory(task string) int64 {
+	if j == nil {
+		return 0
+	}
+	return j.Tasks[task].Memory
+}
+
+var sizePattern = regexp.MustCompile(`^\s*([0-9]+(?:\.[0-9]+)?)\s*(B|KiB|MiB|GiB|TiB|KB|MB|GB|TB)?\s*$`)
+
+// ParseSize reads a size such as "8GiB", "512MiB" or "6GB" into bytes.
+func ParseSize(text string) (int64, error) {
+	m := sizePattern.FindStringSubmatch(text)
+	if m == nil {
+		return 0, fmt.Errorf("not a size: %q (such as \"8GiB\" or \"512MiB\")", text)
+	}
+	unit := map[string]float64{"": 1, "B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40,
+		"KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12}[m[2]]
+	var n float64
+	fmt.Sscan(m[1], &n)
+	if n*unit < 1 {
+		return 0, fmt.Errorf("a size must be more than zero: %q", text)
+	}
+	return int64(n * unit), nil
 }
 
 // DefaultYieldAfter is [jobs] yield_after when it is not set.
@@ -426,7 +482,7 @@ func filePattern(value any, where string) (string, error) {
 // parseJobs reads [jobs]: summary, yield_after, [jobs.lanes.<name>] (slots, tasks),
 // [jobs.resources.<name>] (slots, values) and [jobs.tasks.<task>] (requires).
 func parseJobs(value any) (*Jobs, error) {
-	t, err := table(value, "jobs", "summary", "lanes", "resources", "tasks", "yield_after")
+	t, err := table(value, "jobs", "summary", "lanes", "resources", "tasks", "yield_after", "collect", "budget")
 	if err != nil {
 		return nil, err
 	}
@@ -445,6 +501,42 @@ func parseJobs(value any) (*Jobs, error) {
 	}
 	if err := parseResources(t, jobs); err != nil {
 		return nil, err
+	}
+	if raw, present := t["collect"]; present {
+		items, isList := raw.([]any)
+		if !isList {
+			return nil, errorf("jobs.collect must be a list of glob patterns, such as [\"build/test-results/**/*.xml\"]")
+		}
+		for _, item := range items {
+			pattern, _ := item.(string)
+			if strings.TrimSpace(pattern) == "" || filepath.IsAbs(pattern) || strings.HasPrefix(filepath.Clean(pattern), "..") {
+				return nil, errorf("jobs.collect: %q must be a glob pattern inside the job's folder", pattern)
+			}
+			if _, err := filepath.Match(strings.ReplaceAll(pattern, "**", "x"), ""); err != nil {
+				return nil, errorf("jobs.collect: %q: %v", pattern, err)
+			}
+			jobs.Collect = append(jobs.Collect, pattern)
+		}
+	}
+	if raw, present := t["budget"]; present {
+		b, err := table(raw, "jobs.budget", "memory", "pause_on_memory_pressure")
+		if err != nil {
+			return nil, err
+		}
+		if text, err := optionalText(b, "memory", "jobs.budget.memory"); err != nil {
+			return nil, err
+		} else if text != "" {
+			if jobs.Budget.Memory, err = ParseSize(text); err != nil {
+				return nil, errorf("jobs.budget.memory: %v", err)
+			}
+		}
+		if raw, present := b["pause_on_memory_pressure"]; present {
+			on, isBool := raw.(bool)
+			if !isBool {
+				return nil, errorf("jobs.budget.pause_on_memory_pressure must be true or false")
+			}
+			jobs.Budget.PauseOnPressure = on
+		}
 	}
 	raw, ok := t["lanes"]
 	if !ok {
@@ -556,11 +648,18 @@ func parseResources(t map[string]any, jobs *Jobs) error {
 		if strings.TrimSpace(name) == "" {
 			return errorf("jobs.tasks: a task needs a name")
 		}
-		tt, err := table(value, where, "requires")
+		tt, err := table(value, where, "requires", "memory")
 		if err != nil {
 			return err
 		}
 		task := Task{}
+		if text, err := optionalText(tt, "memory", where+".memory"); err != nil {
+			return err
+		} else if text != "" {
+			if task.Memory, err = ParseSize(text); err != nil {
+				return errorf("%s.memory: %v", where, err)
+			}
+		}
 		if raw, present := tt["requires"]; present {
 			items, isList := raw.([]any)
 			if !isList {

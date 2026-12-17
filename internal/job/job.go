@@ -79,17 +79,28 @@ type Record struct {
 	// WaitingReason and WaitingOn say why a waiting job waits (absent once it runs).
 	WaitingReason string     `json:"waiting_reason,omitempty"`
 	WaitingOn     *WaitingOn `json:"waiting_on,omitempty"`
-	Role          string     `json:"role,omitempty"`
-	Worktree      string     `json:"worktree"`
-	Cwd           string     `json:"cwd"`
-	Status        string     `json:"status"`
-	CreatedAt     string     `json:"created_at"`
-	StartedAt     string     `json:"started_at,omitempty"`
-	DeadlineAt    string     `json:"deadline_at,omitempty"`
-	EndedAt       string     `json:"ended_at,omitempty"`
-	TaskExitCode  *int       `json:"task_exit_code"`
-	Source        *Source    `json:"source"`
-	SourceChanged *bool      `json:"source_changed"`
+	// Memory is the task's expected memory in bytes ([jobs.tasks] memory), reserved
+	// against [jobs.budget] while it runs.
+	Memory int64 `json:"memory,omitempty"`
+	// Files are the files [jobs] collect matched, copied under FilesDir before the slots
+	// were let go; CollectNote says what was left out or failed.
+	FilesDir    string   `json:"files_dir,omitempty"`
+	Files       []string `json:"files,omitempty"`
+	CollectNote string   `json:"collect_note,omitempty"`
+	// Leftover are processes the task started that still ran when it ended, neither
+	// detached nor (when the slots were let go) holding a slot.
+	Leftover      []Process `json:"leftover,omitempty"`
+	Role          string    `json:"role,omitempty"`
+	Worktree      string    `json:"worktree"`
+	Cwd           string    `json:"cwd"`
+	Status        string    `json:"status"`
+	CreatedAt     string    `json:"created_at"`
+	StartedAt     string    `json:"started_at,omitempty"`
+	DeadlineAt    string    `json:"deadline_at,omitempty"`
+	EndedAt       string    `json:"ended_at,omitempty"`
+	TaskExitCode  *int      `json:"task_exit_code"`
+	Source        *Source   `json:"source"`
+	SourceChanged *bool     `json:"source_changed"`
 	// QueuedSource is the code when the job was asked for; ChangedWhileWaiting says
 	// whether Source (the code at the start) differs from it.
 	QueuedSource        *Source `json:"queued_source,omitempty"`
@@ -267,6 +278,7 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 		r.Worktree = top
 	}
 	r.Log = filepath.Join(recordDir(p, r.ID), "output.log")
+	r.Memory = p.Config.Jobs.Memory(opt.Task)
 	alive, err := openLock(aliveLock(p, r.ID))
 	if err != nil {
 		return nil, err
@@ -282,6 +294,10 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 		r.Status, r.Error, r.EndedAt = Error, err.Error(), stamp(Now())
 		_ = write(p, r)
 		return r, err
+	}
+	if budget := p.Config.Jobs.Limits().Memory; budget > 0 && r.Memory > budget {
+		return fail(fmt.Errorf("task %s declares memory %s, more than [jobs.budget] memory %s: it could never start; lower one of them",
+			opt.Task, Size(r.Memory), Size(budget)))
 	}
 
 	if slots > 1 {
@@ -342,6 +358,15 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 		if err := write(p, r); err != nil {
 			return err
 		}
+		if r.Memory > 0 {
+			mark := runningMark(p, r.ID)
+			if err := openLockDir(mark); err != nil {
+				return err
+			}
+			if err := os.WriteFile(mark, []byte(fmt.Sprintln(r.Memory)), 0o600); err != nil {
+				return err
+			}
+		}
 		for _, g := range groups {
 			f := g.files[g.taken]
 			if err := f.Truncate(0); err != nil {
@@ -361,6 +386,7 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 		r.Status, r.EndedAt = status, stamp(Now())
 		return r, write(p, r)
 	}
+	defer os.Remove(runningMark(p, r.ID))
 	var held []*os.File
 	var env, heldPaths []string
 	for _, g := range groups {
@@ -438,11 +464,37 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	default:
 		r.Status = Passed
 	}
+	// What the task wrote is copied while the slots are still held, so the next job
+	// cannot overwrite it first (#172).
+	if patterns := p.Config.Jobs.Patterns(); len(patterns) > 0 {
+		r.FilesDir, r.Files, r.CollectNote = collect(p, r, patterns, started)
+		if r.CollectNote != "" {
+			fmt.Fprintln(out, "collect: "+r.CollectNote)
+		}
+	}
+	_ = os.Remove(runningMark(p, r.ID))
 	// Let go of the slot before the slow steps (recording, the summary task): a waiter
 	// that sees this job ended while the slot is still held counts it as abandoned.
 	// What the task left running keeps the slots through the handles it inherited.
 	for _, g := range groups {
 		g.close()
+	}
+	// After a stop, what was signalled may still be on its way out: only a task that
+	// ended by itself is looked at.
+	if !res.cancelled && !res.interrupted && !res.timedOut {
+		r.Leftover = leftovers(p, r.ID, res.seen)
+	}
+	if len(r.Leftover) > 0 {
+		var names []string
+		for _, l := range r.Leftover {
+			names = append(names, fmt.Sprintf("pid %d %s", l.PID, l.Command))
+		}
+		if HeldSlot(p, r) == "" {
+			fmt.Fprintf(out, "warning: the task left %s running without the job slot: the next job may start beside it; wait for it in the task, or start it with `orai job detach`\n",
+				strings.Join(names, ", "))
+		} else {
+			fmt.Fprintf(out, "note: the task left %s running, holding the job slot until it ends\n", strings.Join(names, ", "))
+		}
 	}
 	if summary := p.Config.Jobs; summary != nil && summary.Summary != "" && !res.cancelled {
 		if err := write(p, r); err != nil {
@@ -510,13 +562,14 @@ func judgeHolder(p *project.Project, path string) (id string, legit bool, note s
 type outcome struct {
 	exit                             int // -1 when the task has none
 	interrupted, timedOut, cancelled bool
+	seen                             map[int]int // the task's processes seen while it ran: pid → group
 }
 
 // execute runs mise in its own process group with the slot inherited and output going
 // to the log, and follows the log onto out. An interrupt, a cancel or the limit ends the
 // whole group: TERM, then KILL after KillGrace. started gets the group's ID.
 func execute(p *project.Project, id, cwd string, opt Options, slots []*os.File, env []string, logPath string, signals <-chan os.Signal, out io.Writer, started func(int)) (outcome, error) {
-	res := outcome{exit: -1}
+	res := outcome{exit: -1, seen: map[int]int{}}
 	logFile, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return res, err
@@ -580,6 +633,7 @@ loop:
 			res.interrupted = true
 			stop()
 		case <-tick.C:
+			look(res.seen, pgid)
 			if !res.cancelled && cancelled(p, id) {
 				res.cancelled = true // said after the log stops: out is the follower's until then
 				stop()
@@ -608,6 +662,25 @@ loop:
 		return res, nil
 	}
 	return res, waitErr
+}
+
+// look adds root and its descendants as they are now to seen (pid → process group).
+func look(seen map[int]int, root int) {
+	table := processes()
+	under := map[int]bool{root: true}
+	for changed := true; changed; {
+		changed = false
+		for pid, pp := range table {
+			if !under[pid] && under[pp[0]] {
+				under[pid], changed = true, true
+			}
+		}
+	}
+	for pid := range under {
+		if pp, ok := table[pid]; ok && pp[1] > 1 {
+			seen[pid] = pp[1]
+		}
+	}
 }
 
 // processes lists every process as pid → (ppid, pgid); tests replace it.
@@ -725,7 +798,9 @@ func summarize(p *project.Project, r *Record, task string) ([]string, string) {
 	cmd := exec.Command(MiseCommand, "run", "--timeout", fmt.Sprintf("%ds", seconds), task)
 	cmd.Dir = r.Cwd
 	cmd.Env = append(os.Environ(), EnvJob+"="+p.Root, "ORAI_JOB_ID="+r.ID, "ORAI_JOB_TASK="+r.Task,
-		"ORAI_JOB_STATUS="+r.Status, "ORAI_JOB_LOG="+r.Log)
+		"ORAI_JOB_STATUS="+r.Status, "ORAI_JOB_LOG="+r.Log, "ORAI_JOB_FILES="+r.FilesDir,
+		"ORAI_JOB_RECORD="+filepath.Join(recordDir(p, r.ID), "job.json"), "ORAI_JOB_CWD="+r.Cwd,
+		"ORAI_JOB_STARTED_AT="+r.StartedAt)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -889,7 +964,13 @@ func List(p *project.Project) ([]View, error) {
 	for _, id := range ids {
 		r, err := Load(p, id)
 		if err != nil {
-			continue // a job still writing its first record
+			if _, statErr := os.Stat(filepath.Join(recordDir(p, id), "job.json")); errors.Is(statErr, fs.ErrNotExist) {
+				continue // a job still writing its first record
+			}
+			// Records are written whole (rename), so this one is damaged: shown, not
+			// taken for no job.
+			views = append(views, View{Record: Record{ID: id, Status: Error, Error: "unreadable record: " + err.Error()}})
+			continue
 		}
 		views = append(views, view(p, r, now))
 	}
