@@ -49,6 +49,15 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise use github:oXpace/orai@<이전 번호>`와 `orai setup`. `mise upgrade`는 이전 버전을 24시간 남겨 두므로 바로 돌아간다. 문제가 풀리면 `mise use github:oXpace/orai`로 다시 latest를 따른다.
 
+### 0.14.0 → 0.15.0
+
+| 대상 | 해야 할 일 |
+|---|---|
+| 생성 스킬 | `orai upgrade` 뒤 `orai setup`으로 갱신하고 커밋한다(job 대기 사유 안내, 진단 표의 `미결`) |
+| `orai status --json`을 읽는 스크립트 | 역할마다 `open_requests`(`review_request`, `question`, `todo`, `late`)나 `open_requests_error`가 추가됐다. 있던 필드는 그대로다 |
+| `ORAI_JOB_SLOT`을 읽는 task | 자원을 요구한 job에서는 자리 파일이 `:`로 이어진 목록이다. 자원 설정이 없으면 예전처럼 하나다 |
+| job을 쓰는 프로젝트 | 할 일 없음. 자원·예산·결과 모으기는 `[jobs.resources]`, `[jobs.tasks]`, `[jobs.budget]`, `[jobs] collect`를 적을 때만 동작한다. 이 설정을 적으면 0.14 이하의 Orai는 `orai.toml`을 읽지 못하므로 같은 저장소의 사람이 모두 올린 뒤 적는다 |
+
 ### 0.13.2 → 0.14.0
 
 | 대상 | 해야 할 일 |
