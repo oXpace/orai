@@ -244,7 +244,7 @@ Orai는 job을 요청할 때와 실행을 시작할 때 worktree의 HEAD와 무�
 - **THEN** 그 자식이 device를 쥔 동안 새 job은 시작하지 않는다
 
 ### Requirement: 오래 기다린 job에게 자원을 양보한다
-자원을 요구하며 `[jobs] yield_after`(기본 2분)보다 오래 기다린 job이 있으면, 그보다 늦게 요청된 job은 그 job이 요구하는 자원을 잡지 않아야 한다(SHALL). 겹치지 않는 자원만 요구하는 job, 자원을 요구하지 않는 job은 그대로 진행한다. 관리하는 Orai가 없는 대기 job에는 양보하지 않는다(MUST NOT).
+자원을 기다리며(`waiting_reason` `resource` 또는 `yield`) `[jobs] yield_after`(기본 2분)보다 오래 기다린 job이 있으면, 그보다 늦게 요청된 job은 그 job이 요구하는 자원을 잡지 않아야 한다(SHALL). 겹치지 않는 자원만 요구하는 job, 자원을 요구하지 않는 job은 그대로 진행한다. 관리하는 Orai가 없는 대기 job에는 양보하지 않는다(MUST NOT).
 
 #### Scenario: 계속 들어오는 JVM 시험
 - **GIVEN** `ui`(gradle, device)가 device를 기다리며 `yield_after`를 넘겼다
@@ -252,7 +252,7 @@ Orai는 job을 요청할 때와 실행을 시작할 때 worktree의 HEAD와 무�
 - **THEN** `jvm`은 `waiting_reason` `yield`로 기다리고, `ui`가 시작한 뒤 실행된다
 
 ### Requirement: 기다리는 이유를 보인다
-기다리는 job의 기록, `orai job show`·`list`와 JSON은 `waiting_reason`(`lane`, `worktree`, `resource`, `yield`, `stale`)과 `waiting_on`(레인 또는 자원, 쥔 job ID, 쥔 프로세스의 pid·명령, 양보할 때는 그 job)을 보여야 한다(SHALL). task를 시작하면 이 둘을 지운다.
+기다리는 job의 기록, `orai job show`·`list`와 JSON은 `waiting_reason`(`lane`, `worktree`, `resource`, `yield`, `stale`, `budget`, `pressure`)과 `waiting_on`(레인 또는 자원, 쥔 job ID, 쥔 프로세스의 pid·명령, 양보할 때는 그 job, 예산·압력일 때는 합계나 압력 단계)을 보여야 한다(SHALL). task를 시작하면 이 둘을 지운다.
 
 #### Scenario: 자원 대기
 - **GIVEN** `jvm`이 gradle을 쥐고 실행 중이다

@@ -228,7 +228,8 @@ func attempt(p *project.Project, r *Record, groups []*group) (*blocker, error) {
 
 // reserved names a resource r requires that an older waiting job has required for
 // YieldAfter or longer (Slurm's reservation for its top job, without run times), and
-// that job. The oldest such job yields to none, so they do not wait on each other.
+// that job, while that job waits on a resource. The oldest such job yields to none, so
+// they do not wait on each other.
 func reserved(p *project.Project, r *Record) (string, string) {
 	entries, err := os.ReadDir(filepath.Join(Dir(p), "waiting"))
 	if err != nil {
@@ -249,7 +250,10 @@ func reserved(p *project.Project, r *Record) (string, string) {
 			continue
 		}
 		other, err := Load(p, id)
-		if err != nil || other.Status != Waiting || !held(aliveLock(p, id)) {
+		// Only a job contending for resources holds them back: one waiting on its lane,
+		// the budget or memory pressure would leave them idle.
+		if err != nil || other.Status != Waiting || (other.WaitingReason != WaitResource && other.WaitingReason != WaitYield) ||
+			!held(aliveLock(p, id)) {
 			continue
 		}
 		created, err := time.Parse(time.RFC3339, other.CreatedAt)
@@ -335,6 +339,9 @@ func waitAll(p *project.Project, r *Record, groups []*group, limit time.Duration
 			if holderOf == nil {
 				holderOf = map[string]WaitingOn{}
 			}
+			// The reason first: other jobs judge yielding by it, and lsof may be slow.
+			r.WaitingReason, r.WaitingOn = reason, &on
+			_ = write(p, r)
 			if holder != "" && path != "" && b.olderJob == "" {
 				if known, seen := holderOf[path+holder]; seen {
 					on.PID, on.Command = known.PID, known.Command
@@ -342,9 +349,9 @@ func waitAll(p *project.Project, r *Record, groups []*group, limit time.Duration
 					on.PID, on.Command = holdingProcess(p, path)
 					holderOf[path+holder] = on
 				}
+				r.WaitingOn = &on
+				_ = write(p, r)
 			}
-			r.WaitingReason, r.WaitingOn = reason, &on
-			_ = write(p, r)
 			fmt.Fprintf(out, "waiting: %s\n", note)
 			if !legit && path != "" {
 				fmt.Fprintf(out, "  %s\n", SlotAdvice(p, path, holder))

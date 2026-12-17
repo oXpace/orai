@@ -495,8 +495,10 @@ func TestCancelOfAnAbandonedSlotSparesTheWaiter(t *testing.T) {
 	}
 	f.Truncate(0)
 	f.WriteAt([]byte(id+"\n"), 0)
-	// The task outlived its Orai: it alone holds the slot, in a group of its own.
-	task := exec.Command("sleep", "30")
+	// The task outlived its Orai: it alone holds the slot, in a group of its own, and
+	// ignores TERM (#172: a grandchild left by a parent that ended first), so only the
+	// KILL pass ends it.
+	task := exec.Command("sh", "-c", "trap '' TERM; sleep 30")
 	task.ExtraFiles = []*os.File{f}
 	task.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := task.Start(); err != nil {

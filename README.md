@@ -151,6 +151,9 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | doctor가 알린 정리를 묻지 않고 적용 | `orai setup --apply <ID>[,…]` (`--dry-run`으로 먼저 보기) |
 | task에 인자 넘기기 | `orai job run test -- --device pixel` |
 | 빌드와 기기 테스트를 따로 돌리기(레인), 잘못 띄운 job 끝내기 | `orai.toml`의 `[jobs.lanes.*]`(`orai job --help`), `orai job cancel <job-ID>` |
+| 레인이 다른 task가 같은 Gradle·기기를 쓸 때 | `[jobs.resources.<이름>]`과 `[jobs.tasks.<task>] requires`(`orai job --help`), 기다리는 이유는 `orai job show <ID>`의 `waiting:` |
+| 무거운 job이 함께 돌아 메모리가 모자랄 때 | `[jobs.tasks.<task>] memory`와 `orai.local.toml`의 `[jobs.budget]` |
+| 다음 job이 덮어쓰기 전에 JUnit XML 남기기 | `[jobs] collect = ["build/test-results/**/*.xml"]`, 요약 task는 `$ORAI_JOB_FILES`를 읽는다 |
 | 요청한 코드로만 돌리기 | `orai job run test --require-same-source` |
 | job 뒤에도 에뮬레이터·서버를 남겨 재사용하기 | task에서 `orai job detach -- <명령>` (그냥 띄우면 다음 job이 기다린다) |
 | 역할마다 진행 중인 change와 task 진행률 | `orai status` |
