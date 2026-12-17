@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -152,6 +153,46 @@ type OpenSpec struct{ Telemetry bool }
 type Jobs struct {
 	Summary string          // a mise task; "" for none
 	Lanes   map[string]Lane // "default" takes the tasks no lane names
+	// Resources are shared by every lane and worktree of the project; a task takes all
+	// it requires besides its lane's slot.
+	Resources map[string]Resource
+	Tasks     map[string]Task
+	// YieldAfter is how long a job that requires resources may wait before younger jobs
+	// stop taking the resources it requires (0: DefaultYieldAfter).
+	YieldAfter time.Duration
+}
+
+// Resource is a set of slots; Values, when given, names each slot (slot i is Values[i])
+// and the job gets the value of the slot it took.
+type Resource struct {
+	Slots  int
+	Values []string
+}
+
+// Task is what a task needs besides its lane: the resources it requires, by name.
+type Task struct {
+	Requires []string
+}
+
+// DefaultYieldAfter is [jobs] yield_after when it is not set.
+const DefaultYieldAfter = 2 * time.Minute
+
+// Requires lists the resources task requires, sorted (the order they are taken in).
+func (j *Jobs) Requires(task string) []string {
+	if j == nil {
+		return nil
+	}
+	names := append([]string(nil), j.Tasks[task].Requires...)
+	sort.Strings(names)
+	return names
+}
+
+// Yield is how long a job requiring resources waits before younger jobs yield to it.
+func (j *Jobs) Yield() time.Duration {
+	if j == nil || j.YieldAfter == 0 {
+		return DefaultYieldAfter
+	}
+	return j.YieldAfter
 }
 
 // Lane is a set of job slots: Slots jobs of its tasks run at once, one per worktree
@@ -382,14 +423,27 @@ func filePattern(value any, where string) (string, error) {
 	return pattern, nil
 }
 
-// parseJobs reads [jobs]: summary and [jobs.lanes.<name>] (slots, tasks).
+// parseJobs reads [jobs]: summary, yield_after, [jobs.lanes.<name>] (slots, tasks),
+// [jobs.resources.<name>] (slots, values) and [jobs.tasks.<task>] (requires).
 func parseJobs(value any) (*Jobs, error) {
-	t, err := table(value, "jobs", "summary", "lanes")
+	t, err := table(value, "jobs", "summary", "lanes", "resources", "tasks", "yield_after")
 	if err != nil {
 		return nil, err
 	}
-	jobs := &Jobs{Lanes: map[string]Lane{}}
+	jobs := &Jobs{Lanes: map[string]Lane{}, Resources: map[string]Resource{}, Tasks: map[string]Task{}}
 	if jobs.Summary, err = optionalText(t, "summary", "jobs.summary"); err != nil {
+		return nil, err
+	}
+	if text, err := optionalText(t, "yield_after", "jobs.yield_after"); err != nil {
+		return nil, err
+	} else if text != "" {
+		d, err := time.ParseDuration(text)
+		if err != nil || d <= 0 {
+			return nil, errorf("jobs.yield_after must be a positive duration such as \"2m\", got %q", text)
+		}
+		jobs.YieldAfter = d
+	}
+	if err := parseResources(t, jobs); err != nil {
 		return nil, err
 	}
 	raw, ok := t["lanes"]
@@ -438,6 +492,96 @@ func parseJobs(value any) (*Jobs, error) {
 		jobs.Lanes[name] = lane
 	}
 	return jobs, nil
+}
+
+// parseResources reads [jobs.resources.*] and [jobs.tasks.*] into jobs.
+func parseResources(t map[string]any, jobs *Jobs) error {
+	if raw, ok := t["resources"]; ok {
+		resources, isTable := raw.(map[string]any)
+		if !isTable {
+			return errorf("jobs.resources must be a table of resources, such as [jobs.resources.gradle]")
+		}
+		for name, value := range resources {
+			where := "jobs.resources." + quoteKey(name)
+			if !NamePattern.MatchString(name) {
+				return errorf("%s: resource names must match %s", where, NamePattern)
+			}
+			r, err := table(value, where, "slots", "values")
+			if err != nil {
+				return err
+			}
+			res := Resource{}
+			if raw, present := r["values"]; present {
+				items, isList := raw.([]any)
+				if !isList || len(items) == 0 {
+					return errorf("%s.values must be a list of names, one per slot", where)
+				}
+				seen := map[string]bool{}
+				for _, item := range items {
+					v, _ := item.(string)
+					if strings.TrimSpace(v) == "" || seen[v] {
+						return errorf("%s.values must be a list of different non-empty names, one per slot", where)
+					}
+					seen[v] = true
+					res.Values = append(res.Values, v)
+				}
+				res.Slots = len(res.Values)
+			}
+			if raw, present := r["slots"]; present {
+				n, isInt := raw.(int64)
+				if !isInt || n < 1 || n > 64 {
+					return errorf("%s.slots must be a whole number from 1 to 64", where)
+				}
+				if res.Values != nil && int(n) != len(res.Values) {
+					return errorf("%s: slots = %d but values names %d; leave slots out or make them agree", where, n, len(res.Values))
+				}
+				res.Slots = int(n)
+			}
+			if res.Slots == 0 {
+				res.Slots = 1
+			}
+			jobs.Resources[name] = res
+		}
+	}
+	raw, ok := t["tasks"]
+	if !ok {
+		return nil
+	}
+	tasks, isTable := raw.(map[string]any)
+	if !isTable {
+		return errorf("jobs.tasks must be a table of tasks, such as [jobs.tasks.android-ui]")
+	}
+	for name, value := range tasks {
+		where := "jobs.tasks." + quoteKey(name)
+		if strings.TrimSpace(name) == "" {
+			return errorf("jobs.tasks: a task needs a name")
+		}
+		tt, err := table(value, where, "requires")
+		if err != nil {
+			return err
+		}
+		task := Task{}
+		if raw, present := tt["requires"]; present {
+			items, isList := raw.([]any)
+			if !isList {
+				return errorf("%s.requires must be a list of resource names", where)
+			}
+			seen := map[string]bool{}
+			for _, item := range items {
+				r, _ := item.(string)
+				if _, declared := jobs.Resources[r]; !declared {
+					return errorf("%s.requires: %q is not declared in [jobs.resources]", where, r)
+				}
+				if seen[r] {
+					return errorf("%s.requires names %q twice", where, r)
+				}
+				seen[r] = true
+				task.Requires = append(task.Requires, r)
+			}
+		}
+		jobs.Tasks[name] = task
+	}
+	return nil
 }
 
 // parseDocs reads [docs]: owners maps path patterns to the documents that describe them.

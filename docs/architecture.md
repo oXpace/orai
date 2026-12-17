@@ -79,8 +79,11 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   shelf/                    QMD를 켰을 때 이 프로젝트 전용 설정·DB
   jobs/run.lock             job 실행 자리 (flock; mise와 task 자식에 상속(`ORAI_JOB_SLOT`), `orai job detach`로 띄운 것은 제외, 내용은 보유 job ID). default 레인의 첫 자리
   jobs/slots/<레인>-<n>.lock 다른 레인·자리, <레인>-wt-<해시>.lock은 여러 자리 레인의 worktree별 잠금
+  jobs/resources/<자원>-<n>.lock  자원 자리 (`[jobs.resources]`, 모든 레인·worktree 공통, 실행 자리와 같은 규칙)
+  jobs/admit.lock           자리를 잡는 시도 하나(레인 자리 → 자원 이름순, 모두 아니면 모두 놓음)와 잡은 자리에 job ID 쓰기를 묶는 짧은 잠금
+  jobs/waiting/<ID>         자원을 요구하며 기다리는 job의 표시 (양보 판정이 읽는다, 끝나면 지움)
   jobs/<ID>/cancel          `orai job cancel`의 표시 (job의 Orai가 읽고 그룹을 끝냄)
-  jobs/<ID>/job.json        job 기록: task, 레인·자리, 역할, worktree, 상태, 시각, task 종료 코드, 요청·시작 때의 HEAD·내용 해시, 프로세스 그룹, 요약
+  jobs/<ID>/job.json        job 기록: task, 레인·자리, 요구·잡은 자원, 대기 사유, 역할, worktree, 상태, 시각, task 종료 코드, 요청·시작 때의 HEAD·내용 해시, 프로세스 그룹, 요약
   jobs/<ID>/alive.lock      job을 관리하는 Orai의 생존 표시 (자식에 넘기지 않음)
   jobs/<ID>/output.log      mise 출력
   jobs/<ID>/detached.json   task가 `orai job detach`로 띄운 프로세스: pid, 명령, 시각, 로그 (취소·제한 시간에 끝내지 않음)

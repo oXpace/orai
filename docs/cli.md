@@ -310,9 +310,13 @@ it.
                         not the code when it was asked for (HEAD or files changed
                         while it waited): result source_mismatch. Without it the job
                         runs on the code as it is then and records that it changed
-  list                  every job of the project and its result
-  show <ID>             one job: result, summary, the end of its log, and whether its
-                        worktree still holds the same code
+  list                  every job of the project and its result; a waiting job says
+                        why ([waiting: ...])
+  show <ID>             one job: result, summary, the end of its log, whether its
+                        worktree still holds the same code, the resources it took,
+                        and while it waits, why: waiting_reason lane, worktree,
+                        resource, yield or stale, and waiting_on (the lane or
+                        resource, the job and pid holding it)
   cancel <ID>           end a waiting or running job: the task's whole process group
                         gets TERM, then KILL after 10s. Waits for the job to end
   detach -- COMMAND     inside a job's task only: start COMMAND without the job's slot,
@@ -329,7 +333,8 @@ wait_timeout, interrupted, cancelled, source_mismatch, error (exit 1). A long jo
 it with the calling tool's background execution. Records stay in .orai/jobs.
 Send the job ID with `orai send` or `orai reply` to share a result.
 
-lanes and summary, in orai.toml (orai.local.toml may change them for this computer):
+lanes, resources and summary, in orai.toml (orai.local.toml may change them for this
+computer):
   [jobs]
   summary = "job-summary"      # a mise task run after each job (30s limit) with
                                # ORAI_JOB_ID, ORAI_JOB_TASK, ORAI_JOB_STATUS, ORAI_JOB_LOG;
@@ -342,6 +347,18 @@ lanes and summary, in orai.toml (orai.local.toml may change them for this comput
   tasks = ["test-android-ui"]  # slots = 1
   Tasks no lane names run in the lane "default" (one slot unless
   [jobs.lanes.default] says slots). Lanes do not wait for each other.
+  [jobs.resources.gradle]
+  slots = 1                    # shared by every lane and worktree of the project
+  [jobs.resources.android-device]
+  values = ["emulator-5554", "emulator-5556"]   # one slot per value; the task reads
+                               # the one it took from ORAI_RESOURCE_ANDROID_DEVICE
+  [jobs.tasks.test-android-ui]
+  requires = ["gradle", "android-device"]
+  A task starts only when it holds its lane's slot and a slot of every resource it
+  requires; while it waits it holds none of them. A job that has waited yield_after
+  ([jobs] yield_after, default "2m") keeps the resources it requires from younger
+  jobs, which go on only with other resources. Order is otherwise not guaranteed.
+  The task's children inherit every slot it holds (ORAI_JOB_SLOT lists the files).
 ```
 
 ## orai handoff
@@ -483,6 +500,8 @@ shared and local settings:
   `orai status` shows each role's settings in effect.
   setup never writes orai.local.toml except to add a role with --local, and never
   changes what orai.toml already says.
+
+jobs: lanes, resources and the summary task are in `orai job --help`.
 
 documents that describe code (orai.toml only):
   [docs.owners]
