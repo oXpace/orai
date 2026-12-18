@@ -191,7 +191,7 @@
 `orai inbox --open`은 자기 메일함에서 받은 요청(kind question, todo, review_request) 가운데 닫히지 않은 것을, `--open --sent`는 자기가 보낸 요청 가운데 닫히지 않은 것을 보여 줘야 한다(SHALL). 메시지를 받음 처리하거나 본문을 보여 주거나 다른 역할의 메일함을 읽지 않아야 한다(MUST). 요청은 기대한 답(question에는 answer, review_request에는 판정 줄이나 review_response, todo에는 원본 형식과 상관없이 마지막 상태 줄이 `상태: 완료`·`상태: 반려`인 회신)이나 처리 표시로만 닫힌다. 진행 상황 회신(`상태: 수락`, `상태: 막힘`)으로는 닫히지 않고, 그 상태가 목록의 상태로 보여야 한다(SHALL). 상태 줄 없는 status 답장만 받은 todo는 상태를 확인하지 못했다고 표시한다.
 
 #### Scenario: 읽은 질문 뒤에 참고 메시지가 왔다
-- **GIVEN** 받은 question 하나를 `orai inbox`로 읽었고, 같은 thread의 참고 메시지도 받았으며, 질문에는 답하지 않았다
+- **GIVEN** 받은 question 하나를 `orai inbox <ID>`로 읽었고, 같은 thread의 참고 메시지도 받았으며, 질문에는 답하지 않았다
 - **WHEN** `orai inbox`를 실행한 뒤 `orai inbox --open`을 실행한다
 - **THEN** `orai inbox`는 새 메시지가 없다고 하고, `--open`은 그 질문 1건을 보이며 메시지의 수신 상태는 바뀌지 않는다
 

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
@@ -123,7 +122,7 @@ func TestSendPeekReceiveReplyFlow(t *testing.T) {
 		t.Fatalf("reply via stdin %+v", r)
 	}
 	asRole(t, p, "lead")
-	reply := run("", "msg", "inbox", "--json")
+	reply := run("", "msg", "inbox", "--all", "--json")
 	if !strings.Contains(reply.out, `"kind": "answer"`) || !strings.Contains(reply.out, drained.Drained[0].Thread) {
 		t.Fatalf("reply %s", reply.out)
 	}
@@ -997,26 +996,5 @@ func TestDashBodyReadsStdin(t *testing.T) {
 		if code := Main(argv, blockingReader{t}, &out, &errOut); code == 0 || !strings.Contains(errOut.String(), "terminal") {
 			t.Fatalf("%v on a terminal: %d %s", argv, code, errOut.String())
 		}
-	}
-}
-
-// A due follow-up becomes a pending notice when the bare inbox lists, without receiving.
-func TestBareInboxPromotesADueFollowUp(t *testing.T) {
-	clearEnv(t)
-	p := newProject(t, t.TempDir())
-	root := mail.Root(p.MailRoot())
-	sent, err := root.Send("lead", []string{"dev"}, "todo: a\n\n할 일", mail.SendOptions{Kind: "todo", Thread: "todo/a"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := work.ArmFollowUp(root, "lead", sent, "todo", -time.Minute); err != nil {
-		t.Fatal(err)
-	}
-	asRole(t, p, "lead")
-	if r := run("", "inbox"); r.code != 0 || !strings.Contains(r.out, "1 new message") {
-		t.Fatalf("inbox: %+v", r)
-	}
-	if pending, _ := root.Pending("lead"); len(pending) != 1 {
-		t.Fatalf("the notice was received or not made: %v", pending)
 	}
 }
