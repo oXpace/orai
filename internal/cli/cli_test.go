@@ -109,7 +109,7 @@ func TestSendPeekReceiveReplyFlow(t *testing.T) {
 		t.Fatalf("peek %+v", peek)
 	}
 	id := listed[0]["id"].(string)
-	received := run("", "msg", "inbox", "--json")
+	received := run("", "msg", "inbox", "--all", "--json")
 	var drained struct {
 		Drained []struct{ ID, Body, Thread string }
 		Count   int
@@ -122,7 +122,7 @@ func TestSendPeekReceiveReplyFlow(t *testing.T) {
 		t.Fatalf("reply via stdin %+v", r)
 	}
 	asRole(t, p, "lead")
-	reply := run("", "msg", "inbox", "--json")
+	reply := run("", "msg", "inbox", "--all", "--json")
 	if !strings.Contains(reply.out, `"kind": "answer"`) || !strings.Contains(reply.out, drained.Drained[0].Thread) {
 		t.Fatalf("reply %s", reply.out)
 	}
@@ -218,6 +218,9 @@ func TestUsageErrorsExitTwo(t *testing.T) {
 		{[]string{"msg", "send", "senior", "--body", "x"}, "dev, lead, user"},
 		{[]string{"msg", "inbox", "--project", other.Root}, "another project"},
 		{[]string{"msg", "inbox", "--limit", "-1"}, "non-negative"},
+		{[]string{"msg", "inbox", "--limit", "1"}, "--limit goes with --all"},
+		{[]string{"msg", "inbox", "--all", "--headers"}, "--all takes only"},
+		{[]string{"msg", "inbox", "--all", "--open"}, "--all takes only"},
 		{[]string{"msg", "send", "dev", "--kind", "chat", "--body", "x"}, "--kind"},
 	} {
 		if r := run("", tc.argv...); r.code != 2 || !strings.Contains(r.errOut, tc.want) {
@@ -341,7 +344,7 @@ func TestHeadersListingAndReplyByThread(t *testing.T) {
 	for _, flag := range []string{"--headers", "--peek"} {
 		r := run("", "inbox", flag)
 		if r.code != 0 || !strings.Contains(r.out, "todo: add-x") || strings.Contains(r.out, "자세한 완료 조건") ||
-			!strings.Contains(r.out, "unanswered: 1 todo") || !strings.Contains(r.out, "whole body") {
+			!strings.Contains(r.out, "unanswered: 1 todo") || !strings.Contains(r.out, "one at a time") {
 			t.Fatalf("%s: %+v", flag, r)
 		}
 	}
@@ -475,10 +478,10 @@ func TestInboxOpenFindsARequestReadButNotAnswered(t *testing.T) {
 		t.Fatalf("note: %+v", r)
 	}
 	asRole(t, p, "dev")
-	if r := run("", "inbox"); r.code != 0 || !strings.Contains(r.out, "unanswered: 1 question (orai inbox --open)") {
+	if r := run("", "inbox", "--all"); r.code != 0 || !strings.Contains(r.out, "unanswered: 1 question (orai inbox --open)") {
 		t.Fatalf("inbox: %+v", r)
 	}
-	if r := run("", "inbox"); r.code != 0 || strings.Contains(r.out, "배포해도") {
+	if r := run("", "inbox", "--all"); r.code != 0 || strings.Contains(r.out, "배포해도") {
 		t.Fatalf("second inbox: %+v", r)
 	}
 	r := run("", "inbox", "--open")
@@ -879,5 +882,119 @@ func TestTurnHooksNeverFail(t *testing.T) {
 	}
 	if r := run(`{"hook_event_name":"SessionStart","session_id":"x"}`, "_capture"); r.code == 0 {
 		t.Fatalf("SessionStart: %+v", r)
+	}
+}
+
+// 시나리오: 긴 보고와 짧은 승인 회신 (#180) — a bare inbox lists and receives nothing;
+// only the message opened by ID leaves the list.
+func TestBareInboxListsWithoutReceiving(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	root := mail.Root(p.MailRoot())
+	report, _ := root.Send("lead", []string{"dev"}, "진행 보고\n"+strings.Repeat("긴 줄\n", 200), mail.SendOptions{Kind: "status", Subject: "진행 보고"})
+	approval, _ := root.Send("lead", []string{"dev"}, "승인한다", mail.SendOptions{Kind: "status", Subject: "승인"})
+	asRole(t, p, "dev")
+	before := tree(t, p.MailRoot())
+	for i := 0; i < 2; i++ {
+		r := run("", "inbox")
+		if r.code != 0 || !strings.Contains(r.out, report.ID) ||
+			!strings.Contains(r.out, "승인") || strings.Contains(r.out, "긴 줄") || strings.Contains(r.out, "승인한다") ||
+			!strings.Contains(r.out, "orai inbox <ID>") {
+			t.Fatalf("list %d: %+v", i, r)
+		}
+	}
+	if after := tree(t, p.MailRoot()); after != before {
+		t.Fatalf("listing touched the mailbox:\n%s\n%s", before, after)
+	}
+	if r := run("", "inbox", report.ID); r.code != 0 || !strings.Contains(r.out, "긴 줄") {
+		t.Fatalf("open report: %+v", r)
+	}
+	r := run("", "inbox")
+	if r.code != 0 || strings.Contains(r.out, report.ID) || !strings.Contains(r.out, approval.ID) {
+		t.Fatalf("after opening the report: %+v", r)
+	}
+	if pending, _ := root.Pending("dev"); len(pending) != 1 || pending[0] != approval.ID {
+		t.Fatalf("pending %v", pending)
+	}
+	// The old drain is still there, by name.
+	if r := run("", "inbox", "--all"); r.code != 0 || !strings.Contains(r.out, "승인한다") {
+		t.Fatalf("--all: %+v", r)
+	}
+	if pending, _ := root.Pending("dev"); len(pending) != 0 {
+		t.Fatalf("--all left %v", pending)
+	}
+}
+
+// mailHas reports whether some message file under the mail root has text in it.
+func mailHas(t *testing.T, dir, text string) bool {
+	t.Helper()
+	found := false
+	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".md") {
+			if data, _ := os.ReadFile(path); strings.Contains(string(data), text) {
+				found = true
+			}
+		}
+		return nil
+	})
+	return found
+}
+
+// 시나리오: 본문 자리의 `-`는 stdin이다 (#179)
+func TestDashBodyReadsStdin(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	t.Chdir(p.Root)
+	root := mail.Root(p.MailRoot())
+	asRole(t, p, "lead")
+	for i, argv := range [][]string{
+		{"send", "dev", "--kind", "question", "--thread", "q/1", "-"},
+		{"todo", "dev", "--name", "dash-task", "-"},
+	} {
+		body := fmt.Sprintf("본문 %d\n둘째 줄", i)
+		if r := run(body, argv...); r.code != 0 || !mailHas(t, p.MailRoot(), body) {
+			t.Fatalf("%v: %+v", argv, r)
+		}
+	}
+	review, _ := root.Send("lead", []string{"dev"}, "review: x\n\n검토 부탁", mail.SendOptions{Kind: "review_request", Thread: "change/x"})
+	asRole(t, p, "dev")
+	pending, _ := root.Pending("dev")
+	var question, todo string
+	for _, id := range pending {
+		h := root.Head("dev", id)
+		switch h.Kind {
+		case "question":
+			question = id
+		case "todo":
+			todo = id
+		}
+	}
+	for i, argv := range [][]string{
+		{"reply", question, "-"},
+		{"reply", "--thread", "q/1", "-"},
+		{"todo", "block", todo, "-"},
+		{"todo", "done", todo, "-"},
+		{"review", "approve", review.ID, "-"},
+		{"handoff", "-"},
+	} {
+		body := fmt.Sprintf("stdin 본문 %d\n끝", i)
+		if r := run(body, argv...); r.code != 0 || !mailHas(t, p.MailRoot(), body) && !strings.Contains(run("", "handoff", "--show").out, body) {
+			t.Fatalf("%v: %+v", argv, r)
+		}
+	}
+	if r := run("x", "send", "lead", "-", "--body", "y"); r.code == 0 || !strings.Contains(r.errOut, "give the body once") {
+		t.Fatalf("- with --body: %+v", r)
+	}
+	if r := run("x", "todo", "lead", "--name", "n", "-", "--file", "nope"); r.code == 0 || !strings.Contains(r.errOut, "give the body once") {
+		t.Fatalf("todo - with --file: %+v", r)
+	}
+	saved := isTerminal
+	defer func() { isTerminal = saved }()
+	isTerminal = func(io.Reader) bool { return true }
+	for _, argv := range [][]string{{"send", "lead", "-"}, {"reply", question, "-"}, {"todo", "lead", "--name", "t", "-"}, {"todo", "done", todo, "-"}} {
+		var out, errOut bytes.Buffer
+		if code := Main(argv, blockingReader{t}, &out, &errOut); code == 0 || !strings.Contains(errOut.String(), "terminal") {
+			t.Fatalf("%v on a terminal: %d %s", argv, code, errOut.String())
+		}
 	}
 }

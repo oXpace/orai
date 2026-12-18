@@ -265,7 +265,8 @@ Without them, --deep only checks that searches return something.
 // alreadyReceivedNotice is what `orai msg inbox <ID>` says for a message received before.
 const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: orai msg inbox <ID> --again"
 
-var msgHelp = `usage: orai inbox [ID...] [--again] [--headers] [--limit N] [--json] [--as user]
+var msgHelp = `usage: orai inbox [ID...] [--again] [--json] [--as user]
+       orai inbox --all [--limit N] [--json]
        orai inbox --open [--sent] [--kind K] [--thread T] [--before W] [--since W] [--stale D] [--limit N] [--why] [--json]
        orai inbox --close [--sent] (<ID>... | --before W [--since W] [--kind K] [--thread T] [--dry-run [--why]])
        orai inbox --settle --before W [--to <role>] [--thread T] [--dry-run] [--json]
@@ -276,20 +277,21 @@ var msgHelp = `usage: orai inbox [ID...] [--again] [--headers] [--limit N] [--js
 
 Messages between roles. ` + "`orai msg inbox|send|reply`" + ` is the same command.
 Inside a role session the sender is that role. Outside one (your own terminal), add
---as user. The body is the argument after the recipient or ID, --body, --file, or
-piped stdin; it is sent as written, never run.
+--as user. The body is the argument after the recipient or ID (- reads it from
+stdin), --body, --file, or piped stdin; it is sent as written, never run.
 
-  inbox                 receive pending messages (marks them read), each with its whole
-                        body; read it to the end before acting on it
-  inbox --headers       list pending messages, headers only (from, kind, thread, subject),
-                        without receiving them: they stay pending and are announced again.
-                        --peek is the same
-  inbox ID              receive one message. If it was already received (for
-                        example by an earlier ` + "`orai msg inbox`" + `), only its header and
+  inbox                 list pending messages, headers only (ID, from, kind, thread,
+                        subject), without receiving them: they stay pending until opened
+                        by ID. --headers and --peek are the same
+  inbox ID              receive one message with its whole body; read it to the end
+                        before acting on it. If it was already received (for
+                        example by an earlier ` + "`orai inbox --all`" + `), only its header and
                         "already received" are printed, so a late notification
                         does not cause the same work twice; --again shows the body
   inbox ID ID ...       the same for each ID (one notification's): a missing ID is
                         reported and the rest are still received (exit code 1)
+  inbox --all           receive every pending message at once (marks them read), each
+                        with its whole body, at most --limit (20); for scripts
   inbox --open          the requests you received (question, todo, review_request) that
                         are still open, even when no new message is left: one line each,
                         no body, nothing received. A request closes only with the answer
@@ -655,7 +657,7 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 func wantsHelp(argv []string) bool {
 	o, _ := parse(argv, map[string]bool{"project": true, "preset": true, "branch": true, "role": true, "as": true,
 		"limit": true, "body": true, "file": true, "kind": true, "thread": true, "in": true, "also": true, "timeout": true, "wait-timeout": true, "name": true, "before": true, "since": true,
-		"dry-run": false, "no-tools": false, "local": false, "fresh": false, "quiet": false, "q": false, "deep": false, "json": false, "peek": false, "headers": false, "again": false})
+		"dry-run": false, "no-tools": false, "local": false, "fresh": false, "quiet": false, "q": false, "deep": false, "json": false, "peek": false, "headers": false, "again": false, "all": false})
 	return o.flag("help")
 }
 
@@ -1004,7 +1006,7 @@ func readBody(o options, stdin io.Reader) (string, error) {
 	switch {
 	case o.has("file") && o.has("body"), positional && (o.has("file") || o.has("body")):
 		return "", usagef("give the body once: as an argument, --body, or --file")
-	case positional:
+	case positional && o.args[1] != "-": // `-` is stdin, as in `todo --batch -` (#179)
 		body = o.args[1]
 	case o.has("file"):
 		data, err := os.ReadFile(o.get("file"))
@@ -1014,6 +1016,8 @@ func readBody(o options, stdin io.Reader) (string, error) {
 		body = string(data)
 	case o.has("body"):
 		body = o.get("body")
+	case positional && isTerminal(stdin):
+		return "", errors.New("- reads the body from stdin, which is a terminal here; pipe it or use --body or --file")
 	case isTerminal(stdin):
 		// An interactive terminal would block waiting for EOF.
 		return "", errors.New("provide the message body with --body, --file, or piped stdin")
@@ -1052,7 +1056,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	spec := map[string]bool{"project": true, "as": true, "json": false}
 	switch action {
 	case "inbox":
-		spec["peek"], spec["headers"], spec["limit"], spec["again"] = false, false, true, false
+		spec["peek"], spec["headers"], spec["limit"], spec["again"], spec["all"] = false, false, true, false, false
 		spec["open"], spec["sent"], spec["close"], spec["dry-run"] = false, false, false, false
 		spec["kind"], spec["thread"], spec["before"], spec["since"] = true, true, true, true
 		spec["stale"], spec["settle"], spec["to"] = true, false, true
@@ -1088,6 +1092,9 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	root := mail.Root(p.MailRoot())
 	switch action {
 	case "inbox":
+		if o.flag("all") && (len(o.args) > 0 || o.flag("settle") || o.flag("open") || o.flag("close") || o.flag("headers") || o.flag("peek") || o.flag("again")) {
+			return exitUsage, usagef("--all takes only --limit and --json")
+		}
 		if o.flag("settle") {
 			return runSettle(p, root, me, o, stdout)
 		}
@@ -1169,7 +1176,15 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			}
 			return status, nil
 		}
-		if o.flag("peek") || o.flag("headers") {
+		if hasLimit && !o.flag("all") {
+			return exitUsage, usagef("--limit goes with --all or --open")
+		}
+		// A due follow-up timer becomes a pending notice when the inbox is looked at (AMQ
+		// drain); nothing is received. --open changes nothing.
+		_, _ = work.PromoteFollowUps(root, me, time.Now())
+		if !o.flag("all") {
+			// The list: nothing is received, so a message skipped in a long output stays
+			// pending until it is opened by ID (#180).
 			items, err := root.ListNew(me)
 			if err != nil {
 				return 1, err
@@ -1182,9 +1197,6 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			}
 			return 0, printJSON(stdout, items)
 		}
-		// A due follow-up timer becomes a notice before the inbox is received (AMQ drain);
-		// listing commands (--open, --headers) change nothing.
-		_, _ = work.PromoteFollowUps(root, me, time.Now())
 		if !hasLimit {
 			limit = 20
 		}

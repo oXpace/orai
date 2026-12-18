@@ -24,7 +24,7 @@
 | `note: collection folder(s) missing: …` | 선언한 묶음 폴더가 없어 그 묶음은 찾지 않았다 | 폴더를 만들거나 `collections`를 고친다 |
 | `note: N document(s) are in paths QMD does not index …` | QMD가 색인하지 않는 경로의 문서는 찾지 않았다 | `rg`로 찾는다 |
 | `note: N document(s) changed since the last sync` | 색인이 문서보다 뒤처졌다 | `orai shelf sync` |
-| `note: N message(s) not received yet also match` | 받지 않은 메시지 중에도 맞는 것이 있다 | `orai inbox` |
+| `note: N message(s) not received yet also match` | 받지 않은 메시지 중에도 맞는 것이 있다 | `orai inbox`로 목록을 보고 `orai inbox <ID>`로 연다 |
 | `note: N file(s) changed since the graph was synced` | 코드 그래프가 파일보다 뒤처졌다 | `orai code sync` |
 | `code: FAILED — no code graph is built …` | 이 checkout에 그래프가 없다 | `orai code init` (만들지는 사용자가 정한다) |
 

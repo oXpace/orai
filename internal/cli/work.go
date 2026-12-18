@@ -57,7 +57,8 @@ line, the state line), you write only the content.
                         running a list again sends only what failed. One line per item:
                         sent|skipped|failed|partial (some recipients did not get it)
 
-Outside a role session add --as user. The answers are status messages whose second line
+BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
+The answers are status messages whose second line
 is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still works, and is the way to
 reach a role named like an action here (list, accept, reject, block, done).
 `
@@ -75,7 +76,8 @@ Ask for a review of committed work and give the verdict; Orai writes the format.
   approve <ID>          approve a received review request (body optional)
   changes <ID>          ask for changes; the body says what must change
 
-Outside a role session add --as user. Verdicts are review_response messages whose second
+BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
+Verdicts are review_response messages whose second
 line is 판정: 승인|수정 요청. A role named approve or changes is reached with
 ` + "`orai send --kind review_request`" + `.
 `
@@ -83,8 +85,9 @@ line is 판정: 승인|수정 요청. A role named approve or changes is reached
 var todoAnswers = map[string]bool{"accept": true, "reject": true, "block": true, "done": true}
 var reviewVerdicts = map[string]bool{"approve": true, "changes": true}
 
-// workBody reads the body given after the leading arguments: a positional argument,
-// --body or --file, or piped stdin when the answer needs a body. Whether an empty body
+// workBody reads the body given after the leading arguments: a positional argument
+// (`-` is stdin, whatever readStdin says), --body or --file, or piped stdin when the
+// answer needs a body. Whether an empty body
 // is acceptable is the work package's call.
 func workBody(o options, lead int, stdin io.Reader, readStdin bool) (string, error) {
 	if len(o.args) > lead+1 {
@@ -100,6 +103,12 @@ func workBody(o options, lead int, stdin io.Reader, readStdin bool) (string, err
 	switch {
 	case given > 1:
 		return "", usagef("give the body once: as an argument, --body, or --file")
+	case positional && o.args[lead] == "-": // stdin, as in `todo --batch -` (#179)
+		if isTerminal(stdin) {
+			return "", errors.New("- reads the body from stdin, which is a terminal here; pipe it or use --body or --file")
+		}
+		data, err := io.ReadAll(stdin)
+		return string(data), err
 	case positional:
 		return o.args[lead], nil
 	case o.has("body"):

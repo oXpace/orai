@@ -141,7 +141,7 @@ func TestInboxNamesTheClosingCommand(t *testing.T) {
 	todo, _ := root.Send("lead", []string{"dev"}, "todo: a\n\n할 일", mail.SendOptions{Kind: "todo", Thread: "todo/a"})
 	root.Send("lead", []string{"dev"}, "참고", mail.SendOptions{Kind: "status"})
 	asRole(t, p, "dev")
-	r := run("", "inbox")
+	r := run("", "inbox", "--all")
 	if r.code != 0 || !strings.Contains(r.out, "닫기: orai reply "+mail.ShortID(q.ID)) ||
 		!strings.Contains(r.out, "닫기: orai todo done "+mail.ShortID(todo.ID)) || strings.Count(r.out, "닫기:") != 2 {
 		t.Fatalf("inbox: %+v", r)

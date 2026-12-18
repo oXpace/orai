@@ -121,7 +121,7 @@ Claude 채널과 Codex notifier는 아직 받지 않은 메시지 가운데 알�
 
 #### Scenario: 받은 뒤
 - **GIVEN** 알림 기록에 M이 있다
-- **WHEN** 역할이 `orai inbox`로 M을 받는다
+- **WHEN** 역할이 `orai inbox <M의 ID>`로 M을 받는다
 - **THEN** 다음 기록 갱신 때 M이 알림 기록에서 빠진다
 
 ### Requirement: 깨울 필요 없는 메시지는 혼자 알리지 않는다

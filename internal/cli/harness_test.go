@@ -74,7 +74,7 @@ func TestSearchCoversTheRolesMailboxAndDocsWithoutReceiving(t *testing.T) {
 		t.Fatalf("send: %+v", r)
 	}
 	asRole(t, p, "dev")
-	if r := run("", "inbox", "--limit", "1", "--json"); r.code != 0 {
+	if r := run("", "inbox", "--all", "--limit", "1", "--json"); r.code != 0 {
 		t.Fatalf("receive one: %+v", r)
 	}
 	t.Chdir(p.Root)

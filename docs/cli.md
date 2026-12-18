@@ -15,7 +15,8 @@ what agents use (inside role sessions or not):
                         Search the documents, your mailbox and the code graph at once
   read <ref>... [--json] [--as user]
                         Print a file's lines or a received/sent message
-  inbox [ID...] [--again] [--headers] [--limit N] [--json] [--as user]
+  inbox [ID...] [--again] [--json] [--as user]
+  inbox --all [--limit N] [--json]
   inbox --open [--sent] [--kind K] [--thread T] [--before W] [--since W] [--stale D] [--limit N] [--why] [--json]
   inbox --close [--sent] (<ID>... | --before W [--since W] [--kind K] [--thread T] [--dry-run [--why]])
   inbox --settle --before W [--to <role>] [--thread T] [--dry-run] [--json]
@@ -101,7 +102,7 @@ Each source gets a status line first. Documents use the built-in keyword search
 (sections ranked by rare words, title and heading hits first). Where QMD is on and its
 server cannot answer, that search stands in and the line says why and what fixes it;
 an index that is behind its documents is noted too. Searching changes nothing: it receives no
-message (messages not yet received are only counted; `orai inbox` receives them),
+message (messages not yet received are only counted; `orai inbox <ID>` receives one),
 starts no server and syncs no index.
 
 exit codes: 0 every source answered, 1 a source failed or fell back (results are still
@@ -131,7 +132,8 @@ must stay inside the project. Reading changes nothing.
 ## orai msg
 
 ```text
-usage: orai inbox [ID...] [--again] [--headers] [--limit N] [--json] [--as user]
+usage: orai inbox [ID...] [--again] [--json] [--as user]
+       orai inbox --all [--limit N] [--json]
        orai inbox --open [--sent] [--kind K] [--thread T] [--before W] [--since W] [--stale D] [--limit N] [--why] [--json]
        orai inbox --close [--sent] (<ID>... | --before W [--since W] [--kind K] [--thread T] [--dry-run [--why]])
        orai inbox --settle --before W [--to <role>] [--thread T] [--dry-run] [--json]
@@ -142,20 +144,21 @@ usage: orai inbox [ID...] [--again] [--headers] [--limit N] [--json] [--as user]
 
 Messages between roles. `orai msg inbox|send|reply` is the same command.
 Inside a role session the sender is that role. Outside one (your own terminal), add
---as user. The body is the argument after the recipient or ID, --body, --file, or
-piped stdin; it is sent as written, never run.
+--as user. The body is the argument after the recipient or ID (- reads it from
+stdin), --body, --file, or piped stdin; it is sent as written, never run.
 
-  inbox                 receive pending messages (marks them read), each with its whole
-                        body; read it to the end before acting on it
-  inbox --headers       list pending messages, headers only (from, kind, thread, subject),
-                        without receiving them: they stay pending and are announced again.
-                        --peek is the same
-  inbox ID              receive one message. If it was already received (for
-                        example by an earlier `orai msg inbox`), only its header and
+  inbox                 list pending messages, headers only (ID, from, kind, thread,
+                        subject), without receiving them: they stay pending until opened
+                        by ID. --headers and --peek are the same
+  inbox ID              receive one message with its whole body; read it to the end
+                        before acting on it. If it was already received (for
+                        example by an earlier `orai inbox --all`), only its header and
                         "already received" are printed, so a late notification
                         does not cause the same work twice; --again shows the body
   inbox ID ID ...       the same for each ID (one notification's): a missing ID is
                         reported and the rest are still received (exit code 1)
+  inbox --all           receive every pending message at once (marks them read), each
+                        with its whole body, at most --limit (20); for scripts
   inbox --open          the requests you received (question, todo, review_request) that
                         are still open, even when no new message is left: one line each,
                         no body, nothing received. A request closes only with the answer
@@ -257,7 +260,8 @@ line, the state line), you write only the content.
                         running a list again sends only what failed. One line per item:
                         sent|skipped|failed|partial (some recipients did not get it)
 
-Outside a role session add --as user. The answers are status messages whose second line
+BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
+The answers are status messages whose second line
 is 상태: 수락|반려|막힘|완료. `orai send --kind todo` still works, and is the way to
 reach a role named like an action here (list, accept, reject, block, done).
 ```
@@ -278,7 +282,8 @@ Ask for a review of committed work and give the verdict; Orai writes the format.
   approve <ID>          approve a received review request (body optional)
   changes <ID>          ask for changes; the body says what must change
 
-Outside a role session add --as user. Verdicts are review_response messages whose second
+BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
+Verdicts are review_response messages whose second
 line is 판정: 승인|수정 요청. A role named approve or changes is reached with
 `orai send --kind review_request`.
 ```
@@ -393,7 +398,8 @@ provider; this is what the next session would otherwise have to dig out again.
 
   (write)          file the note in your own mailbox (kind status, label handoff,
                    thread handoff/<role>[/<NAME>]). It replaces the previous note of
-                   the same work (refs) and wakes nobody. At most 16 KiB
+                   the same work (refs) and wakes nobody. At most 16 KiB. BODY -
+                   reads it from stdin
   --work NAME      one of several works of the role (lowercase, digits, dashes)
   --show           the latest open note's body (all of them listed when there are
                    several works and no --work)

@@ -162,7 +162,7 @@ func Checks(head func(string) mail.Head) (passive func(string) bool, group func(
 }
 
 // Notice carries the count per group and the short IDs, a line per group, requests
-// first; never a body, sender or subject. The role receives them with `orai inbox <ID>…`.
+// first; never a body, sender or subject. The role opens them one at a time with `orai inbox <ID>`.
 func Notice(ids []string, head func(string) mail.Head) string {
 	_, group := Checks(head)
 	full := append([]string(nil), ids...)
