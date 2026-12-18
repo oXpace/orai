@@ -59,7 +59,7 @@ func printPeek(out io.Writer, items []mail.ListItem) error {
 	for _, it := range items {
 		fmt.Fprintf(out, "%s  from %s  %s  %s  %s  %s\n", it.ID, it.From, orDash(it.Kind), orDash(it.Thread), it.Created, orDash(it.Subject))
 	}
-	fmt.Fprintf(out, "%d new message(s), headers only and not received. `orai inbox <ID>` receives one with its whole body\n", len(items))
+	fmt.Fprintf(out, "%d new message(s), headers only and not received. Open them one at a time with `orai inbox <ID>` and read each to the end\n", len(items))
 	return nil
 }
 
@@ -94,7 +94,7 @@ func printDrained(out io.Writer, r mail.DrainResult, limit int) error {
 	case r.Count == 0:
 		fmt.Fprintln(out, "no new messages")
 	case limit > 0 && r.Count >= limit:
-		fmt.Fprintf(out, "received %d message(s); more may be waiting: run `orai inbox` again\n", r.Count)
+		fmt.Fprintf(out, "received %d message(s); more may be waiting: run `orai inbox --all` again\n", r.Count)
 	default:
 		fmt.Fprintf(out, "received %d message(s)\n", r.Count)
 	}

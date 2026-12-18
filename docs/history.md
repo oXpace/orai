@@ -361,7 +361,23 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
 - #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
 
+## 0.15.1 핫픽스 (2026-12-18)
+
+- 본문 자리 `-`(#179): `readBody`는 위치 인자를 그대로 본문으로 썼고 `workBody`도 같았다. heredoc을 `-`와 함께 넘기면 글자 `-`가 본문이 되고 성공으로 끝났다(0.14.0에서 4건). 이제 `-`는 표준 입력이다(`todo --batch -`와 같은 관례). 표준 입력이 터미널이거나 `--body`·`--file`과 겹치면 거부한다.
+- 인자 없는 `orai inbox`(#180): 20건을 본문과 함께 읽음 처리해, 긴 보고 뒤의 짧은 승인 회신을 확인 전에 놓쳤다. 이제 `--headers`와 같은 목록만 보이고 읽음 처리는 `orai inbox <ID>`로 연 것만 한다. 예전 일괄 받기는 `--all`. 스킬은 알림 ID를 `요청` 줄부터 한 건씩 열게 바꿨다. change `list-inbox-and-read-dash-body`.
+
 ## 검증 기록
+
+### 2026-12-18, 0.15.1 (macOS)
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check` | fake·fixture | 통과(macOS, CI macos-15·ubuntu-24.04) |
+| 인자 없는 inbox 계약 | `TestBareInboxListsWithoutReceiving` | 수정 전 첫 목록이 두 건을 받아 실패, 수정 후 반복 목록에 둘 다 남고 보고만 열면 회신만 남음. `--all`은 예전처럼 받음 |
+| 본문 `-` | `TestDashBodyReadsStdin` | 수정 전 send가 글자 `-`를 보내 실패, 수정 후 send·todo·reply·reply --thread·todo block·done·review approve·handoff 통과, 터미널·겹침 거부 |
+| 스펙 | `openspec validate --all` | 통과 |
+
+미검증: 실제 역할 세션에서 heredoc `-` 본문과 목록 뒤 개별 열람(#178).
 
 ### 2026-12-17, 0.15.0 개발본 (macOS)
 

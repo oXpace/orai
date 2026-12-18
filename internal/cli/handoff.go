@@ -23,7 +23,8 @@ provider; this is what the next session would otherwise have to dig out again.
 
   (write)          file the note in your own mailbox (kind status, label handoff,
                    thread handoff/<role>[/<NAME>]). It replaces the previous note of
-                   the same work (refs) and wakes nobody. At most 16 KiB
+                   the same work (refs) and wakes nobody. At most 16 KiB. BODY -
+                   reads it from stdin
   --work NAME      one of several works of the role (lowercase, digits, dashes)
   --show           the latest open note's body (all of them listed when there are
                    several works and no --work)

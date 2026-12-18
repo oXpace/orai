@@ -86,7 +86,7 @@ Each source gets a status line first. Documents use the built-in keyword search
 (sections ranked by rare words, title and heading hits first). Where QMD is on and its
 server cannot answer, that search stands in and the line says why and what fixes it;
 an index that is behind its documents is noted too. Searching changes nothing: it receives no
-message (messages not yet received are only counted; ` + "`orai inbox`" + ` receives them),
+message (messages not yet received are only counted; ` + "`orai inbox <ID>`" + ` receives one),
 starts no server and syncs no index.
 
 exit codes: 0 every source answered, 1 a source failed or fell back (results are still

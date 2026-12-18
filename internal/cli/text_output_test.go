@@ -44,7 +44,7 @@ func TestMessageCommandsPrintTextByDefault(t *testing.T) {
 	}
 
 	asRole(t, p, "lead")
-	drained := run("", "inbox")
+	drained := run("", "inbox", "--all")
 	if drained.code != 0 || !strings.Contains(drained.out, "상태: 완료") || !strings.Contains(drained.out, "received 1 message") {
 		t.Fatalf("inbox: %+v", drained)
 	}
@@ -67,7 +67,7 @@ func TestTextInboxSaysWhenMoreMayBeWaiting(t *testing.T) {
 	run("", "send", "dev", "one")
 	run("", "send", "dev", "two")
 	asRole(t, p, "dev")
-	if r := run("", "inbox", "--limit", "1"); r.code != 0 || !strings.Contains(r.out, "more may be waiting") {
+	if r := run("", "inbox", "--all", "--limit", "1"); r.code != 0 || !strings.Contains(r.out, "more may be waiting") {
 		t.Fatalf("limited inbox: %+v", r)
 	}
 }

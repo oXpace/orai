@@ -157,7 +157,7 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 		}
 		message.Detail += "헤더를 읽지 못한 사본: " + strings.Join(unreadable, "; ")
 		if len(sent) == 0 {
-			message.Status, message.NextStep = "error", "읽지 못한 사본은 orai inbox가 dlq로 옮긴다. 파일을 직접 확인한다"
+			message.Status, message.NextStep = "error", "읽지 못한 사본은 그 ID의 orai inbox나 orai inbox --all이 dlq로 옮긴다. 파일을 직접 확인한다"
 		}
 	}
 	report.Legs["message"] = message

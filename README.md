@@ -126,7 +126,7 @@ orai setup --preset manager-engineer           # manager(codex), engineer(claude
 orai manager                                   # 터미널 1
 orai engineer                                  # 터미널 2
 orai todo manager add-login --as user           # 리더가 change를 넘긴다 (형식은 Orai가 쓴다)
-orai inbox --as user                           # 검수 결과, decision 요청을 받는다
+orai inbox --as user                           # 검수 결과, decision 요청 목록 → orai inbox <ID> --as user로 연다
 orai reply <ID> --as user '결정: 선택지 B로 간다'
 ```
 
@@ -161,7 +161,8 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 역할 이름 바꾸기·지우기 | `orai.toml`의 표를 고친 뒤 `orai role rename <옛> <새>`(메일함·대화·지침을 옮긴다) 또는 `orai role remove <이름>`(`.orai/archive`에 보관) |
 | 하위 세션이 만든 worktree에서 코드 찾기 | 그 안에서 `orai code init` (가장 가까운 그래프를 복사해 맞춘다). codegraph 도구에는 그 worktree를 `projectPath`로 넘긴다 |
 | 한 결과를 여러 역할에게 | `orai send manager,engineer --thread <thread> '…'` |
-| 알림 하나의 메시지를 한 번에 받기 | `orai inbox <ID> <ID>…` |
+| 새 메시지 확인 | `orai inbox`(목록, 읽음 처리 안 함) → `orai inbox <ID>`로 한 건씩 연다. 한꺼번에 받기: `--all` |
+| 긴 본문을 heredoc으로 보내기 | `orai send <역할> - <<'EOF'` … `EOF` (`todo`·`reply`·`review`·`handoff`도 본문 자리 `-`) |
 | QMD 자동 sync만 끄기 | `[integrations.shelf]`에 `autosync = false` (이 컴퓨터만이면 `orai.local.toml`) |
 | 의미 검색 켜기 | `[integrations.shelf]`의 `engine`을 `"qmd"`로, `orai shelf init` |
 | 문제 확인 | `orai doctor`의 "Next steps"를 순서대로 실행한다 |
@@ -201,6 +202,7 @@ pre-alpha다. 최신 버전은 위 배지와 [Releases](https://github.com/oXpac
 | 0.10.0: 대화형 setup·백업 되돌리기·버전 흔적, 역할마다 알림 채널 하나·알린 기록, passive 수락 회신, `inbox --open`, `todo --batch`, status 작업 항목, 고정 hook 명령 | fake·fixture 테스트 통과. 대화형 setup은 맥의 실제 pty·임시 HOME에서 한 번 확인, passive는 실제 amq 0.209.0과 교차 확인. 실제 Claude 두 대화의 채널 대기·이어받기, Codex hook 신뢰가 한 번만 묻는지, 실제 `mise use --pin`은 **미검증** |
 | 0.10.1: 열린 요청 판정(형식 없는 todo의 상태 줄, 진행 상태 표시, 수신자별 닫힘), `inbox --close` 일괄·조건 정리, 일시정지 역할 표시, status 작업 요약, 보낼 때 크기 검사 | fake·fixture 테스트 통과(Linux 컨테이너, CI). 실제 SIGSTOP 프로세스 판정은 Linux에서 확인. 실제 역할 메일함의 지난 요청 정리, 실제 Ctrl+Z 역할의 표시, macOS 실행은 **미검증** |
 | 0.11.0: 여러 수신자 todo와 수신자별 판정·부분 배달 결과, AMQ 닫는 label, 열린 요청의 머문 시간·`--stale`·`--settle`·`--follow-up`, 세션 문맥의 답할 요청 수, 다음 단계로 잇는 작업 흐름, `orai trace`, doctor의 `hook.codex`·`guide.<역할>`, user 메일함 데스크톱 알림 | fake·fixture 테스트 통과(macOS·Ubuntu CI). macOS에서 실제 Codex 0.177.3의 `hooks/list`가 Orai hook을 trusted로 답하는 것, 임시 프로젝트에서 빌드한 `orai doctor`·`status`·`trace`를 확인. 실제 역할 세션의 알린 기록·데스크톱 알림 표시, untrusted·modified 응답, 실제 `amq`와의 label·표식·타이머 교차, Linux `notify-send`는 **미검증**(#119) |
+| 0.15.1: 인자 없는 `orai inbox`는 목록만 보이고 읽음 처리하지 않음(한 건씩 `orai inbox <ID>`, 일괄 받기는 `--all`, #180), 본문 자리 `-`를 표준 입력으로 읽기(#179) | fake·fixture 테스트 통과(macOS·Ubuntu CI). 실제 역할 세션의 heredoc `-` 본문과 목록 뒤 개별 열람은 미검증(#178) |
 | 0.15.0: `orai status`의 `미결`(받은 요청 중 닫히지 않은 검수·질문·작업 수, #170), job 자원 예약(`[jobs.resources]`·`requires`, 모두 아니면 대기, `ORAI_RESOURCE_*` 값, 오래 기다린 job에 양보)과 대기 사유(`waiting_reason`·`waiting_on`), 메모리 예산·압력(`[jobs.budget]`, macOS sysctl·Linux PSI), 자리를 놓기 전 결과 파일 모으기(`[jobs] collect`)와 요약 환경, 남은 자손 경고, 깨진 job 기록 표시(#171, #172) | fake·fixture 테스트 통과(macOS·Ubuntu CI). 실제 mise 2026.12.6로 자원 대기·값 전달, 예산 대기, XML 덮어쓰기 뒤 앞 job 요약 유지, Python `close_fds=True` 자식 경고를 확인. macOS 메모리 압력 값 1→2→4 실측. Linux PSI, 실제 Android·Gradle 프로젝트, 실제 역할 세션의 `미결` 표시는 **미검증** |
 | 0.14.0: 알림을 kind 묶음으로 나누고 상태·답만이면 10초 모으기, `orai job cancel`이 기다리던 job이 자리를 잡은 것을 막힘으로 오판하던 경쟁, 메시지 본문의 비밀값 경고(보내기는 그대로), 끊긴·실패한 Claude 턴을 `orai status`에 표시(Interrupt·StopFailure hook), doctor의 Claude 최소 버전과 `codex doctor` 안내, mise skills가 링크한 스킬 폴더를 덮어쓰지 않기 | fake·fixture 테스트 통과(macOS·Ubuntu CI). macOS 실제 Claude Code 2.1.347로 Esc·SDK 중단·API 실패 때의 hook 입력, 실제 mise 2026.12.6로 job 취소·`skills` 링크, 스크래치 프로젝트에서 worktree 자동 생성·`setup --uninstall`·복원·doctor를 확인. 실제 역할 세션의 알림 묶음·끊긴 턴 표시는 **미검증** |
 | 0.13.2: Orai가 없는 job을 취소할 때 그 자리를 기다리던 job까지 끝내던 버그, doctor가 Codex `--config`(0.175.0 deprecated)를 요구하던 것, 스킬의 job·진단 안내와 "예시 흐름" 문구 | fake·fixture 테스트 통과(macOS·Ubuntu CI). 별도 프로세스 그룹의 기다리는 job으로 수정 전 `interrupted` 재현·수정 후 `passed`, macOS 실제 Codex 0.177.4로 `tool.codex` healthy를 확인. 실제 프로젝트 레인의 취소, 역할 세션의 새 스킬 안내는 **미검증** |

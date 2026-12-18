@@ -145,7 +145,7 @@ func mailbox(o Options, asked bool, r *Result) Source {
 	r.Mail, r.Pending = found.Found, found.Pending
 	src := Source{Name: "mail", State: "ok", Detail: fmt.Sprintf("%s mailbox, %d messages, keyword", o.Mailbox.Me, found.Scanned)}
 	if found.Pending > 0 {
-		src.Notes = append(src.Notes, fmt.Sprintf("%d message(s) not received yet also match; their bodies are not shown: orai inbox", found.Pending))
+		src.Notes = append(src.Notes, fmt.Sprintf("%d message(s) not received yet also match; their bodies are not shown: orai inbox lists them, orai inbox <ID> opens one", found.Pending))
 	}
 	return src
 }
