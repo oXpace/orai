@@ -81,7 +81,8 @@ func roleFolder(p *project.Project, role config.Role) string {
 }
 
 // Lifecycle runs `orai code init|sync|check`. init builds the graph for every folder
-// that lacks one (the project folder and the role worktrees), sync brings existing
+// that lacks one (the project folder and the role worktrees) and rebuilds one CodeGraph
+// asks for (`codegraph index --quiet`), sync brings existing
 // graphs up to date, and check prints the diagnosis. Building and syncing only write
 // each folder's own .codegraph; nothing global is installed or registered.
 func Lifecycle(p *project.Project, action string, out io.Writer) error {
@@ -108,15 +109,23 @@ func Lifecycle(p *project.Project, action string, out io.Writer) error {
 			}
 		}()
 		for _, dir := range folders {
-			if Indexed(dir) {
+			had := Indexed(dir)
+			if !had {
+				how, err := build(p, binary, dir, out)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "%s: %s\n", dir, how)
+			}
+			// After a build too: a graph copied from a neighbour carries its age.
+			if wantsRebuild(binary, dir) {
+				if msg := reindexFolder(binary, dir); msg != "" {
+					return fmt.Errorf("%s: rebuild failed: %s", dir, msg)
+				}
+				fmt.Fprintf(out, "%s: rebuilt (CodeGraph recommended it)\n", dir)
+			} else if had {
 				fmt.Fprintf(out, "%s: already built\n", dir)
-				continue
 			}
-			how, err := build(p, binary, dir, out)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(out, "%s: %s\n", dir, how)
 		}
 	case "sync":
 		synced := 0

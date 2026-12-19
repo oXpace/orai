@@ -361,6 +361,11 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
 - #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
 
+## 0.15.3 핫픽스 (2026-12-19)
+
+- CodeGraph 재색인: 0.15.2로 올린 Pockets에서 setup(`orai upgrade`)은 그래프가 있으면 "already indexed"로 넘어가고, 이어진 진단이 `.worktrees/staff`의 재색인 권고와 함께 mise 설치 경로가 붙은 `codegraph index <폴더>`를 사람에게 안내했다. `orai upgrade --help`의 "다음 setup이 재색인한다"와 어긋났다.
+- 변환: setup과 `orai code init`이 `status --json`의 `reindexRecommended`가 참이거나 `index.state`가 complete가 아닌 checkout을 그 실행 파일의 `index --quiet <폴더>`로 다시 짓는다(CodeGraph 1.6.7: 쓰기 잠금을 잡고 실행 중인 daemon·MCP 서버가 비켜나길 기다림, upstream `src/bin/codegraph.ts` rebuildIndex). doctor는 읽기만 하고 `orai code init`을 안내하며 실행 파일 경로는 detail에 둔다. guide.* 다음 단계 문구를 줄였다. change `rebuild-codegraph-graphs`.
+
 ## 0.15.2 핫픽스 (2026-12-19)
 
 - Codex 역할 재개 실패: Codex 0.178.0(openai/codex 7903aa4ee, PR #67511 "Preserve saved workspace roots when resuming threads in the TUI")부터 `codex resume`은 스레드에 저장된 작업 폴더를 되살리고, 넘긴 `--add-dir`는 저장된 로컬 작업 폴더에 있다고 확인될 때만 받는다(`codex-rs/tui/src/app/startup.rs`의 `SessionSelection::Resume`). 디스크에서 다시 연 스레드는 `thread/read`가 `environments: None`을 돌려주므로 확인할 수 없어, Orai가 재개에도 붙이던 `--add-dir <프로젝트 폴더>` 때문에 `Cannot confirm --add-dir in the current workspace before resuming.`로 재개 전에 끝났다(Pockets `orai pm`, Codex 0.179.0). 새 대화는 영향이 없었다.
@@ -373,6 +378,17 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 인자 없는 `orai inbox`(#180): 20건을 본문과 함께 읽음 처리해, 긴 보고 뒤의 짧은 승인 회신을 확인 전에 놓쳤다. 이제 `--headers`와 같은 목록만 보이고 읽음 처리는 `orai inbox <ID>`로 연 것만 한다. 예전 일괄 받기는 `--all`. 스킬은 알림 ID를 `요청` 줄부터 한 건씩 열게 바꿨다. change `list-inbox-and-read-dash-body`.
 
 ## 검증 기록
+
+### 2026-12-19, 0.15.3 (macOS)
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check` | fake·fixture | 통과 |
+| setup·`orai code init` 재색인 | `TestSetupRebuildsTheGraphCodegraphAsksFor` 외 4건(가짜 codegraph) | 권고·미완성 폴더에 `index --quiet <폴더>` 한 번, 이어진 진단 깨끗, 두 번째 setup은 "already indexed", 값 없는 status는 건드리지 않음, 실패는 "rebuild failed:"와 출력 꼬리 |
+| doctor 안내 | `TestCodegraphReindexRecommendedPointsAtCodeInit`, `TestDoctorNamesARoleWorktreeThatNeedsAReindex` | 다음 단계 `orai code init`, 문장에 실행 파일 경로 없음, detail에 있음 |
+| 실제 도구 | 빌드한 orai, 이 저장소, CodeGraph 1.6.7 | 재색인 권고 상태(1.6.0으로 지은 색인)에서 doctor가 `orai code init`을 안내, `orai code init`이 약 2초에 다시 지어 `builtWithVersion` 1.6.7·권고 해제. 이 checkout에 연결된 codegraph MCP 서버가 그 뒤에도 새 심볼을 답함 |
+
+미검증: 역할 세션이 실행 중인 worktree에서 setup(`orai upgrade`)이 다시 짓는 것과 그 세션 서버의 동작, Pockets처럼 큰 저장소의 소요 시간(#178).
 
 ### 2026-12-19, 0.15.2 (macOS)
 

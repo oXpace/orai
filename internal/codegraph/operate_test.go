@@ -107,7 +107,7 @@ func builtGraph(dir string) error {
 }
 
 // A role worktree whose own graph CodeGraph wants rebuilt is named under
-// codegraph.worktrees with the rebuild command for that folder.
+// codegraph.worktrees with `orai code init` as the step.
 func TestDoctorNamesARoleWorktreeThatNeedsAReindex(t *testing.T) {
 	healthy, _ := json.Marshal(completeStatus())
 	stale := completeStatus()
@@ -142,8 +142,8 @@ func TestDoctorNamesARoleWorktreeThatNeedsAReindex(t *testing.T) {
 	if !ok || c.Status != doctor.Degraded || !strings.Contains(c.Reason, ".worktrees/dev") {
 		t.Fatalf("worktrees check = %+v", c)
 	}
-	if want := "`" + binary + " index " + devDir + "`"; c.NextAction != want {
-		t.Fatalf("next action = %q, want %q", c.NextAction, want)
+	if want := "`orai code init`"; c.NextAction != want || strings.Contains(c.Reason, binary) || c.Detail["binary"] != binary {
+		t.Fatalf("next action = %q (want %q), reason = %q, detail = %v: the binary belongs in the detail only", c.NextAction, want, c.Reason, c.Detail)
 	}
 }
 

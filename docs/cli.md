@@ -811,6 +811,8 @@ sessions to it as the MCP server `codegraph`, served from the role's own checkou
             the worktree you are in). A missing graph is a copy of the closest one in
             the repository (fewest differing files; ties go to the main checkout),
             brought up to date with codegraph sync; with none, it is built from scratch.
+            A graph CodeGraph asks to rebuild (after an upgrade, or an unfinished
+            index) is rebuilt (codegraph index); orai setup does the same.
             In a worktree a session made for itself, pass that worktree as
             projectPath to the codegraph tools: the role's server answers for it then
   sync      bring the built graphs up to date with the files

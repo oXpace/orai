@@ -228,7 +228,7 @@ func TestCodegraphStepInitFailureReportsStderrTail(t *testing.T) {
 	}
 }
 
-func TestCodegraphReindexRecommendedNamesTheBinaryItRan(t *testing.T) {
+func TestCodegraphReindexRecommendedPointsAtCodeInit(t *testing.T) {
 	status := completeStatus()
 	status["version"] = "1.6.7"
 	status["index"] = map[string]any{"state": "complete", "reindexRecommended": true, "builtWithVersion": "1.6.2"}
@@ -249,9 +249,8 @@ func TestCodegraphReindexRecommendedNamesTheBinaryItRan(t *testing.T) {
 	if !strings.Contains(checks[0].Reason, "built by codegraph 1.6.2") || !strings.Contains(checks[0].Reason, "is 1.6.7") {
 		t.Fatalf("reason = %q, want the build and running versions", checks[0].Reason)
 	}
-	want := "`" + binary + " index " + p.Root + "`"
-	if checks[0].NextAction != want {
-		t.Fatalf("next action = %q, want %q", checks[0].NextAction, want)
+	if want := "`orai code init`"; checks[0].NextAction != want || strings.Contains(checks[0].Reason, binary) || checks[0].Detail["binary"] != binary {
+		t.Fatalf("check = %+v: want %q as the step and the binary in the detail only", checks[0], want)
 	}
 }
 
