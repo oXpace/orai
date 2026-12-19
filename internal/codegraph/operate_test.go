@@ -107,7 +107,7 @@ func builtGraph(dir string) error {
 }
 
 // A role worktree whose own graph CodeGraph wants rebuilt is named under
-// codegraph.worktrees with the rebuild command for that folder.
+// codegraph.worktrees with `orai code init` as the step.
 func TestDoctorNamesARoleWorktreeThatNeedsAReindex(t *testing.T) {
 	healthy, _ := json.Marshal(completeStatus())
 	stale := completeStatus()

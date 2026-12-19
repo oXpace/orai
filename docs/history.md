@@ -385,7 +385,7 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 |---|---|---|
 | `mise run check` | fake·fixture | 통과 |
 | setup·`orai code init` 재색인 | `TestSetupRebuildsTheGraphCodegraphAsksFor` 외 4건(가짜 codegraph) | 권고·미완성 폴더에 `index --quiet <폴더>` 한 번, 이어진 진단 깨끗, 두 번째 setup은 "already indexed", 값 없는 status는 건드리지 않음, 실패는 "rebuild failed:"와 출력 꼬리 |
-| doctor 안내 | `TestCodegraphReindexRecommendedPointsAtCodeInit`, `TestDiagnoseNamesStaleWorktrees` 계열 | 다음 단계 `orai code init`, 문장에 실행 파일 경로 없음, detail에 있음 |
+| doctor 안내 | `TestCodegraphReindexRecommendedPointsAtCodeInit`, `TestDoctorNamesARoleWorktreeThatNeedsAReindex` | 다음 단계 `orai code init`, 문장에 실행 파일 경로 없음, detail에 있음 |
 | 실제 도구 | 빌드한 orai, 이 저장소, CodeGraph 1.6.7 | 재색인 권고 상태(1.6.0으로 지은 색인)에서 doctor가 `orai code init`을 안내, `orai code init`이 약 2초에 다시 지어 `builtWithVersion` 1.6.7·권고 해제. 이 checkout에 연결된 codegraph MCP 서버가 그 뒤에도 새 심볼을 답함 |
 
 미검증: 역할 세션이 실행 중인 worktree에서 setup(`orai upgrade`)이 다시 짓는 것과 그 세션 서버의 동작, Pockets처럼 큰 저장소의 소요 시간(#178).
