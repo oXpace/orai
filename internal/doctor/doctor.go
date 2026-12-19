@@ -218,6 +218,10 @@ var semver = regexp.MustCompile(`\d+\.\d+\.\d+`)
 // ClaudeTurnHooks is the first Claude Code with the Interrupt hook role sessions use.
 const ClaudeTurnHooks = "2.1.335"
 
+// CodexResumeRoots is the first Codex that restores a resumed thread's saved workspace
+// roots, so a resume no longer passes --add-dir.
+const CodexResumeRoots = "0.178.0"
+
 // AtLeast compares dotted versions numerically; an unreadable version passes, since
 // nothing then says it is too old.
 func AtLeast(version, min string) bool {
@@ -324,6 +328,10 @@ func ToolChecks(providers map[string]bool) []Check {
 		}, InstallCodex, "SessionStart hook trust is confirmed by Codex at launch (/hooks).")
 		if codex.Status != Healthy && !strings.Contains(codex.Reason, "not on PATH") {
 			codex.NextAction += "; `codex doctor` checks Codex's own install, login and config"
+		}
+		if v, _ := codex.Detail["version"].(string); codex.Status == Healthy && !AtLeast(v, CodexResumeRoots) {
+			codex.Status, codex.Reason = Degraded, "Codex "+v+" may not restore a resumed session's workspace folders: a resumed role in a worktree may lose write access to the project folder"
+			codex.NextAction = "Upgrade Codex to " + CodexResumeRoots + " or later"
 		}
 		checks = append(checks, codex)
 		checks = append(checks, Account("account.codex", []string{"codex", "login", "status"},

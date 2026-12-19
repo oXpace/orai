@@ -361,12 +361,29 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
 - #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
 
+## 0.15.2 핫픽스 (2026-12-19)
+
+- Codex 역할 재개 실패: Codex 0.178.0(openai/codex 7903aa4ee, PR #67511 "Preserve saved workspace roots when resuming threads in the TUI")부터 `codex resume`은 스레드에 저장된 작업 폴더를 되살리고, 넘긴 `--add-dir`는 저장된 로컬 작업 폴더에 있다고 확인될 때만 받는다(`codex-rs/tui/src/app/startup.rs`의 `SessionSelection::Resume`). 디스크에서 다시 연 스레드는 `thread/read`가 `environments: None`을 돌려주므로 확인할 수 없어, Orai가 재개에도 붙이던 `--add-dir <프로젝트 폴더>` 때문에 `Cannot confirm --add-dir in the current workspace before resuming.`로 재개 전에 끝났다(Pockets `orai pm`, Codex 0.179.0). 새 대화는 영향이 없었다.
+- 변환: `CodexArgs`는 재개 때 `--add-dir`를 넣지 않는다. 새 대화에 넘긴 프로젝트 폴더는 Codex가 스레드에 저장했다가 재개 때 되살린다. doctor `tool.codex`는 0.178.0 미만을 degraded로 알린다. change `resume-codex-without-add-dir`.
+- 같은 업데이트에서 함께 본 것: Codex 0.178.0·0.179.0 릴리스 노트 전체와, Orai가 쓰는 재개·권한·thread ID·worktree 신뢰에 닿는 PR(#67507, #67508, #67511, #66994, #68222, #68291, #68292)의 설명을 읽었다. 재개의 `--add-dir`(#67511) 말고 Orai 인자·`queue --thread --message`·`.codex/config.toml`의 hook·`model_reasoning_effort`·`mcp_servers`를 바꿔야 할 것은 찾지 못했다. Orai는 역할 작업 폴더에서 `--cd` 없이 실행하므로 저장된 폴더 확인(#67508)에 걸리지 않는다. 0.179.0은 deprecated `-c`를 실행마다 경고하지만(#68347) Orai는 0.12.0부터 쓰지 않는다. TUI가 다시 연결할 때 권한을 확인하지 못하면 입력을 붙잡는 변경(#67507)이 `codex queue` 알림에 영향을 주는지는 미확인이다. 메일함 `.agent-mail/`은 Codex가 보호하는 작업 폴더 메타데이터가 아니다. Claude Code 2.1.351→2.1.353은 변경 로그(클라우드에서 확인)와 맥의 2.1.353 `--help`에서 Orai가 쓰는 플래그와 Interrupt·StopFailure hook에 바뀐 점이 없었다.
+
 ## 0.15.1 핫픽스 (2026-12-18)
 
 - 본문 자리 `-`(#179): `readBody`는 위치 인자를 그대로 본문으로 썼고 `workBody`도 같았다. heredoc을 `-`와 함께 넘기면 글자 `-`가 본문이 되고 성공으로 끝났다(0.14.0에서 4건). 이제 `-`는 표준 입력이다(`todo --batch -`와 같은 관례). 표준 입력이 터미널이거나 `--body`·`--file`과 겹치면 거부한다.
 - 인자 없는 `orai inbox`(#180): 20건을 본문과 함께 읽음 처리해, 긴 보고 뒤의 짧은 승인 회신을 확인 전에 놓쳤다. 이제 `--headers`와 같은 목록만 보이고 읽음 처리는 `orai inbox <ID>`로 연 것만 한다. 예전 일괄 받기는 `--all`. 스킬은 알림 ID를 `요청` 줄부터 한 건씩 열게 바꿨다. change `list-inbox-and-read-dash-body`.
 
 ## 검증 기록
+
+### 2026-12-19, 0.15.2 (macOS)
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check` | fake·fixture | 통과 |
+| 재개 인자 | `TestCodexAddsTheProjectFolderOnlyToANewConversation`, `TestCodexArgsCarryNoDeprecatedOverrides` | 새 대화에만 `--add-dir`, 재개에는 없음 |
+| doctor 최소 버전 | `TestOldCodexIsDegraded`(가짜 codex) | 0.177.4 degraded·업그레이드 안내, 0.178.0·0.179.0 healthy |
+| 실제 도구 | 빌드한 orai, 스크래치 프로젝트 | Codex 0.179.0·Claude Code 2.1.353에서 `tool.codex`·`tool.claude` healthy |
+
+미검증: Codex 0.178.0 이상에서 실제 Codex 역할의 재개 성공과 재개한 세션이 프로젝트 폴더(메일함·상태)에 쓰는지(worktree 역할 포함), 0.178.0 전에 만든 대화를 재개할 때 저장된 작업 폴더가 되살아나는지(#178). 재개 실패는 Codex 소스로 판단했고 맥에서 재현하지 않았다.
 
 ### 2026-12-18, 0.15.1 (macOS)
 

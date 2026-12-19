@@ -252,8 +252,13 @@ func CodexArgs(role config.Role, sessionID, prompt, root string) []string {
 	if role.Model != "" {
 		args = append(args, "--model", role.Model)
 	}
-	// Project docs, mail and local state must be reachable from role worktrees.
-	return append(args, "--add-dir", root, prompt)
+	// Project docs, mail and local state must be reachable from role worktrees. A new
+	// conversation saves --add-dir in its workspace roots; Codex 0.178.0+ restores them on
+	// resume and refuses a resume whose --add-dir it cannot confirm against them.
+	if sessionID == "" {
+		args = append(args, "--add-dir", root)
+	}
+	return append(args, prompt)
 }
 
 const ChannelServer = "orai"

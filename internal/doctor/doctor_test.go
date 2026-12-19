@@ -2,6 +2,8 @@ package doctor
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -67,6 +69,29 @@ func TestAtLeastComparesNumerically(t *testing.T) {
 	}{{"2.1.347", true}, {"2.1.335", true}, {"2.1.99", false}, {"2.1.334", false}, {"3.0.0", true}, {"", true}} {
 		if got := AtLeast(c.v, ClaudeTurnHooks); got != c.want {
 			t.Errorf("%q: %v", c.v, got)
+		}
+	}
+}
+
+// Codex before 0.178.0 may not restore the project folder that Orai no longer passes on
+// resume.
+func TestOldCodexIsDegraded(t *testing.T) {
+	for _, c := range []struct {
+		version string
+		want    string
+	}{{"0.177.4", Degraded}, {"0.178.0", Healthy}, {"0.179.0", Healthy}} {
+		dir := t.TempDir()
+		script := "#!/bin/sh\necho 'codex-cli " + c.version + " --thread --message SESSION_ID --add-dir Logged in'\n"
+		if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir)
+		got := ToolChecks(map[string]bool{"codex": true})[0]
+		if got.Status != c.want {
+			t.Errorf("%s: %s %s", c.version, got.Status, got.Reason)
+		}
+		if c.want == Degraded && got.NextAction != "Upgrade Codex to "+CodexResumeRoots+" or later" {
+			t.Errorf("%s: next action %q", c.version, got.NextAction)
 		}
 	}
 }
