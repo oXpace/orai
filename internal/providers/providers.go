@@ -242,13 +242,18 @@ func toAny(servers map[string]map[string]any) map[string]any {
 
 // CodexArgs starts a new conversation, or resumes exactly sessionID when it is set. The
 // role's effort, hook and MCP servers are in its Codex config files (WriteCodexConfig),
-// not in the arguments: Codex's -c is deprecated, and any -c keeps the role off the
-// shared app-server.
+// not in the arguments: Codex's -c is deprecated.
+//
+// --no-daemon keeps the role off Codex's shared app-server daemon. Hooks and commands run
+// in the server process with the environment of whoever started it, and the daemon
+// outlives that run: a role on it would capture with a stale run nonce and run commands
+// under another role's or project's identity. The role's own server ends with the role.
 func CodexArgs(role config.Role, sessionID, prompt, root string) []string {
 	args := []string{"codex"}
 	if sessionID != "" {
 		args = append(args, "resume", sessionID)
 	}
+	args = append(args, "--no-daemon")
 	if role.Model != "" {
 		args = append(args, "--model", role.Model)
 	}

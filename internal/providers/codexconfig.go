@@ -12,7 +12,7 @@ import (
 // session hook from the main checkout's (Codex takes a linked worktree's hooks from
 // there), its reasoning effort and MCP servers from the role's working folder. Orai
 // writes them inside its own marked blocks and leaves every other line as it is, so no
-// deprecated -c override is needed and the shared app-server can run the role (#115).
+// deprecated -c override is needed (#115).
 
 // HookName is what Codex's /hooks shows for Orai's hook (statusMessage; AMQ names its
 // hooks the same way, #1876).

@@ -361,6 +361,12 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
 - #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
 
+## 0.15.4 핫픽스 (2026-12-19)
+
+- Codex 역할의 `Hook failed`: Pockets에서 0.15.3으로 `orai pm`을 재개하자 첫 턴에 Codex가 "Hook failed · hook exited with code 1"을 보였다. Codex 로그(`~/.codex/logs_2.sqlite`)에는 18:38:22 첫 턴 시작에 hook 한 번(`hook/started`·`hook/completed`)이 있고, Pockets의 SessionStart hook은 Orai 것뿐이다. pm 상태는 `starting`·`captured_at: null`로 남았다. TUI가 붙은 공유 daemon(pid 13965, 17:22:53 시작)은 0.15.1 `orai pm`(`--add-dir` 오류로 끝난 실행)이 띄운 것으로, 그 실행의 `ORAI_RUN_NONCE`를 들고 있었고 상태의 nonce와 달랐다(`ps -E`로 확인). hook은 daemon 안에서 그 환경으로 돌아 `stale launch hook; refusing identity capture`로 끝났다. 같은 입력을 다른 nonce로 넣어 재현했다. `pm.hook.json`은 12-13(0.12.0) 뒤로 갱신되지 않았다.
+- 변환: Codex 역할을 `--no-daemon`으로 실행한다. doctor `tool.codex`가 `--no-daemon`을 요구한다. change `run-codex-roles-without-daemon`.
+- 실험(Codex 0.179.0, 격리 `CODEX_HOME`, mock 모델, 스크래치 프로젝트): `codex --no-daemon`과 `codex resume <ID> --no-daemon` 모두 SessionStart hook이 TUI의 자식으로 그 실행의 환경변수를 받아 돌았다(`startup`, `resume`). 실행 중 `codex queue --thread <ID> --message`는 두 경우 모두 다음 모델 요청에 들어갔다. 끝난 뒤 남은 codex 프로세스는 없었다. 재개에 `--add-dir`를 붙이면 `--no-daemon`에서도 0.15.2의 오류가 그대로 났다.
+
 ## 0.15.3 핫픽스 (2026-12-19)
 
 - CodeGraph 재색인: 0.15.2로 올린 Pockets에서 setup(`orai upgrade`)은 그래프가 있으면 "already indexed"로 넘어가고, 이어진 진단이 `.worktrees/staff`의 재색인 권고와 함께 mise 설치 경로가 붙은 `codegraph index <폴더>`를 사람에게 안내했다. `orai upgrade --help`의 "다음 setup이 재색인한다"와 어긋났다.
@@ -378,6 +384,16 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 인자 없는 `orai inbox`(#180): 20건을 본문과 함께 읽음 처리해, 긴 보고 뒤의 짧은 승인 회신을 확인 전에 놓쳤다. 이제 `--headers`와 같은 목록만 보이고 읽음 처리는 `orai inbox <ID>`로 연 것만 한다. 예전 일괄 받기는 `--all`. 스킬은 알림 ID를 `요청` 줄부터 한 건씩 열게 바꿨다. change `list-inbox-and-read-dash-body`.
 
 ## 검증 기록
+
+### 2026-12-19, 0.15.4 (macOS)
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| `mise run check` | fake·fixture | 통과 |
+| 실행 인자 | `TestCodexRolesRunWithoutTheSharedDaemon` 등 | 새 대화·재개 모두 `--no-daemon` |
+| daemon 없는 TUI | 실제 Codex 0.179.0, mock 모델 | hook 환경, `queue` 전달, 종료 뒤 프로세스 없음(위 절) |
+
+미검증: 실제 로그인 계정과 실제 역할 세션에서 `--no-daemon` 역할의 신원 기록·`/clear` 따라가기·알림, worktree 역할(#178).
 
 ### 2026-12-19, 0.15.3 (macOS)
 

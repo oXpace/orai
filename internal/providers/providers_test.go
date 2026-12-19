@@ -3,6 +3,7 @@ package providers
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,12 +130,12 @@ func TestQueueFailureReportsErrorAndKeepsMailForRetry(t *testing.T) {
 func TestCodexArgsCarryNoDeprecatedOverrides(t *testing.T) {
 	role := config.Role{Name: "lead", Provider: "codex", Effort: "medium", Model: "m"}
 	args := CodexArgs(role, "sid", "prompt", "/root")
-	if strings.Join(args, " ") != "codex resume sid --model m prompt" {
+	if strings.Join(args, " ") != "codex resume sid --no-daemon --model m prompt" {
 		t.Fatalf("args %q", args)
 	}
 	for _, a := range args {
 		if a == "-c" || a == "--config" || a == "-p" || a == "--profile" {
-			t.Fatalf("an override that keeps Codex off the shared server: %q", args)
+			t.Fatalf("a deprecated override: %q", args)
 		}
 	}
 }
@@ -143,12 +144,23 @@ func TestCodexArgsCarryNoDeprecatedOverrides(t *testing.T) {
 // resuming when it cannot confirm a passed --add-dir, so only a new conversation adds it.
 func TestCodexAddsTheProjectFolderOnlyToANewConversation(t *testing.T) {
 	role := config.Role{Name: "dev", Provider: "codex"}
-	if got := strings.Join(CodexArgs(role, "", "prompt", "/root"), " "); got != "codex --add-dir /root prompt" {
+	if got := strings.Join(CodexArgs(role, "", "prompt", "/root"), " "); got != "codex --no-daemon --add-dir /root prompt" {
 		t.Fatalf("new conversation %q", got)
 	}
 	for _, a := range CodexArgs(role, "sid", "prompt", "/root") {
 		if a == "--add-dir" {
 			t.Fatal("a resume must not pass --add-dir")
+		}
+	}
+}
+
+// Codex's shared daemon runs hooks and commands with the environment of the run that
+// started it and outlives it, so every role runs its own server.
+func TestCodexRolesRunWithoutTheSharedDaemon(t *testing.T) {
+	role := config.Role{Name: "dev", Provider: "codex"}
+	for _, sid := range []string{"", "sid"} {
+		if !slices.Contains(CodexArgs(role, sid, "prompt", "/root"), "--no-daemon") {
+			t.Fatalf("session %q runs on the shared daemon", sid)
 		}
 	}
 }

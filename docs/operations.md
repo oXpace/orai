@@ -49,6 +49,12 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise use github:oXpace/orai@<이전 번호>`와 `orai setup`. `mise upgrade`는 이전 버전을 24시간 남겨 두므로 바로 돌아간다. 문제가 풀리면 `mise use github:oXpace/orai`로 다시 latest를 따른다.
 
+### 0.15.3 → 0.15.4
+
+| 대상 | 해야 할 일 |
+|---|---|
+| Codex 역할 | `orai upgrade` 뒤 `orai <역할>`로 다시 연다. 이제 공유 daemon 없이 돈다. 이미 떠 있는 daemon은 Orai 역할이 쓰지 않으므로 그대로 둬도 된다 |
+
 ### 0.15.2 → 0.15.3
 
 | 대상 | 해야 할 일 |
@@ -395,7 +401,7 @@ orai status --changes      # 작업 항목에 진행 중인 change를 모두 나
 orai status <role>         # 그 역할의 상태 항목표
 ```
 
-**Codex 역할의 설정 파일.** Codex 역할을 실행하면 Orai가 main checkout의 `.codex/config.toml`에 SessionStart hook(이름 `Orai session context`)을, 역할 작업 폴더의 `.codex/config.toml`에 추론 강도와 MCP 서버를 표식 블록(`# orai:begin …`~`# orai:end`)으로 쓴다. 블록 밖의 줄은 바꾸지 않는다. 처음 한 번 Codex가 `/hooks`에서 이 hook을 검토하라고 묻는다. 신뢰해야 대화가 기록되고 알림이 온다(`orai doctor`의 `hook.codex`가 확인한다). 프로젝트를 Codex에서 신뢰하지 않으면 Codex가 이 파일을 읽지 않는다. 저장소가 `.codex/config.toml`을 추적하면 Orai는 쓰지 않고 실행을 멈춘다. 추적을 끊고(`git rm --cached .codex/config.toml`) 무시 목록에 넣은 뒤 다시 실행한다. 같은 키를 그 파일이 이미 정하면 그 값을 두고 실행 안내에 경고한다. `-c`를 쓰지 않으므로 Codex 공유 app-server가 떠 있으면 역할도 그 서버에서 돈다.
+**Codex 역할의 설정 파일.** Codex 역할을 실행하면 Orai가 main checkout의 `.codex/config.toml`에 SessionStart hook(이름 `Orai session context`)을, 역할 작업 폴더의 `.codex/config.toml`에 추론 강도와 MCP 서버를 표식 블록(`# orai:begin …`~`# orai:end`)으로 쓴다. 블록 밖의 줄은 바꾸지 않는다. 처음 한 번 Codex가 `/hooks`에서 이 hook을 검토하라고 묻는다. 신뢰해야 대화가 기록되고 알림이 온다(`orai doctor`의 `hook.codex`가 확인한다). 프로젝트를 Codex에서 신뢰하지 않으면 Codex가 이 파일을 읽지 않는다. 저장소가 `.codex/config.toml`을 추적하면 Orai는 쓰지 않고 실행을 멈춘다. 추적을 끊고(`git rm --cached .codex/config.toml`) 무시 목록에 넣은 뒤 다시 실행한다. 같은 키를 그 파일이 이미 정하면 그 값을 두고 실행 안내에 경고한다. 역할은 `--no-daemon`으로 실행하므로 Codex 공유 app-server daemon이 떠 있어도 그 서버에 붙지 않고 자기 서버로 돈다.
 
 **미결 항목.** 역할이 받은 요청 중 닫히지 않은 수를 종류별로 보인다(`검수 2 · 질문 1 · 작업 3 (시한 지남 1)`). 0인 종류는 빼고, 모두 0이면 `-`다. 집계는 그 역할의 `orai inbox --open`과 같다: 읽은 검수 요청은 판정 전까지 남고, todo의 수락·막힘은 닫지 않으며, 이 컴퓨터의 `--close` 표시는 닫힌 것으로 센다. 보낸 요청과 `user` 메일함은 넣지 않는다. 메시지를 받거나 본문을 읽어 보이지 않는다. 세지 못하면 `확인 못 함 (<이유>)`이다. `--json`에는 `open_requests`(`review_request`, `question`, `todo`, `late`)와 실패 시 `open_requests_error`가 들어간다.
 
@@ -902,6 +908,7 @@ orai code check    # 진단과 smoke 심볼 조회
 | Claude 알림 준비 안 됨 | channel 동의·MCP 연결·`channel_ready` 호출 여부를 `orai status`로 확인. 초기 연결 중 잠깐 `no MCP server configured`가 보일 수 있다. 알림 항목에 `같은 역할의 채널 N개 대기 (pid …)`가 있으면 같은 역할의 Claude 대화가 둘 이상 떠 있고 알림은 그중 하나로만 간다. 그 역할의 Claude를 모두 끈 뒤 `orai <역할>`로 한 번만 다시 연다 |
 | `알렸지만 받지 않음 N건` | Orai가 알림을 보냈지만 역할이 아직 `orai inbox <ID>`로 받지 않았다. 알림이 대화에 보였는지는 Orai가 알 수 없다. 그 역할 터미널에서 진행 중인 턴이나 열린 대화상자를 확인하고 `orai inbox`를 실행한다. 10분이 지나면 `orai doctor`가 `role.<역할>`을 degraded로 알린다 |
 | `마지막 턴 끊김 (…)`·`마지막 턴 실패 (…)` (Claude 역할) | 그 역할의 마지막 턴이 끊겼거나(괄호 안은 Claude hook 값 그대로: 누가·왜·어디서) API 오류로 끝났고, 그 뒤 정상으로 끝난 턴이 없다. 사람이 끊었으면 의도한 것이다. 그 역할 터미널에서 이어서 할 일을 입력하거나 `orai inbox`로 남은 메시지를 받게 한다. Orai는 다시 깨우지 않는다. Claude Code 2.1.335 미만은 hook이 없어 표시되지 않고 `orai doctor`의 `tool.claude`가 degraded다 |
+| Codex 역할 화면에 `Hook failed` · `hook exited with code 1`, `orai status`에 세션이 `starting`으로 남음 | Orai 0.15.3 이하의 Codex 역할이 다른 실행이 띄운 공유 daemon에 붙어 옛 run nonce로 hook이 돈 것이다. Orai를 0.15.4 이상으로 올리고 역할을 다시 연다. 올리기 전이면 역할을 끝내고 `codex app-server daemon stop` 뒤 다시 연다(같은 daemon을 쓰는 다른 Codex 터미널 세션도 끊긴다) |
 | Codex 역할 이어가기가 `Cannot confirm --add-dir in the current workspace before resuming.`로 끝난다 | Orai 0.15.1 이하와 Codex 0.178.0 이상의 조합이다. Orai를 0.15.2 이상으로 올린다(`orai upgrade`). 대화는 그대로 남아 있으므로 `--fresh`는 필요 없다 |
 | Codex queue 오류 | `orai status`의 `last_error`를 확인한다. 실패하는 동안에도 메시지는 메일함에 남는다 |
 | 프로젝트 이동·복사 경고 | `.orai/`를 검토한 뒤 `orai setup`으로 다시 연결하고, 역할은 `--fresh`로 시작 |
