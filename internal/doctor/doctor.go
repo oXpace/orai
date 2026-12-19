@@ -326,12 +326,12 @@ func ToolChecks(providers map[string]bool) []Check {
 			{[]string{"codex", "resume", "--help"}, []string{"SESSION_ID"}},
 			{[]string{"codex", "--help"}, []string{"--add-dir"}},
 		}, InstallCodex, "SessionStart hook trust is confirmed by Codex at launch (/hooks).")
+		if codex.Status != Healthy && !strings.Contains(codex.Reason, "not on PATH") {
+			codex.NextAction += "; `codex doctor` checks Codex's own install, login and config"
+		}
 		if v, _ := codex.Detail["version"].(string); codex.Status == Healthy && !AtLeast(v, CodexResumeRoots) {
 			codex.Status, codex.Reason = Degraded, "Codex "+v+" may not restore a resumed session's workspace folders: a resumed role in a worktree may lose write access to the project folder"
 			codex.NextAction = "Upgrade Codex to " + CodexResumeRoots + " or later"
-		}
-		if codex.Status != Healthy && !strings.Contains(codex.Reason, "not on PATH") {
-			codex.NextAction += "; `codex doctor` checks Codex's own install, login and config"
 		}
 		checks = append(checks, codex)
 		checks = append(checks, Account("account.codex", []string{"codex", "login", "status"},

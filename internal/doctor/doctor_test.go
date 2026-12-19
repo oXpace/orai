@@ -90,7 +90,7 @@ func TestOldCodexIsDegraded(t *testing.T) {
 		if got.Status != c.want {
 			t.Errorf("%s: %s %s", c.version, got.Status, got.Reason)
 		}
-		if c.want == Degraded && !strings.Contains(got.NextAction, CodexResumeRoots) {
+		if c.want == Degraded && got.NextAction != "Upgrade Codex to "+CodexResumeRoots+" or later" {
 			t.Errorf("%s: next action %q", c.version, got.NextAction)
 		}
 	}
