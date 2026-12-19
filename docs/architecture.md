@@ -121,7 +121,8 @@ orai run <role>
   │       - SessionStart hook: command -v orai … || exit 0; exec orai _capture
   │                 (Claude는 같은 명령을 Interrupt·StopFailure·Stop hook으로도 받는다: 끊긴 턴 기록)
   │                 (Claude는 $CLAUDE_ENV_FILE에 mise hook-env 줄을 한 번 적어 Bash 도구가 역할 환경을 받게 한다)
-  │       - Codex:  resume <UUID> | 새 대화, --model, --add-dir. hook은 main checkout의 .codex/config.toml,
+  │       - Codex:  resume <UUID> | 새 대화와 --add-dir, --model. 재개에는 --add-dir를 넘기지 않는다(Codex 0.178.0+가
+  │                 저장한 작업 폴더를 되살리고, 확인 못 한 --add-dir는 거부). hook은 main checkout의 .codex/config.toml,
   │                 추론 강도·MCP는 역할 작업 폴더의 .codex/config.toml(같은 폴더면 한 파일)
   │       - Claude: --session-id <새 UUID> | --resume <UUID>, --settings, --mcp-config(orai 채널 + QMD를 켰으면 shelf)
   ├─ (Codex) notifier: 메일함 변경 이벤트(kqueue/inotify) + 2초 보조 주기 → codex queue --thread <UUID>
