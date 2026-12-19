@@ -49,6 +49,12 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise use github:oXpace/orai@<이전 번호>`와 `orai setup`. `mise upgrade`는 이전 버전을 24시간 남겨 두므로 바로 돌아간다. 문제가 풀리면 `mise use github:oXpace/orai`로 다시 latest를 따른다.
 
+### 0.15.2 → 0.15.3
+
+| 대상 | 해야 할 일 |
+|---|---|
+| CodeGraph 재색인 권고 | `orai upgrade`가 이어서 실행하는 setup이 권고된 그래프를 다시 짓는다. 할 일 없음 |
+
 ### 0.15.1 → 0.15.2
 
 | 대상 | 해야 할 일 |
@@ -657,7 +663,7 @@ smoke_symbol = "ValidateSaved"                  # 색인에 반드시 있어야 
 
 `[integrations.codegraph]`에는 `telemetry`도 있다. 없거나 `false`면 역할 세션과 그 세션의 `codegraph` 서버에 `CODEGRAPH_TELEMETRY=0`을 넣어 CodeGraph의 사용 보고를 끈다. `true`면 넣지 않는다. 전역 CodeGraph 설정은 바꾸지 않는다. 이미 떠 있는 CodeGraph daemon은 시작할 때의 환경을 유지하므로, 처음 끈 뒤에는 그 daemon을 다시 시작해야 적용된다. 이 키가 든 `orai.toml`은 0.9.x가 읽지 못한다.
 
-**CodeGraph 재색인 권고.** CodeGraph를 올리면 `codegraph status --json`이 `reindexRecommended: true`를 낼 수 있다(1.6.6·1.6.7). `orai doctor`와 `orai code check`는 프로젝트 폴더면 `codegraph`, 역할 worktree면 `codegraph.worktrees`를 degraded로 알리고, 검사에 쓴 실행 파일의 절대 경로로 `codegraph index <폴더>`를 안내한다. 값이 없는 옛 버전은 판단하지 않는다.
+**CodeGraph 재색인 권고.** CodeGraph를 올리면 `codegraph status --json`이 `reindexRecommended: true`를 낼 수 있다(1.6.6·1.6.7). `orai setup`(`orai upgrade` 포함)과 `orai code init`은 그 폴더나 색인이 끝나지 않은 폴더(`index.state`가 complete가 아님)를 검사에 쓴 실행 파일의 `codegraph index --quiet <폴더>`로 다시 짓는다. 몇 분 걸릴 수 있고, 실행 중인 역할 세션의 `codegraph` 서버는 CodeGraph가 잠시 비켜나게 한다. setup에서 실패하면 `codegraph: rebuild failed: …`로 알리고 나머지는 이어간다. `orai doctor`와 `orai code check`는 읽기만 하며, 프로젝트 폴더면 `codegraph`, 역할 worktree면 `codegraph.worktrees`를 degraded로 알리고 `orai code init`을 안내한다(실행 파일 경로는 `--json`의 `detail.binary`). 값이 없는 옛 버전은 판단하지 않는다.
 
 | 종료 코드 | 의미 |
 |---|---|

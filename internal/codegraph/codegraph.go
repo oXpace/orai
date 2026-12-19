@@ -1,6 +1,6 @@
-// Package codegraph diagnoses CodeGraph (colbymchenry/codegraph). Installing,
-// registering the MCP server and indexing are separate user steps; Orai only reports
-// their state and never edits global config.
+// Package codegraph runs and diagnoses CodeGraph (colbymchenry/codegraph): setup and
+// `orai code init` build each checkout's graph and rebuild one CodeGraph asks for;
+// the diagnosis only reads. Orai never edits global config.
 package codegraph
 
 import (
@@ -146,10 +146,11 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	index, _ := status["index"].(map[string]any)
 	pending, _ := status["pendingChanges"].(map[string]any)
 	state, _ := index["state"].(string)
-	// The rebuild hint names the binary this check ran: with several CodeGraph installs
-	// on a machine, a bare `codegraph` can resolve to an older one whose rebuild stamps
-	// its own version, and this check keeps recommending a reindex.
-	rebuild := "`" + binary + " index " + root + "`"
+	// `orai code init` (and setup) rebuild with the binary this check ran: with several
+	// CodeGraph installs, a bare `codegraph` can resolve to an older one. The detail
+	// names it; the step stays short.
+	const rebuild = "`orai code init`"
+	detail["binary"] = binary
 	if state != "complete" {
 		c := doctor.New(Component, doctor.Degraded,
 			fmt.Sprintf("index state %s, reindex recommended=%s", quoted(index["state"]), plain(index["reindexRecommended"])),
@@ -158,7 +159,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	}
 	if truthy(index["reindexRecommended"]) {
 		detail["builtWithVersion"] = index["builtWithVersion"]
-		c := doctor.New(Component, doctor.Degraded, "codegraph recommends a reindex: "+reindexReason(index, status, binary), rebuild)
+		c := doctor.New(Component, doctor.Degraded, "codegraph recommends a reindex: "+reindexReason(index, status), rebuild)
 		return []doctor.Check{c.WithDetail(detail)}
 	}
 
@@ -172,13 +173,15 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 		var names []string
 		for _, dir := range stale {
 			names = append(names, relative(p, dir))
-			steps = append(steps, "`"+binary+" index "+dir+"`")
 		}
-		problems = append(problems, fmt.Sprintf("role worktree(s) whose code graph %s recommends rebuilding: %s", binary, strings.Join(names, ", ")))
+		problems = append(problems, "role worktree(s) whose code graph CodeGraph asks to rebuild: "+strings.Join(names, ", "))
+		if len(steps) == 0 {
+			steps = append(steps, "`orai code init`")
+		}
 	}
 	if len(problems) > 0 {
-		checks = append(checks, doctor.New(Component+".worktrees", doctor.Degraded,
-			strings.Join(problems, "; "), strings.Join(steps, ", then ")))
+		c := doctor.New(Component+".worktrees", doctor.Degraded, strings.Join(problems, "; "), strings.Join(steps, ", then "))
+		checks = append(checks, c.WithDetail(map[string]any{"binary": binary}))
 	}
 	if anyTruthy(pending) {
 		c := doctor.New(Component+".index", doctor.Degraded,
@@ -194,7 +197,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 		rawRows, err := runJSON([]string{binary, "query", cfg.SmokeSymbol, "--json", "--limit", "5", "--path", root}, root)
 		if err != nil {
 			checks = append(checks, doctor.New(Component+".query", doctor.Blocked, fmt.Sprintf("symbol query failed: %v", err),
-				"Run `"+binary+" query "+cfg.SmokeSymbol+" --path "+root+"` to see the error; if the index is damaged, `"+binary+" index "+root+"`"))
+				"Run `codegraph query "+cfg.SmokeSymbol+"` in the project folder to see the error; `orai code init` rebuilds a graph CodeGraph reports as stale or incomplete"))
 			return checks
 		}
 		rows, _ := rawRows.([]any)
@@ -220,8 +223,8 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 }
 
 // SetupStep is `orai setup`'s codegraph step: build the graph once for the project
-// folder and each role worktree that lacks one, skipping (never failing the whole
-// setup) when the tool is not installed.
+// folder and each role worktree that lacks one, then rebuild a graph CodeGraph asks
+// for, skipping (never failing the whole setup) when the tool is not installed.
 func SetupStep(p *project.Project) string {
 	if p.Config.Codegraph == nil {
 		return "codegraph: not configured"
@@ -230,40 +233,95 @@ func SetupStep(p *project.Project) string {
 	if err != nil {
 		return "codegraph: skipped (CodeGraph is not installed; the tools step could not install it)"
 	}
-	var built, failed []string
+	var built, failed, rebuilt, rebuildFailed []string
 	for _, dir := range Folders(p) {
-		if Indexed(dir) {
-			continue
-		}
-		if SeedSource(p, dir) != "" {
-			if _, err := build(p, binary, dir, io.Discard); err == nil {
-				built = append(built, dir)
+		if !Indexed(dir) {
+			if msg := buildQuiet(p, binary, dir); msg != "" {
+				failed = append(failed, msg)
 				continue
 			}
+			built = append(built, dir)
 		}
-		if msg := initFolder(binary, dir); msg != "" {
-			failed = append(failed, msg)
+		// After a build too: a graph copied from a neighbour carries its age.
+		if !wantsRebuild(binary, dir) {
 			continue
 		}
-		built = append(built, dir)
+		if msg := reindexFolder(binary, dir); msg != "" {
+			rebuildFailed = append(rebuildFailed, folderName(p, dir)+": "+msg)
+			continue
+		}
+		rebuilt = append(rebuilt, folderName(p, dir))
 	}
+	var parts []string
 	switch {
 	case len(failed) > 0:
-		return "codegraph: init failed: " + strings.Join(failed, "; ")
-	case len(built) == 0:
-		return "codegraph: already indexed"
+		parts = append(parts, "init failed: "+strings.Join(failed, "; "))
 	case len(built) == 1:
-		return "codegraph: indexed"
-	default:
-		return fmt.Sprintf("codegraph: indexed %d folders (the project folder and role worktrees)", len(built))
+		parts = append(parts, "indexed")
+	case len(built) > 1:
+		parts = append(parts, fmt.Sprintf("indexed %d folders (the project folder and role worktrees)", len(built)))
 	}
+	if len(rebuilt) > 0 {
+		parts = append(parts, "rebuilt "+strings.Join(rebuilt, ", ")+" (CodeGraph asked for it)")
+	}
+	if len(rebuildFailed) > 0 {
+		parts = append(parts, "rebuild failed: "+strings.Join(rebuildFailed, "; "))
+	}
+	if len(parts) == 0 {
+		return "codegraph: already indexed"
+	}
+	return "codegraph: " + strings.Join(parts, "; ")
+}
+
+// buildQuiet builds one missing graph: a copy of a neighbour's when there is one,
+// else from scratch. It returns "" or the tail of the error output.
+func buildQuiet(p *project.Project, binary, dir string) string {
+	if SeedSource(p, dir) != "" {
+		if _, err := build(p, binary, dir, io.Discard); err == nil {
+			return ""
+		}
+	}
+	return initFolder(binary, dir)
+}
+
+// wantsRebuild reports whether CodeGraph asks for dir's graph to be rebuilt: its
+// status recommends a reindex or names an index state other than complete. A status
+// that fails or carries neither value is not judged.
+func wantsRebuild(binary, dir string) bool {
+	raw, err := runJSON([]string{binary, "status", "--json", dir}, dir)
+	if err != nil {
+		return false
+	}
+	status, _ := raw.(map[string]any)
+	if !truthy(status["initialized"]) {
+		return false
+	}
+	index, _ := status["index"].(map[string]any)
+	state, _ := index["state"].(string)
+	return truthy(index["reindexRecommended"]) || (state != "" && state != "complete")
+}
+
+func folderName(p *project.Project, dir string) string {
+	if dir == p.Root {
+		return "the project folder"
+	}
+	return relative(p, dir)
 }
 
 // initFolder builds one folder's graph, returning "" or the tail of the error output.
-var initFolder = func(binary, dir string) string {
+var initFolder = func(binary, dir string) string { return runQuiet(binary, "init", dir) }
+
+// reindexFolder rebuilds one folder's graph from scratch with the binary that judged
+// it (`index` takes CodeGraph's write lock and waits for a running server to step
+// aside), returning "" or the tail of the error output. --quiet keeps it from asking.
+var reindexFolder = func(binary, dir string) string { return runQuiet(binary, "index", "--quiet", dir) }
+
+// runQuiet runs binary with args for up to 600s, returning "" or the last 300
+// characters of its error output.
+func runQuiet(binary string, args ...string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "init", dir)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -290,10 +348,9 @@ func orZero(value any) any {
 	return value
 }
 
-// staleWorktrees lists the built role worktrees whose `codegraph status --json` says
 // reindexReason says why CodeGraph asks for a rebuild, from what its status names:
 // frameworks found since the index was built, a newer extraction, or a newer version.
-func reindexReason(index, status map[string]any, binary string) string {
+func reindexReason(index, status map[string]any) string {
 	var reasons []string
 	if changed, ok := index["frameworksChangedSinceIndex"].(map[string]any); ok {
 		for _, kind := range []string{"added", "removed"} {
@@ -311,7 +368,7 @@ func reindexReason(index, status map[string]any, binary string) string {
 		reasons = append(reasons, "the index was extracted with version "+built+", this codegraph extracts with "+current)
 	}
 	if v, now := plain(index["builtWithVersion"]), plain(status["version"]); index["builtWithVersion"] != nil && v != now {
-		reasons = append(reasons, "the index was built by codegraph "+v+"; "+binary+" is "+now)
+		reasons = append(reasons, "the index was built by codegraph "+v+"; the one run now is "+now)
 	}
 	if len(reasons) == 0 {
 		return "its status gives no reason"
@@ -319,6 +376,7 @@ func reindexReason(index, status map[string]any, binary string) string {
 	return strings.Join(reasons, "; ")
 }
 
+// staleWorktrees lists the built role worktrees whose `codegraph status --json` says
 // reindexRecommended (CodeGraph asks for a rebuild after some upgrades). A folder whose
 // status fails or carries no such value is not judged.
 func staleWorktrees(p *project.Project, binary string) []string {

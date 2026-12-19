@@ -25,7 +25,7 @@
 |---|---|
 | 재부팅 뒤 shelf 서버가 꺼져 있다 (QMD를 켠 경우) | `orai shelf recover` |
 | 문서를 고쳤다 (QMD를 켰고, 역할 세션 밖에서 바로 검색할 때) | `orai shelf sync` |
-| 코드 그래프가 없다 | `orai code init` |
+| 코드 그래프가 없거나 CodeGraph가 다시 지으라고 한다 | `orai code init` |
 | 코드를 고쳤다 (역할 세션 밖에서 바로 검색할 때) | `orai code sync` |
 | `orai.toml`의 `collections`를 바꿨다 (QMD를 켠 경우) | `orai shelf stop && orai shelf refresh` |
 | `orai.toml`의 `context`를 바꿨다 (QMD를 켠 경우) | `orai shelf recover` |

@@ -149,9 +149,9 @@ func guideNext(d GuideDrift) string {
 		return "Check the roles that share the project folder, then update it there (`git pull`): the next session reads the new guide"
 	}
 	if d.Uncommitted {
-		return "Commit the guide edits in the project folder (`git commit`) and push them so every computer shares them, or revert them"
+		return "Commit and push the guide edits (`git commit`, `git push`), or revert them"
 	}
-	return "Push the guide's commits (`git push`) so every computer shares them"
+	return "Push the guide's commits (`git push`)"
 }
 
 // guideCheck is doctor's view of one role's guide.
