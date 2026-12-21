@@ -81,7 +81,7 @@ func TestOldCodexIsDegraded(t *testing.T) {
 		want    string
 	}{{"0.177.4", Degraded}, {"0.178.0", Healthy}, {"0.179.0", Healthy}} {
 		dir := t.TempDir()
-		script := "#!/bin/sh\necho 'codex-cli " + c.version + " --thread --message SESSION_ID --add-dir Logged in'\n"
+		script := "#!/bin/sh\necho 'codex-cli " + c.version + " --thread --message SESSION_ID --add-dir --no-daemon Logged in'\n"
 		if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
