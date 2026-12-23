@@ -204,26 +204,16 @@ warning only if something went wrong. Color follows the terminal and NO_COLOR.
 `
 
 const statusHelp = `usage: orai status [role] [--json] [--project PATH]
-       orai status --changes [--project PATH]
 
-Prints each role's state as a table to read (one role when named). A role stopped
+Prints each role's session state as a table to read (one role when named). A role stopped
 with Ctrl+Z in its terminal shows 일시정지: it holds the role but answers nothing and
-receives no notification (run fg there). The 미결 row counts the requests the role
-received and has not closed, as its orai inbox --open does (검수, 질문, 작업, and how
-many are past their deadline); it receives nothing. With [integrations.openspec], the 작업 row
-counts the changes in progress in the role's worktree and their tasks left, from
-` + "`openspec list --json`" + ` run there, and names the three with the most left; a
-role sharing a worktree already shown says so instead. --changes lists every change
-with its checked/total tasks.
+receives no notification (run fg there). Open requests and OpenSpec changes are in
+` + "`orai board`" + `.
 
 --json prints JSON instead (for scripts; a list, with one entry when a role is named): the settings in effect (provider, worktree, model, effort)
 and which of them orai.local.toml set ("local"; "." means the whole role), whether it
 is running, its saved session, whether notifications can be delivered, the last
-delivery error, pending mail, the received requests not closed as orai inbox --open
-counts them ("open_requests": review_request, question, todo, late;
-"open_requests_error" when they could not be counted), the OpenSpec changes in progress in its worktree
-("changes": name, completed, total; "changes_error" when they could not be read),
-and with QMD its part in keeping the index in step
+delivery error, pending mail, and with QMD its part in keeping the index in step
 ("autosync": looking, standing by, off). "suspended": true marks a running role whose
 session is stopped (Ctrl+Z).
 `
@@ -292,10 +282,13 @@ stdin), --body, --file, or piped stdin; it is sent as written, never run.
                         reported and the rest are still received (exit code 1)
   inbox --all           receive every pending message at once (marks them read), each
                         with its whole body, at most --limit (20); for scripts
-  inbox --open          the requests you received (question, todo, review_request) that
-                        are still open, even when no new message is left: one line each,
-                        no body, nothing received. A request closes only with the answer
-                        it asks for: an answer to a question; a todo's latest 상태 line
+  inbox --open          the requests you received (question, todo, review_request, and
+                        a decision asked for) that are still open, even when no new
+                        message is left: one line each, no body, nothing received. A
+                        decision is asked for by a first message (one that answers
+                        nothing) of kind decision on a thread decision/...
+                        A request closes only with the answer it asks for: an answer to
+                        a question or a decision (orai reply); a todo's latest 상태 line
                         완료 or 반려 (orai todo done|reject, whatever the todo's format);
                         a review verdict. 수락 and 막힘 are shown, and close nothing
   inbox --open --sent   the requests you sent that wait for an answer. A todo or review
@@ -553,8 +546,8 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 		return runRole(rest, stdout, stderr)
 	case "status":
 		return withProject(rest, map[string]bool{"json": false, "changes": false}, func(p *project.Project, o options) (int, error) {
-			if o.flag("changes") && (o.flag("json") || len(o.args) > 0) {
-				return exitUsage, usagef("--changes goes with plain `orai status` (the JSON always lists every change)")
+			if o.flag("changes") {
+				return exitUsage, usagef("--changes moved: `orai board --changes`")
 			}
 			switch len(o.args) {
 			case 0:
@@ -567,7 +560,7 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 					fmt.Fprintln(stdout, "no roles in orai.toml; `orai setup --role NAME=PROVIDER` adds one")
 					return 0, nil
 				}
-				if err := runtime.StatusRoles(p, stdout, o.flag("changes")); err != nil {
+				if err := runtime.StatusRoles(p, stdout); err != nil {
 					return 1, err
 				}
 				return 0, nil
@@ -577,7 +570,7 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 				}
 				return 0, runtime.StatusRole(p, o.args[0], stdout)
 			}
-			return exitUsage, usagef("usage: orai status [role] [--json] | orai status --changes")
+			return exitUsage, usagef("usage: orai status [role] [--json]")
 		})
 	case "doctor":
 		return runDoctor(rest, stdout)
@@ -592,6 +585,8 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 		return runRead(rest, stdout)
 	case "trace":
 		return runTrace(rest, stdout)
+	case "board":
+		return runBoard(rest, stdout)
 	case "handoff":
 		return runHandoff(rest, stdin, stdout)
 	case "code":

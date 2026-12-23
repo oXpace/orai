@@ -49,6 +49,16 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise use github:oXpace/orai@<이전 번호>`와 `orai setup`. `mise upgrade`는 이전 버전을 24시간 남겨 두므로 바로 돌아간다. 문제가 풀리면 `mise use github:oXpace/orai`로 다시 latest를 따른다.
 
+### 0.15.4 → 다음 Release
+
+| 대상 | 해야 할 일 |
+|---|---|
+| `orai status`의 `미결`·`작업` 항목, `orai status --changes` | `orai board`, `orai board --changes`로 옮겼다. 옛 옵션은 새 명령을 알리고 종료 코드 2로 끝난다 |
+| `orai status --json`을 읽는 스크립트 | `open_requests`, `open_requests_error`, `changes`, `changes_error`가 없어졌다. `orai board --json`의 `mine`·`stalled`·`waiting`, `changes`, `unknown`을 읽는다 |
+| 이름이 `board`인 역할 | 예약어가 됐다. `orai.toml`(또는 `orai.local.toml`)에서 이름을 바꾸고 `orai role rename board <새 이름>` |
+| 지난 결정 요청 | thread가 `decision/`로 시작하는 `decision`도 답할 때까지 `orai inbox --open`에 나온다. `orai reply`가 아닌 새 메시지로 답해 남은 것은 `orai inbox --close --kind decision --before 14d --dry-run`으로 본 뒤 `--dry-run` 없이 닫는다 |
+| 생성 스킬·AGENTS.md 블록 | `orai upgrade`가 이어서 실행하는 `orai setup`이 갱신한다. 커밋하고 실행 중인 역할을 다시 연다 |
+
 ### 0.15.3 → 0.15.4
 
 | 대상 | 해야 할 일 |
@@ -396,16 +406,11 @@ orai run <role>            # 또는 orai <role>. 기본은 캡처된 대화의 �
 orai run <role> --fresh    # 새 대화 (이전 대화는 provider에 남고 상태는 .orai/history로)
 orai run <role> --dry-run  # 실행할 명령·경로·큐만 출력, 아무것도 만들지 않음
 orai run <role> --quiet    # -q. 실행·종료 안내 없이 경고와 오류만
-orai status                # 역할마다 실행 여부, 대화, 알림 준비, 새 메시지 수, 미결 요청 수, 진행 중인 change 요약 (--json은 JSON)
-orai status --changes      # 작업 항목에 진행 중인 change를 모두 나열
+orai status                # 역할마다 실행 여부, 대화, 알림 준비, 새 메시지 수 (--json은 JSON)
 orai status <role>         # 그 역할의 상태 항목표
 ```
 
 **Codex 역할의 설정 파일.** Codex 역할을 실행하면 Orai가 main checkout의 `.codex/config.toml`에 SessionStart hook(이름 `Orai session context`)을, 역할 작업 폴더의 `.codex/config.toml`에 추론 강도와 MCP 서버를 표식 블록(`# orai:begin …`~`# orai:end`)으로 쓴다. 블록 밖의 줄은 바꾸지 않는다. 처음 한 번 Codex가 `/hooks`에서 이 hook을 검토하라고 묻는다. 신뢰해야 대화가 기록되고 알림이 온다(`orai doctor`의 `hook.codex`가 확인한다). 프로젝트를 Codex에서 신뢰하지 않으면 Codex가 이 파일을 읽지 않는다. 저장소가 `.codex/config.toml`을 추적하면 Orai는 쓰지 않고 실행을 멈춘다. 추적을 끊고(`git rm --cached .codex/config.toml`) 무시 목록에 넣은 뒤 다시 실행한다. 같은 키를 그 파일이 이미 정하면 그 값을 두고 실행 안내에 경고한다. 역할은 `--no-daemon`으로 실행하므로 Codex 공유 app-server daemon이 떠 있어도 그 서버에 붙지 않고 자기 서버로 돈다.
-
-**미결 항목.** 역할이 받은 요청 중 닫히지 않은 수를 종류별로 보인다(`검수 2 · 질문 1 · 작업 3 (시한 지남 1)`). 0인 종류는 빼고, 모두 0이면 `-`다. 집계는 그 역할의 `orai inbox --open`과 같다: 읽은 검수 요청은 판정 전까지 남고, todo의 수락·막힘은 닫지 않으며, 이 컴퓨터의 `--close` 표시는 닫힌 것으로 센다. 보낸 요청과 `user` 메일함은 넣지 않는다. 메시지를 받거나 본문을 읽어 보이지 않는다. 세지 못하면 `확인 못 함 (<이유>)`이다. `--json`에는 `open_requests`(`review_request`, `question`, `todo`, `late`)와 실패 시 `open_requests_error`가 들어간다.
-
-**작업 항목.** `[integrations.openspec]`이 있고 역할 작업 폴더에 `openspec/`가 있으면 `orai status`의 `작업` 항목이 그 폴더에서 진행 중인 change 수와 남은 task 수, 남은 task가 많은 change 셋을 보인다(`변경 5개 · 남은 과제 17개 (b 0/9 · d 2/6 · e 0/3 외 1개) · 전체: orai status --changes`). 앞에서 보인 역할과 같은 폴더를 쓰는 역할은 `<역할> 역할과 같음`으로 줄인다. `orai status --changes`는 change마다 체크한 task 수를 모두 나열한다(`add-x 2/5 · fix-y 0/3`). 병합 전 역할 worktree의 진행도 보인다. 값은 그 폴더에서 `openspec list --json`(5초 제한, `OPENSPEC_TELEMETRY`는 프로젝트 설정을 따름)을 실행해 얻고, 같은 폴더를 쓰는 역할끼리는 한 번만 실행한다. 진행 중인 change가 없으면 `-`, OpenSpec이 없거나 실패하면 `확인 못 함 (<이유>)`이다. `--json`에는 `changes`(`name`, `completed`, `total`)와 실패 시 `changes_error`가 들어간다. 다른 역할의 메일은 읽지 않는다.
 
 실행하면 stderr에 세 줄, 끝나면 이어가는 명령이 나온다. 실행 중에는 provider 화면이 시작 안내를 가릴 수 있어 경고는 끝난 뒤에 낸다.
 
@@ -437,6 +442,29 @@ Codex에서 `/clear`한 뒤에는 한 번 입력한다. 그 전에는 알림이 
 중지는 해당 CLI를 정상 종료한다. SIGTERM·SIGHUP은 자식 CLI에 전달되고, 종료 후 상태는 `stopped`가 된다. PID만 보고 lock 파일을 지우지 않는다.
 
 **역할 추가.** `orai setup --role <이름>=<provider>`를 실행한다. `orai.toml`을 직접 고친 경우에는 `orai setup` 또는 `orai run <새 역할>`을 실행하면 새 handle의 메일함이 추가된다. 기존 메시지는 건드리지 않으며, 이미 등록된 handle(은퇴한 역할 포함)은 `meta/config.json`에서 빠지지 않는다.
+
+## 현황 (`orai board`)
+
+```sh
+orai board               # 내 차례, 멈춘 것, 기다리는 요청, 변경, job
+orai board --changes     # 활성 change 전부
+orai board --json        # 같은 내용을 줄이지 않은 JSON으로
+```
+
+`orai inbox`는 내가 처리하는 곳, `orai board`는 프로젝트의 일이 어디까지 갔는지, `orai status`는 역할 세션과 도구가 도는지를 보인다. board는 부를 때마다 메일함, OpenSpec, job 기록을 읽을 뿐 메시지를 받거나 닫지 않고 아무것도 저장하지 않는다. 볼 것이 없는 묶음은 빠진다.
+
+| 묶음 | 내용 |
+|---|---|
+| 내 차례 | 받지 않은 메시지 수와, 내가 받아 아직 닫지 않은 요청. 역할 세션이면 그 역할, 밖이면 `user`가 `나`다 |
+| 멈춘 것 | 남이 받은 요청 가운데 근거가 있는 것: 받은 역할이 실행 중이 아님·일시정지·마지막 턴 끊김, 알린 지 10분이 지나도록 받지 않음, 시한 지남, 막힘, 수락한 뒤 하루 넘게 회신 없음. 근거와 다음에 할 명령 하나를 보인다. 원인은 추정하지 않는다 |
+| 기다리는 요청 | 그 밖에 역할들과 `user`가 받은 열린 요청 |
+| 변경 | `[integrations.openspec]`이 있으면 역할 worktree마다 활성 change의 체크한 task 수/전체 task 수와 역할. 모두 체크했지만 보관하지 않은 것은 `보관 전`이다. 폴더마다 `openspec list --json`(5초 제한)을 한 번 실행하므로 병합 전 진행도 보인다 |
+| job | 실행 중·대기(기다리는 이유 포함)와 24시간 안에 실패한 최근 셋 |
+
+- 요청의 열림 판정은 받은 쪽의 `orai inbox --open`과 같고 이 컴퓨터의 `--close` 표시도 따른다. 오래 머문 것부터 보인다.
+- 다른 역할의 메일함은 머리말과 판정한 상태만 쓴다. 제목과 본문은 글에도 `--json`에도 없다.
+- 묶음마다 10건까지 보이고, 넘으면 나머지 수와 전부 보는 명령을 적는다.
+- 읽지 못한 것은 `확인 못 함 (<이유>)`이다. 없다는 뜻이 아니다. 이때도 종료 코드는 0이고, `--json`은 `unknown`에 대상과 이유를 싣는다.
 
 ## 찾기와 읽기
 

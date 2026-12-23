@@ -361,6 +361,16 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
 - #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
 
+## 현황은 board로 (개발 중, 2026-12-23)
+
+사용자 결정(2026-12-23)이다. `orai board`를 새로 만들고 `orai status`에서 `미결`과 `작업`을 뺐다(`add-work-board`).
+
+- **2026-12-03 결정을 바꾼 이유**: 그때는 명령을 늘리지 않고 status에 더하기로 했다(`add-work-status-view`). 볼 것이 change 하나였기 때문이다. 그 뒤 미결 요청, 시한, job 대기, 끊긴 턴이 생겼고, 역할마다 되풀이되는 표로는 누가 누구를 기다리는지 보일 수 없다. 역할의 미결 수는 그 역할의 inbox와도 겹쳤다.
+- **모태와 비교**: AMQ의 `amq-board`도 상태 명령과 따로 있다. 다만 스냅샷 저장소, 동기화, 서비스, 로컬 정정을 둔다. Orai는 부를 때마다 원천을 읽고 저장하지 않는다.
+- **경계를 바꾼 것**: 0.7.0·0.8.0에서는 다른 역할의 메일함을 읽지 않기로 했다. board는 머리말과 판정한 상태만 읽어 보인다. 받음 처리, 제목, 본문은 그대로 막는다.
+- **결정 요청**: 지금까지 열린 요청에 들지 않아 답을 기다리는 결정이 어디에도 보이지 않았다. 질문·todo·검토 요청과 같이 센다.
+- **하지 않은 것**: 매 턴 현황을 넣는 hook(사용자 결정), 저장 상태, 다른 역할 요청의 제목·본문 표시.
+
 ## 0.15.4 핫픽스 (2026-12-19)
 
 - Codex 역할의 `Hook failed`: Pockets에서 0.15.3으로 `orai pm`을 재개하자 첫 턴에 Codex가 "Hook failed · hook exited with code 1"을 보였다. Codex 로그(`~/.codex/logs_2.sqlite`)에는 18:38:22 첫 턴 시작에 hook 한 번(`hook/started`·`hook/completed`)이 있고, Pockets의 SessionStart hook은 Orai 것뿐이다. pm 상태는 `starting`·`captured_at: null`로 남았다. TUI가 붙은 공유 daemon(pid 13965, 17:22:53 시작)은 0.15.1 `orai pm`(`--add-dir` 오류로 끝난 실행)이 띄운 것으로, 그 실행의 `ORAI_RUN_NONCE`를 들고 있었고 상태의 nonce와 달랐다(`ps -E`로 확인). hook은 daemon 안에서 그 환경으로 돌아 `stale launch hook; refusing identity capture`로 끝났다. 같은 입력을 다른 nonce로 넣어 재현했다. `pm.hook.json`은 12-13(0.12.0) 뒤로 갱신되지 않았다.

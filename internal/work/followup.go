@@ -165,6 +165,51 @@ func FollowUpDue(root mail.Root, from, id string) (time.Time, bool) {
 	return timer.Due, true
 }
 
+// Deadlines answers when requesters expect their answers, reading each requester's
+// inbox at most once and only when a timer is gone.
+type Deadlines struct {
+	root    mail.Root
+	notices map[string]map[string]time.Time // requester → request ID → due
+}
+
+func NewDeadlines(root mail.Root) *Deadlines {
+	return &Deadlines{root: root, notices: map[string]map[string]time.Time{}}
+}
+
+// Of is when from expects an answer to its request id: its follow-up timer, or, once
+// the timer became a notice (PromoteFollowUps removes it), that notice.
+func (d *Deadlines) Of(from, id string) (time.Time, bool) {
+	if due, ok := FollowUpDue(d.root, from, id); ok {
+		return due, true
+	}
+	if _, read := d.notices[from]; !read {
+		received, _, err := d.root.Mailbox(from)
+		if err != nil {
+			received = nil // no deadline known, as with an unreadable timer
+		}
+		d.Add(from, received)
+	}
+	due, ok := d.notices[from][id]
+	return due, ok
+}
+
+// Add takes the follow-up notices from what requester received, already read.
+func (d *Deadlines) Add(requester string, received []mail.Message) {
+	due := map[string]time.Time{}
+	for _, m := range received {
+		h := m.Header
+		if h.From != requester || !contains(h.Labels, FollowUpLabel) {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339Nano, h.Created); err == nil {
+			for _, id := range h.Refs {
+				due[id] = at
+			}
+		}
+	}
+	d.notices[requester] = due
+}
+
 // FollowUpLabel marks a follow-up notice (AMQ's label).
 const FollowUpLabel = "follow-up"
 

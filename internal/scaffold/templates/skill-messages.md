@@ -11,7 +11,7 @@
 | `question` | 답이 필요한 질문 | `answer` (`orai reply`가 고른다) |
 | `todo` | 일을 맡김 (`orai todo`) | `status`의 `상태: 완료` 또는 `상태: 반려` |
 | `review_request` | 검토 요청 (`orai review`) | `review_response`의 `판정:` |
-| `decision` | 리더에게 결정 요청 | 리더의 `reply`. 열린 요청 목록에는 나오지 않는다 |
+| `decision` | 리더에게 결정 요청. thread는 `decision/`로 시작한다 | 리더의 `decision` (`orai reply`가 고른다) |
 | `status`, `answer`, `review_response` | 회신 | 요청을 닫는다 |
 
 회신은 `orai reply`가 원본에 맞는 kind를 고른다. `--kind todo`나 `--kind question`을 단 회신은 새 요청으로 세어진다.

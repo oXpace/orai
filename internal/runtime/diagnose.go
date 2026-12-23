@@ -162,16 +162,16 @@ func Diagnose(p *project.Project) []doctor.Check {
 	return checks
 }
 
-// staleNotice is how long an announced message may stay unreceived before doctor calls
+// StaleNotice is how long an announced message may stay unreceived before doctor calls
 // the role degraded: the same mark AMQ's dialog hook warns at. A long turn can be
 // normal, so it is not a failure.
-const staleNotice = 10 * time.Minute
+const StaleNotice = 10 * time.Minute
 
 // deliveryCheck reports a running role whose notifications are not landing: a standby
-// channel alive beside the one that notifies, or a message announced over staleNotice
+// channel alive beside the one that notifies, or a message announced over StaleNotice
 // ago and still unreceived.
 func deliveryCheck(p *project.Project, role config.Role, detail map[string]any, now time.Time) (doctor.Check, bool) {
-	item := roleStatus(p, role, nil)
+	item := SessionState(p, role)
 	if !item.Running {
 		return doctor.Check{}, false
 	}
@@ -189,7 +189,7 @@ func deliveryCheck(p *project.Project, role config.Role, detail map[string]any, 
 				len(item.StandbyChannels), name, item.StandbyChannels),
 			fmt.Sprintf("Quit every Claude conversation of %s, then open it once with `orai %s`", name, name)).WithDetail(detail), true
 	}
-	if item.NotifiedPending > 0 && now.Sub(time.Unix(int64(item.OldestNotifiedAt), 0)) >= staleNotice {
+	if item.NotifiedPending > 0 && now.Sub(time.Unix(int64(item.OldestNotifiedAt), 0)) >= StaleNotice {
 		detail["notified_pending"], detail["oldest_notified_at"] = item.NotifiedPending, item.OldestNotifiedAt
 		minutes := int(now.Sub(time.Unix(int64(item.OldestNotifiedAt), 0)).Minutes())
 		return doctor.New("role."+name, doctor.Degraded,

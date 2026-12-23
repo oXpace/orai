@@ -767,15 +767,25 @@ func (r Root) Original(me, id string) (Message, error) {
 // Mailbox returns the handle's messages without changing anything: everything in its
 // inbox (unread and received) and everything it sent. Unreadable files are skipped.
 func (r Root) Mailbox(me string) (received, sent []Message, err error) {
-	for _, leaf := range []string{"inbox/new", "inbox/cur"} {
-		messages, err := r.messagesIn(r.box(me, leaf))
-		if err != nil {
-			return nil, nil, err
-		}
-		received = append(received, messages...)
-	}
-	sent, err = r.messagesIn(r.box(me, "outbox/sent"))
+	received, sent, _, err = r.MailboxCounted(me)
 	return received, sent, err
+}
+
+// MailboxCounted is Mailbox that also says how many files it skipped as unreadable.
+func (r Root) MailboxCounted(me string) (received, sent []Message, malformed int, err error) {
+	for _, leaf := range []string{"inbox/new", "inbox/cur", "outbox/sent"} {
+		messages, bad, err := r.readIn(r.box(me, leaf))
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		malformed += bad
+		if leaf == "outbox/sent" {
+			sent = messages
+		} else {
+			received = append(received, messages...)
+		}
+	}
+	return received, sent, malformed, nil
 }
 
 // DeliverOnce publishes msg into handle's inbox/new unless a message with its ID is

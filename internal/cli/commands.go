@@ -26,6 +26,7 @@ var commandTable = []commandDoc{
 	{"search", groupAgents, "Search the documents, your mailbox and the code graph at once", searchHelp},
 	{"read", groupAgents, "Print a file's lines or a received/sent message", readHelp},
 	{"msg", groupAgents, "Messages between roles (outside one add --as user); `orai msg inbox|send|reply` is the same", msgHelp},
+	{"board", groupAgents, "Where the work stands: open requests, what stalled, changes and jobs", boardHelp},
 	{"todo", groupAgents, "Hand work over; Orai writes the message format", todoHelp},
 	{"review", groupAgents, "Ask for a review and give the verdict", reviewHelp},
 	{"job", groupAgents, "Run a mise task as a job, one at a time per lane, and keep its result", jobHelp},

@@ -398,14 +398,29 @@ var closingLabels = map[string][]string{
 	"todo":           {"done", "merged", "closed", "wontfix"},
 	"review_request": {"done", "merged", "closed"},
 	"question":       {"done", "closed"},
+	"decision":       {"done", "closed"},
 }
 
-// RequestKinds are the kinds a reply is owed to.
-var RequestKinds = []string{"question", "todo", "review_request"}
+// RequestKinds are the kinds a reply is owed to. A decision is one only as IsRequest
+// says.
+var RequestKinds = []string{"question", "decision", "todo", "review_request"}
+
+// DecisionThread starts the thread of a request for a decision.
+const DecisionThread = "decision/"
+
+// IsRequest reports whether h asks its recipient for an answer. The answer to a request
+// for a decision is a decision on the same thread too (`orai reply` keeps the kind), and
+// so is a settle marker; both carry refs, which a request does not.
+func IsRequest(h mail.Header) bool {
+	if h.Kind == "decision" {
+		return strings.HasPrefix(h.Thread, DecisionThread) && len(h.Refs) == 0 && !contains(h.Labels, SettledThrough)
+	}
+	return contains(RequestKinds, h.Kind)
+}
 
 // Open lists the open requests in me's own mailbox: received ones (sent=false) or the
 // ones me sent. A request closes only with the answer it asks for: an answer to a
-// question; a verdict line to a review request in the format `orai review` writes (a
+// question; a decision or an answer to a request for a decision; a verdict line to a review request in the format `orai review` writes (a
 // review_response to a free-form one); a latest state line of 완료 or 반려 to a todo,
 // whatever the todo's own format (the line `orai todo done|reject` writes). Progress
 // (수락, 막힘) closes nothing and is shown as the status; a todo answered only by status
@@ -415,11 +430,16 @@ var RequestKinds = []string{"question", "todo", "review_request"}
 // on this computer (`orai inbox --close`) for this direction. No message is moved and
 // no other mailbox is read.
 func Open(root mail.Root, me string, sent bool, marks Marks) ([]Request, error) {
-	closed := marks.Closed
 	received, outgoing, err := root.Mailbox(me)
 	if err != nil {
 		return nil, err
 	}
+	return OpenIn(received, outgoing, me, sent, marks), nil
+}
+
+// OpenIn is Open over a mailbox already read: what me received and what me sent.
+func OpenIn(received, outgoing []mail.Message, me string, sent bool, marks Marks) []Request {
+	closed := marks.Closed
 	requests, answers, direction := received, outgoing, "received"
 	if sent {
 		requests, answers, direction = outgoing, received, "sent"
@@ -437,7 +457,7 @@ func Open(root mail.Root, me string, sent bool, marks Marks) ([]Request, error) 
 	open := []Request{}
 	for _, m := range requests {
 		h := m.Header
-		if !contains(RequestKinds, h.Kind) {
+		if !IsRequest(h) {
 			continue
 		}
 		toSelf := len(h.To) == 1 && h.To[0] == me && h.From == me
@@ -482,7 +502,7 @@ func Open(root mail.Root, me string, sent bool, marks Marks) ([]Request, error) 
 		}
 		return open[i].ID < open[j].ID
 	})
-	return open, nil
+	return open
 }
 
 // perRecipient lists who a sent request is judged for one by one: the recipients other
@@ -602,6 +622,12 @@ func requestStatus(m mail.Message, answers []mail.Message) (status string, close
 	case "question":
 		for _, a := range answers {
 			if a.Header.Kind == "answer" {
+				return Answered, true, at
+			}
+		}
+	case "decision":
+		for _, a := range answers {
+			if a.Header.Kind == "decision" || a.Header.Kind == "answer" {
 				return Answered, true, at
 			}
 		}
