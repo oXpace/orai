@@ -250,7 +250,7 @@ orai run <role>
 | `internal/config` | `orai.toml` schema 검증 |
 | `internal/state` | 원자적 저장, 역할 lock, 이전 상태 이력 |
 | `internal/mail` | AMQ 호환 메일함: 전송·답장·목록·수신·읽기, 변경 감시, 받은·보낸 메시지 검색과 보기, 보내는 본문의 비밀값 경고(경고만) |
-| `internal/work` | `orai todo`, `orai review`: 맡기기·회신·검토 요청·판정의 형식, 자기 메일함의 todo 목록 |
+| `internal/work` | `orai todo`, `orai review`: 맡기기·회신·검토 요청·판정의 형식, 자기 메일함의 todo 목록, 열린 요청 판정, 요청자의 시한(다른 메일함에서는 이것만 읽는다) |
 | `internal/board` | `orai board`: 열린 요청·멈춘 근거·change·job 모으기(읽기만) |
 | `internal/job` | `orai job`: mise task 실행, 레인별 실행 자리와 생존 잠금, 프로세스 그룹·취소, 제한 시간, 요청·시작 때의 코드 상태 해시, 요약 task, 자리를 넘기지 않는 detach와 자리를 쥔 프로세스 표시, 기록 |
 | `internal/runtime` | 실행·캡처·재개 검증, status, 프로젝트 진단 |

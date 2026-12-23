@@ -160,6 +160,25 @@ func TestBoardShowsWhoWaitsForWhom(t *testing.T) {
 	}
 }
 
+// 시나리오: 여럿에게 보낸 요청
+func TestBoardListsASharedRequestPerRecipient(t *testing.T) {
+	p, root := boardProject(t)
+	running(t, p, "dev", nil)
+	todo, err := root.Send("user", []string{"dev", "lead"}, "todo: ops\n\n조건", mail.SendOptions{Kind: "todo", Thread: "todo/ops"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, b := lookBoard(t); ids(b.Waiting) != todo.ID || b.Waiting[0].To != "dev" || ids(b.Stalled) != todo.ID || b.Stalled[0].To != "lead" {
+		t.Fatalf("both hold it: %+v", b)
+	}
+	if _, err := work.Answer(root, "lead", todo.ID, "done", "끝"); err != nil {
+		t.Fatal(err)
+	}
+	if _, b := lookBoard(t); ids(b.Waiting) != todo.ID || len(b.Stalled) != 0 {
+		t.Fatalf("lead closed its own: %+v", b)
+	}
+}
+
 // 시나리오: 볼 것이 없다
 func TestBoardWithNothingToShow(t *testing.T) {
 	boardProject(t)

@@ -815,7 +815,21 @@ func TestSessionContextsAnnounceOwedRequests(t *testing.T) {
 	if text := Kickoff(f.p, role, true); !strings.Contains(text, "답할 요청 2 (시한 지남 1)") {
 		t.Fatalf("overdue: %s", text)
 	}
+	// The requester's notice replaces the timer; the deadline stays past.
+	if n, err := work.PromoteFollowUps(root, "dev", Now()); n != 1 || err != nil {
+		t.Fatalf("promote: %d %v", n, err)
+	}
+	if text := Kickoff(f.p, role, true); !strings.Contains(text, "답할 요청 2 (시한 지남 1)") {
+		t.Fatalf("overdue after the notice: %s", text)
+	}
 	Now = saved
+
+	// 시나리오: 읽고 답하지 않은 결정 요청 (add-work-board)
+	root.Send("dev", []string{"lead"}, "질문: 어느 DB?", mail.SendOptions{Kind: "decision", Thread: "decision/db"})
+	root.Drain("lead", 0, false)
+	if text := RecoveryContext(f.p, role); !strings.Contains(text, "답할 요청 3") {
+		t.Fatalf("a decision asked for: %s", text)
+	}
 
 	// 시나리오: 메일함을 읽지 못한다
 	marks := filepath.Join(f.p.StateDir(), "open-requests", "lead.json")

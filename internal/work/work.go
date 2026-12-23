@@ -1,7 +1,7 @@
 // Package work writes the formats of handing work over and reviewing it, so agents give
 // only the content: kind, thread, first line and the state or verdict line come from
-// here. Messages stay AMQ schema 1 with the existing kinds; nothing reads another
-// role's mailbox.
+// here. Messages stay AMQ schema 1 with the existing kinds. Of another role's mailbox it
+// reads only a requester's deadlines (Deadlines): follow-up timers and notices.
 package work
 
 import (
