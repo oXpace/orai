@@ -12,7 +12,8 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
 4. 에이전트용 **메시지와 작업 액션** (`orai inbox|send|reply`, `orai todo`, `orai review`, `orai handoff`)
 5. 테스트·빌드를 프로젝트에 하나씩(레인을 두면 레인마다) 돌리고 결과를 나누는 **job** (`orai job run <mise task>`)
 6. 프로젝트 탐색 도구(shelf, CodeGraph)와 스펙 도구(OpenSpec)의 설정·진단·복구
-7. 위 항목의 **진단** (`doctor`, 메시지 하나를 따라가는 `trace`)
+7. 프로젝트의 일을 한 화면에 모으는 읽기 전용 **현황** (`orai board`)
+8. 위 항목의 **진단** (`doctor`, 메시지 하나를 따라가는 `trace`)
 
 소유권은 아래처럼 나뉜다. Orai는 다른 쪽의 책임을 다시 구현하지 않는다.
 
@@ -193,6 +194,10 @@ orai run <role>
 
 **follow-up.** `orai todo|review --follow-up`은 보낸 쪽 메일함 `follow-ups/<요청-ID>.json`에 AMQ와 같은 타이머를 둔다. 채널과 Codex notifier는 대기 ID를 읽기 직전에, `orai inbox`(목록과 `--all`)는 보이거나 받기 직전에 타이머 폴더를 본다. 시한 지난 타이머가 없으면 그것으로 끝이고(메시지를 파싱하지 않는다), 있을 때만 보낸 요청 판정(`orai inbox --open --sent`와 같다)을 읽어 열린 요청이면 label `follow-up`인 알림을 고정 ID로 `inbox/new`에 넣는다. 이미 같은 ID가 있으면 넣지 않으므로 두 프로세스가 같이 처리해도 알림은 하나다. 알림은 보통 메시지처럼 알린다(kind status라 `상태·답` 묶음이다). 보낸 쪽이 자기에게 넣은 알림은 그 요청의 답으로 세지 않는다.
 
+**현황 (`orai board`).** 저장 상태 없이 부를 때마다 원천을 읽는다: 모든 handle의 메일함과 닫기 표시, 역할 상태(`orai status`와 같은 판정), 역할 worktree의 `openspec list --json`, 실행 중이거나 하루 안에 바뀐 job 기록. 요청은 받은 쪽 기준으로 한 번만 세고 `orai inbox --open`과 같은 함수(`work.OpenIn`)로 판정한다. 다른 역할의 메일함을 읽는 명령이므로 경계를 둔다: 받음·닫기·보내기를 하지 않고, follow-up 타이머를 알림으로 바꾸지 않으며, 머리말 값과 판정한 상태만 옮긴다. 제목과 본문은 출력에 없고, 회신 본문의 `상태:` 줄은 Orai가 쓰는 값일 때만 보인다. 시한은 타이머에서, 타이머가 알림으로 바뀐 뒤에는 보낸 쪽 메일함의 그 알림에서 읽는다(세션 문구의 `시한 지남`도 같다).
+
+**결정 요청.** kind `decision`이고 thread가 `decision/`로 시작하며 `refs`가 없는 메시지다. 회신도 kind와 thread가 같으므로 `refs`로 가른다(`work.IsRequest`). 받은 쪽이 `refs`로 가리키는 `decision`이나 `answer`를 보내면 닫힌다.
+
 ## 탐색 도구 연동
 
 코어(세션·메시지)는 연동 없이도 동작한다. 연동이 실패하면 숨기지 않고 보고하며, 에이전트는 `rg`와 원문 읽기로 작업을 이어간다.
@@ -245,7 +250,8 @@ orai run <role>
 | `internal/config` | `orai.toml` schema 검증 |
 | `internal/state` | 원자적 저장, 역할 lock, 이전 상태 이력 |
 | `internal/mail` | AMQ 호환 메일함: 전송·답장·목록·수신·읽기, 변경 감시, 받은·보낸 메시지 검색과 보기, 보내는 본문의 비밀값 경고(경고만) |
-| `internal/work` | `orai todo`, `orai review`: 맡기기·회신·검토 요청·판정의 형식, 자기 메일함의 todo 목록 |
+| `internal/work` | `orai todo`, `orai review`: 맡기기·회신·검토 요청·판정의 형식, 자기 메일함의 todo 목록, 열린 요청 판정, 요청자의 시한(다른 메일함에서는 이것만 읽는다) |
+| `internal/board` | `orai board`: 열린 요청·멈춘 근거·change·job 모으기(읽기만) |
 | `internal/job` | `orai job`: mise task 실행, 레인별 실행 자리와 생존 잠금, 프로세스 그룹·취소, 제한 시간, 요청·시작 때의 코드 상태 해시, 요약 task, 자리를 넘기지 않는 detach와 자리를 쥔 프로세스 표시, 기록 |
 | `internal/runtime` | 실행·캡처·재개 검증, status, 프로젝트 진단 |
 | `internal/docowners` | `docs.stale`: `[docs.owners]`의 경로가 문서보다 나중에 바뀌었는지 git 기록으로 본다(읽기만) |

@@ -126,6 +126,7 @@ orai setup --preset manager-engineer           # manager(codex), engineer(claude
 orai manager                                   # 터미널 1
 orai engineer                                  # 터미널 2
 orai todo manager add-login --as user           # 리더가 change를 넘긴다 (형식은 Orai가 쓴다)
+orai board                                     # 답할 결정, 멈춘 일, change 진행, job
 orai inbox --as user                           # 검수 결과, decision 요청 목록 → orai inbox <ID> --as user로 연다
 orai reply <ID> --as user '결정: 선택지 B로 간다'
 ```
@@ -137,8 +138,9 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 문서·지난 메시지·코드에서 근거 찾기 | `orai search '<질문>'` → 결과의 `open:` 줄대로 `orai read` |
 | 역할 없이 한 역할에 일 맡기기 | `orai todo <역할> --name <이름> --as user '완료 조건'` |
 | 테스트·빌드를 겹치지 않게 돌리고 결과 나누기 | `orai job run <mise task>`, 받은 쪽은 `orai job show <job-ID>` |
+| 지금 누가 무엇을 기다리고 무엇이 멈췄는지 | `orai board` (답할 요청, 멈춘 것, change 진행, job) |
 | 내가 받고 보낸 todo의 상태 | `orai todo list` |
-| 새 메시지가 없어도 답할 요청이 남았는지 | 역할마다 수는 `orai status`의 `미결`(`검수 2 · 질문 1 · 작업 3`), 목록은 `orai inbox --open` (보낸 쪽은 `--open --sent`) |
+| 새 메시지가 없어도 답할 요청이 남았는지 | `orai inbox --open` (보낸 쪽은 `--open --sent`) |
 | 다른 경로로 끝낸 지난 요청 한 번에 닫기 | `orai inbox --close --before 14d --dry-run` 후 `--dry-run` 없이 |
 | 하루 계획을 여러 역할에 한 번에 맡기기 | `orai todo --batch plan.json` |
 | 같은 일을 여러 역할에 맡기고 누가 끝냈는지 보기 | `orai todo engineer,reviewer <change>` → `orai inbox --open --sent` |
@@ -156,7 +158,7 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 다음 job이 덮어쓰기 전에 JUnit XML 남기기 | `[jobs] collect = ["build/test-results/**/*.xml"]`, 요약 task는 `$ORAI_JOB_FILES`를 읽는다 |
 | 요청한 코드로만 돌리기 | `orai job run test --require-same-source` |
 | job 뒤에도 에뮬레이터·서버를 남겨 재사용하기 | task에서 `orai job detach -- <명령>` (그냥 띄우면 다음 job이 기다린다) |
-| 역할마다 진행 중인 change와 task 진행률 | `orai status` |
+| 역할마다 진행 중인 change와 task 진행률 | `orai board --changes` |
 | 역할을 더하기 | `orai setup --role reviewer=claude` |
 | 역할 이름 바꾸기·지우기 | `orai.toml`의 표를 고친 뒤 `orai role rename <옛> <새>`(메일함·대화·지침을 옮긴다) 또는 `orai role remove <이름>`(`.orai/archive`에 보관) |
 | 하위 세션이 만든 worktree에서 코드 찾기 | 그 안에서 `orai code init` (가장 가까운 그래프를 복사해 맞춘다). codegraph 도구에는 그 worktree를 `projectPath`로 넘긴다 |

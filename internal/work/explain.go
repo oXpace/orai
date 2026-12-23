@@ -121,8 +121,8 @@ func PlanSupersede(root mail.Root, me, oldID, newID, reason string, marks Marks)
 		sentByID[m.Header.ID] = m.Header
 	}
 	newer, ok := sentByID[newID]
-	if !ok || !contains(RequestKinds, newer.Kind) {
-		return Supersession{}, usagef("--superseded-by must name a request you sent (question, todo or review request)")
+	if !ok || !IsRequest(newer) {
+		return Supersession{}, usagef("--superseded-by must name a request you sent (question, request for a decision, todo or review request)")
 	}
 	if newID <= oldID {
 		return Supersession{}, usagef("--superseded-by must name a request sent after %s", mail.ShortID(oldID))
@@ -188,10 +188,15 @@ func Supersede(root mail.Root, me string, s Supersession) (mail.SendResult, erro
 // role fills in (AMQ prints "Close with:" the same way); "" for a message that is not a
 // request.
 func CloseWith(h mail.Header, body string) string {
+	if !IsRequest(h) {
+		return ""
+	}
 	id := mail.ShortID(h.ID)
 	switch h.Kind {
 	case "question":
 		return "orai reply " + id + " '<답>'"
+	case "decision":
+		return "orai reply " + id + " '<결정>'"
 	case "todo":
 		return "orai todo done " + id + " --file <보고> | orai todo reject " + id + " '<이유>'"
 	case "review_request":

@@ -977,6 +977,56 @@ func List(p *project.Project) ([]View, error) {
 	return views, nil
 }
 
+// Damaged is a job record that could not be read.
+type Damaged struct {
+	ID  string
+	Err error
+}
+
+// Recent returns the records of the jobs under way and of those written since then,
+// oldest first, without comparing code as List does. A job whose Orai died shows as
+// interrupted.
+func Recent(p *project.Project, since time.Time) ([]Record, []Damaged, error) {
+	entries, err := os.ReadDir(Dir(p)) // sorted by name, so by time
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var records []Record
+	var damaged []Damaged
+	for _, e := range entries {
+		id := e.Name()
+		if !e.IsDir() || !idPattern.MatchString(id) {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(recordDir(p, id), "job.json"))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // a job still writing its first record
+		}
+		if err == nil && info.ModTime().Before(since) && !held(aliveLock(p, id)) {
+			continue
+		}
+		r, err := Load(p, id)
+		if err != nil {
+			damaged = append(damaged, Damaged{id, err})
+			continue
+		}
+		if !Terminal(r.Status) && !held(aliveLock(p, id)) {
+			// It may have ended between the two looks: read it once more.
+			if again, err := Load(p, id); err == nil {
+				r = again
+			}
+			if !Terminal(r.Status) {
+				r.Status = Interrupted
+			}
+		}
+		records = append(records, *r)
+	}
+	return records, damaged, nil
+}
+
 // Short prints a duration the way it is typed: 60m, 90s, 1h30m.
 func Short(d time.Duration) string {
 	text := d.String()

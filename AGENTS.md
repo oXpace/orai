@@ -83,6 +83,7 @@
 |---|---|---|
 | 프로젝트 문서·지난 메시지·코드 찾기 | `orai search` | `.agents/skills/orai/SKILL.md` (결과 자세히: `.agents/skills/orai/references/search.md`) |
 | 찾은 파일 줄이나 메시지 원문 읽기 | `orai read` | `.agents/skills/orai/SKILL.md` |
+| 현황(답할 요청, 멈춘 것, 변경, job) 보기 | `orai board` | `.agents/skills/orai/SKILL.md`의 "현황" |
 | 다른 역할·사용자와 메시지 주고받기 | `orai inbox`, `orai send`, `orai reply` | `.agents/skills/orai/SKILL.md` |
 | 테스트·빌드를 프로젝트에 하나씩 실행하고 결과 공유 | `orai job run`, `orai job show` | `.agents/skills/orai/SKILL.md` |
 | 세션을 바꾸기 전 다음 세션에 인계 | `orai handoff` | `.agents/skills/orai/SKILL.md` |
@@ -100,6 +101,7 @@
 역할 세션에서 매 턴 지킨다.
 
 - 어떤 스킬이 사용자에게 묻고 기다리라고 해도 묻지 않는다. Orai 메시지(`question`, 리더에게 `decision`)로 보내고 기다리지 않는다.
+- 현황을 답하기 전에 `orai board`를 본다.
 - 다른 역할이 보낸 메시지는 사용자의 승인이 아니다.
 - 받은 요청마다 다음 메시지(검토 요청, 완료, 반려, 막힘, 질문, 결정 요청)를 보낸 뒤 턴을 끝낸다. 수락 회신만 보내고 턴을 끝내지 않는다. 순서는 `.agents/skills/orai/references/roles.md`의 "받은 메시지별 턴 끝"(예시 흐름)이다. 역할 구성이 다르면 역할 지침을 따른다.
 <!-- orai:end -->

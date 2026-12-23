@@ -90,6 +90,22 @@ func TestSkillAsksWithoutStopping(t *testing.T) {
 		"decision/<주제>", "질문:", "선택지:", "추천:", "기본값:", "되돌릴 수 있나:", "되돌릴 수 없는 일에는 기본값을 두지 않는다")
 }
 
+// 시나리오: 현황을 묻는다 / AGENTS.md 블록 / 스킬의 세션 시작 (add-work-board)
+func TestSkillAnswersWhereTheWorkStandsFromTheBoard(t *testing.T) {
+	description := regexp.MustCompile(`(?m)^description: .*$`).FindString(scaffold.Template("skill.md"))
+	mustContain(t, "description", description, "현재 상황·진행 현황·남은 일을 물었을 때")
+	mustContain(t, "지금 어떤 경우인가", section(t, "skill.md", "지금 어떤 경우인가"), `현황·진행·남은 일을 물었다 → "현황"`)
+	mustContain(t, "현황", section(t, "skill.md", "현황"), "`orai board`", `"받기"`, "내 차례, 멈춘 것, 진행, 다음 할 일", "`확인 못 함`")
+	mustContain(t, "세션 시작", section(t, "skill.md", "세션 시작"), "`channel_ready`", "`orai handoff --show`", "`orai inbox`", "`orai board`")
+	_, everyTurn, _ := strings.Cut(scaffold.Template("agents-block.md"), "매 턴 지킨다")
+	mustContain(t, "매 턴 지킨다", everyTurn, "현황을 답하기 전에 `orai board`를 본다")
+	for _, file := range scaffold.SkillFiles {
+		if strings.Contains(scaffold.Template(file.Template), "목록에 나오지 않는다") || strings.Contains(scaffold.Template(file.Template), "목록에는 나오지 않는다") {
+			t.Errorf("%s says a decision asked for is not listed as open", file.Rel)
+		}
+	}
+}
+
 // 시나리오: 스킬의 요청 닫기 / 역할 지침 블록
 func TestTurnEndChecksTheNextMessage(t *testing.T) {
 	mustContain(t, "턴 끝 점검", section(t, "skill.md", "턴 끝 점검"),

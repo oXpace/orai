@@ -217,54 +217,28 @@ func sourceContext(p *project.Project, role config.Role, source string) string {
 // --open's judgment, this computer's marks included) and how many of them are past the
 // requester's follow-up deadline (AMQ's owed clock, #2077, #2338). It receives nothing.
 func owedCount(p *project.Project, role string) (owed, late int, err error) {
-	counts, err := openRequests(p, role)
+	root := mail.Root(p.MailRoot())
+	closed, err := ClosedRequests(p, role)
 	if err != nil {
 		return 0, 0, err
 	}
-	return counts.ReviewRequest + counts.Question + counts.Todo, counts.Late, nil
-}
-
-// OpenRequests are the requests a role received and has not closed, by kind, and how
-// many of them are past the requester's follow-up deadline.
-type OpenRequests struct {
-	ReviewRequest int `json:"review_request"`
-	Question      int `json:"question"`
-	Todo          int `json:"todo"`
-	Late          int `json:"late"`
-}
-
-// openRequests counts as orai inbox --open does for the role (received only, this
-// computer's close marks included). It reads headers and receives nothing; a mailbox not
-// created yet owes nothing.
-func openRequests(p *project.Project, role string) (OpenRequests, error) {
-	var counts OpenRequests
-	root := mail.Root(p.MailRoot())
-	closed, err := work.LoadClosed(filepath.Join(p.StateDir(), "open-requests", role+".json"))
-	if err != nil {
-		return counts, err
-	}
-	if !root.Initialized() {
-		return counts, nil
-	}
 	open, err := work.Open(root, role, false, work.Marks{Closed: closed})
 	if err != nil {
-		return counts, err
+		return 0, 0, err
 	}
-	now := Now()
+	now, deadlines := Now(), work.NewDeadlines(root)
 	for _, r := range open {
-		switch r.Kind {
-		case "review_request":
-			counts.ReviewRequest++
-		case "question":
-			counts.Question++
-		case "todo":
-			counts.Todo++
-		}
-		if due, ok := work.FollowUpDue(root, r.With, r.ID); ok && now.After(due) {
-			counts.Late++
+		if due, ok := deadlines.Of(r.With, r.ID); ok && now.After(due) {
+			late++
 		}
 	}
-	return counts, nil
+	return len(open), late, nil
+}
+
+// ClosedRequests are the received requests handle marked handled on this computer
+// (`orai inbox --close`).
+func ClosedRequests(p *project.Project, handle string) (map[string]bool, error) {
+	return work.LoadClosed(filepath.Join(p.StateDir(), "open-requests", handle+".json"))
 }
 
 // Now is the clock of the session contexts; tests replace it.
@@ -916,11 +890,6 @@ type RoleStatus struct {
 	// AutoSync is how this role's host takes part in keeping the QMD index in step:
 	// "looking", "standing by", "off"; absent where QMD is not used.
 	AutoSync string `json:"autosync,omitempty"`
-	// Changes are the OpenSpec changes in progress in the role's worktree, as OpenSpec
-	// counts their tasks there; absent where OpenSpec is not used. ChangesError says why
-	// they could not be read (never shown as an empty list).
-	Changes      *[]openspec.Change `json:"changes,omitempty"`
-	ChangesError string             `json:"changes_error,omitempty"`
 	// NotifiedPending counts the unread messages this run's notifier announced, and
 	// OldestNotifiedAt is when the oldest of them was first announced (Unix seconds).
 	// That Orai sent a notification says nothing about whether the conversation showed
@@ -933,14 +902,13 @@ type RoleStatus struct {
 	NotifiedPending  int         `json:"notified_pending,omitempty"`
 	OldestNotifiedAt float64     `json:"oldest_notified_at,omitempty"`
 	StandbyChannels  []int       `json:"standby_channels,omitempty"`
-	// OpenRequests are the requests the role received and has not closed (orai inbox
-	// --open); absent when they could not be counted, with OpenRequestsError saying why.
-	OpenRequests      *OpenRequests `json:"open_requests,omitempty"`
-	OpenRequestsError string        `json:"open_requests_error,omitempty"`
 	// TurnCut is how the current session's last turn was cut (Claude roles; absent once a
 	// later turn ends normally).
 	TurnCut *TurnCut `json:"turn_cut,omitempty"`
 
+	// Unreceived are the unread messages NotifiedPending counts, by ID, with when each was
+	// first announced. Not in the JSON.
+	Unreceived map[string]time.Time `json:"-"`
 	// Whether the delivery record, and so LastError, is of the current run. Not in the JSON.
 	deliveryOfThisRun bool
 }
@@ -954,9 +922,8 @@ var ProcessStopped = func(pid int) bool {
 
 func Status(p *project.Project, out io.Writer) error {
 	result := []RoleStatus{}
-	work := progressCache{}
 	for _, name := range p.Config.RoleNames() {
-		result = append(result, roleStatus(p, p.Config.Roles[name], work))
+		result = append(result, roleStatus(p, p.Config.Roles[name], true))
 	}
 	data, _ := json.MarshalIndent(result, "", "  ")
 	_, err := fmt.Fprintln(out, string(data))
@@ -969,41 +936,15 @@ func StatusOf(p *project.Project, name string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	data, _ := json.MarshalIndent([]RoleStatus{roleStatus(p, role, progressCache{})}, "", "  ")
+	data, _ := json.MarshalIndent([]RoleStatus{roleStatus(p, role, true)}, "", "  ")
 	_, err = fmt.Fprintln(out, string(data))
 	return err
 }
 
-// progressCache keeps one `openspec list` result per worktree for a status run, so
-// roles sharing a folder run it once.
-type progressCache map[string]progress
+// SessionState is the role's status without its guide, which takes Git to compare.
+func SessionState(p *project.Project, role config.Role) RoleStatus { return roleStatus(p, role, false) }
 
-type progress struct {
-	changes []openspec.Change
-	ok      bool
-	err     error
-}
-
-func (c progressCache) of(p *project.Project, role config.Role) progress {
-	if c == nil {
-		return progress{}
-	}
-	dir := filepath.Join(p.Root, role.Worktree)
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = resolved
-	}
-	if got, seen := c[dir]; seen {
-		return got
-	}
-	var got progress
-	got.changes, got.ok, got.err = openspec.Progress(p.Config.OpenSpec, dir)
-	if c != nil {
-		c[dir] = got
-	}
-	return got
-}
-
-func roleStatus(p *project.Project, role config.Role, work progressCache) RoleStatus {
+func roleStatus(p *project.Project, role config.Role, guide bool) RoleStatus {
 	name := role.Name
 	files := p.RoleFiles(name)
 	current, _ := state.ReadJSON(files.State())
@@ -1023,20 +964,16 @@ func roleStatus(p *project.Project, role config.Role, work progressCache) RoleSt
 		item.MailError = err.Error()
 	}
 	item.Pending = pending
-	// A nil cache (doctor) needs only the delivery state, not the whole mailbox.
-	if work != nil {
-		if counts, err := openRequests(p, name); err != nil {
-			item.OpenRequestsError = err.Error()
-		} else {
-			item.OpenRequests = &counts
-		}
-	}
 	if active && item.deliveryOfThisRun && root.Initialized() {
 		notified, _ := delivery["notified"].(map[string]any)
 		if ids, err := root.Pending(name); err == nil && len(notified) > 0 {
 			for _, id := range ids {
 				if at, ok := notified[id].(float64); ok {
 					item.NotifiedPending++
+					if item.Unreceived == nil {
+						item.Unreceived = map[string]time.Time{}
+					}
+					item.Unreceived[id] = time.Unix(int64(at), 0)
 					if item.OldestNotifiedAt == 0 || at < item.OldestNotifiedAt {
 						item.OldestNotifiedAt = at
 					}
@@ -1059,18 +996,9 @@ func roleStatus(p *project.Project, role config.Role, work progressCache) RoleSt
 	if run := lastHookRun(p, name); run.Valid && role.Provider == "codex" {
 		item.LastHookRun = &run.At
 	}
-	if role.Guide != "" && work != nil {
+	if role.Guide != "" && guide {
 		d := guideDrift(p.Root, role.Guide)
 		item.Guide = &d
-	}
-	// A nil cache leaves OpenSpec out (doctor needs only the delivery state).
-	if got := work.of(p, role); work != nil && got.ok {
-		if got.err != nil {
-			item.ChangesError = got.err.Error()
-		} else {
-			changes := got.changes
-			item.Changes = &changes
-		}
 	}
 	return item
 }

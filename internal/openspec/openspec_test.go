@@ -238,7 +238,7 @@ func fakeList(t *testing.T, listing string, fail bool) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-// Scenario: 병합 전 진행 — finished changes are left out; the rest keep OpenSpec's counts.
+// Scenario: 병합 전 진행 — every active change with OpenSpec's counts, finished ones marked.
 func TestProgressListsChangesInProgress(t *testing.T) {
 	p := writeProject(t, declared)
 	if _, ok, err := openspec.Progress(p.Config.OpenSpec, p.Root); ok || err != nil {
@@ -250,7 +250,8 @@ func TestProgressListsChangesInProgress(t *testing.T) {
 	fakeList(t, `{"changes":[{"name":"add-x","completedTasks":2,"totalTasks":5,"status":"in-progress"},
 {"name":"done-y","completedTasks":3,"totalTasks":3,"status":"complete"}]}`, false)
 	changes, ok, err := openspec.Progress(p.Config.OpenSpec, p.Root)
-	if !ok || err != nil || len(changes) != 1 || changes[0] != (openspec.Change{Name: "add-x", Completed: 2, Total: 5}) {
+	if !ok || err != nil || len(changes) != 2 || changes[0] != (openspec.Change{Name: "add-x", Completed: 2, Total: 5}) ||
+		changes[1] != (openspec.Change{Name: "done-y", Completed: 3, Total: 3, Complete: true}) {
 		t.Fatalf("changes %+v ok %v err %v", changes, ok, err)
 	}
 	if _, ok, _ := openspec.Progress(nil, p.Root); ok {

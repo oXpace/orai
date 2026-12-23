@@ -85,14 +85,19 @@ func (r Root) Search(me, query string, limit int) (SearchResult, error) {
 // messagesIn parses every message file in dir; a missing dir is empty, and a file that
 // vanishes mid-read (received concurrently) or cannot be parsed is skipped.
 func (r Root) messagesIn(dir string) ([]Message, error) {
+	messages, _, err := r.readIn(dir)
+	return messages, err
+}
+
+// readIn is messagesIn that also counts the files it could not parse.
+func (r Root) readIn(dir string) (messages []Message, malformed int, err error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, 0, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var messages []Message
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() || !strings.HasSuffix(entry.Name(), ".md") {
 			continue
@@ -100,15 +105,19 @@ func (r Root) messagesIn(dir string) ([]Message, error) {
 		path := filepath.Join(dir, entry.Name())
 		msg, err := readMessage(path)
 		var bad *MalformedError
-		if errors.Is(err, fs.ErrNotExist) || errors.As(err, &bad) {
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if errors.As(err, &bad) {
+			malformed++
 			continue // one unreadable file must not stop the search; a drain dead-letters it
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return nil, 0, fmt.Errorf("%s: %w", path, err)
 		}
 		messages = append(messages, msg)
 	}
-	return messages, nil
+	return messages, malformed, nil
 }
 
 // Shown is a message displayed by Show, with where it lives in the mailbox.

@@ -257,19 +257,20 @@ func undeclared(root string) bool {
 	return err == nil && info.IsDir()
 }
 
-// Change is a change still in progress in one checkout and how many of its tasks are
-// checked there.
+// Change is an active (not archived) change in one checkout and how many of its tasks
+// are checked there. Complete is OpenSpec's judgment that all of them are.
 type Change struct {
 	Name      string `json:"name"`
 	Completed int    `json:"completed"`
 	Total     int    `json:"total"`
+	Complete  bool   `json:"complete,omitempty"`
 }
 
 // progressTimeout bounds one `openspec list --json`, so a slow checkout cannot hold up
-// `orai status`.
+// `orai board`.
 var progressTimeout = 5 * time.Second
 
-// Progress lists the changes in progress in dir, as `openspec list --json` run there
+// Progress lists the active changes in dir, as `openspec list --json` run there
 // judges them (OpenSpec owns the task format; Orai parses no YAML or tasks.md). ok is
 // false when there is nothing to report: OpenSpec is not declared or dir has no
 // openspec folder. A failure is an error, never an empty list.
@@ -301,10 +302,7 @@ func Progress(cfg *config.OpenSpec, dir string) (changes []Change, ok bool, err 
 	}
 	changes = []Change{}
 	for _, c := range listed.Changes {
-		if c.Status == "complete" {
-			continue
-		}
-		changes = append(changes, Change{Name: c.Name, Completed: c.Completed, Total: c.Total})
+		changes = append(changes, Change{Name: c.Name, Completed: c.Completed, Total: c.Total, Complete: c.Status == "complete"})
 	}
 	return changes, true, nil
 }

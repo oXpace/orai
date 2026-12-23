@@ -977,13 +977,13 @@ func request(root mail.Root, me, id string, sent bool) (string, error) {
 	var found []string
 	for _, m := range outgoing {
 		h := m.Header
-		if (h.ID == id || mail.ShortID(h.ID) == id) && contains(work.RequestKinds, h.Kind) {
+		if (h.ID == id || mail.ShortID(h.ID) == id) && work.IsRequest(h) {
 			found = append(found, h.ID)
 		}
 	}
 	switch len(found) {
 	case 0:
-		return "", fmt.Errorf("no request %s among the ones you sent (question, todo, review_request)", id)
+		return "", fmt.Errorf("no request %s among the ones you sent (question, decision, todo, review_request)", id)
 	case 1:
 		return found[0], nil
 	}
@@ -997,8 +997,8 @@ func receivedRequest(root mail.Root, me, id string) (string, error) {
 		return "", fmt.Errorf("no message %s in your inbox: %w", id, err)
 	}
 	h := msg.Header
-	if h.From == me || !contains(work.RequestKinds, h.Kind) {
-		return "", usagef("message %s is not a request you received (question, todo, review_request)", id)
+	if h.From == me || !work.IsRequest(h) {
+		return "", usagef("message %s is not a request you received (question, decision, todo, review_request)", id)
 	}
 	return h.ID, nil
 }
