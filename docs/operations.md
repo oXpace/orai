@@ -57,6 +57,7 @@ git add -A && git commit -m "Update Orai"
 | `orai status --json`을 읽는 스크립트 | `open_requests`, `open_requests_error`, `changes`, `changes_error`가 없어졌다. `orai board --json`의 `mine`·`stalled`·`waiting`, `changes`, `unknown`을 읽는다 |
 | 이름이 `board`인 역할 | 예약어가 됐다. `orai.toml`(또는 `orai.local.toml`)에서 이름을 바꾸고 `orai role rename board <새 이름>` |
 | 지난 결정 요청 | thread가 `decision/`로 시작하는 `decision`도 답할 때까지 `orai inbox --open`에 나온다. `orai reply`가 아닌 새 메시지로 답해 남은 것은 `orai inbox --close --kind decision --before 14d --dry-run`으로 본 뒤 `--dry-run` 없이 닫는다 |
+| `decision/` thread에 공지로 보내던 `decision` | 답할 요청으로 센다. 공지는 `--kind status`로 보낸다 |
 | 생성 스킬·AGENTS.md 블록 | `orai upgrade`가 이어서 실행하는 `orai setup`이 갱신한다. 커밋하고 실행 중인 역할을 다시 연다 |
 
 ### 0.15.3 → 0.15.4

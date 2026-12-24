@@ -401,7 +401,7 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 
 | 범위 | 종류 | 결과 |
 |---|---|---|
-| `mise run check` | fake·fixture | `TestInteroperatesWithRealAMQ`만 실패, 나머지 통과. 설치된 `amq`가 에이전트 세션 안의 쓰기를 거부했다(`owner-proof writes require an unpinned owner terminal outside an agent session`). 0.15.4의 trunk에서도 같았다. CI에서 확인한다 |
+| `mise run check` | fake·fixture | `TestInteroperatesWithRealAMQ`만 실패, 나머지 통과. 설치된 `amq`가 에이전트 세션 안의 쓰기를 거부했다(`owner-proof writes require an unpinned owner terminal outside an agent session`). 0.15.4의 trunk에서도 같았다. 같은 코드의 PR #187 CI는 macOS(실제 AMQ)와 Ubuntu 모두 통과했다 |
 | board의 묶음, 멈춘 까닭, 닫기, 여러 수신자, 읽지 못한 것 | fake·fixture(`board_test.go`, `decision_test.go`) | 통과 |
 | 빌드한 `orai board` | 임시 프로젝트·임시 HOME, 실제 OpenSpec과 mise, 시작하지 않은 역할 셋 | 내 차례·멈춘 것·변경·job이 나오고, 실행 앞뒤로 메일함과 `.orai`(실행 중이던 job 기록 제외)의 파일이 같으며, 글과 JSON에 메시지 본문이 없다. 시한은 알림 앞뒤 모두 `시한 지남`, 결정 요청은 `orai reply` 뒤 닫힘 |
 
