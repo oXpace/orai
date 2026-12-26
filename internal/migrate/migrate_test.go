@@ -119,12 +119,14 @@ func TestALeftoverShelfRegistrationIsOwnedByItsCheck(t *testing.T) {
 	}
 }
 
-// A role named with a word a later version reserves (0.11.0: trace) is reported with its version.
-func TestARoleNamedTraceIsAReservedNameLeftover(t *testing.T) {
-	root := newProject(t, builtinToml+"\n[roles.trace]\nprovider = \"codex\"\n")
-	l, ok := ids(Find(root))["role-name-reserved"]
-	if !ok || l.Owner != "project" || !strings.Contains(l.Since, "0.11.0") || !strings.Contains(l.Summary, "trace") {
-		t.Fatalf("found %+v", l)
+// A role named with a word a later version reserves is reported with its version.
+func TestARoleNamedAReservedWordIsALeftover(t *testing.T) {
+	for name, since := range map[string]string{"trace": "0.11.0", "board": "0.16.0"} {
+		root := newProject(t, builtinToml+"\n[roles."+name+"]\nprovider = \"codex\"\n")
+		l, ok := ids(Find(root))["role-name-reserved"]
+		if !ok || l.Owner != "project" || !strings.Contains(l.Since, since) || !strings.Contains(l.Summary, name) {
+			t.Fatalf("%s: found %+v", name, l)
+		}
 	}
 }
 

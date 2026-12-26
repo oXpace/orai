@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change detect-stale-docs. Update Purpose after archive.
+코드가 바뀌었는데 그것을 설명하는 문서가 그대로 남은 것을, 프로젝트가 적은 경로와 문서의 대응표로 doctor가 찾아 알린다.
 
 ## Requirements
 

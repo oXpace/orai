@@ -459,11 +459,11 @@ Codex 역할을 실행할 때 Orai는 deprecated 옵션(`-c`, `--config`)을 쓰
 - **THEN** 받은편지함 줄에 `답할 요청 확인 못 함`이 있다
 
 ### Requirement: 스킬이 세션 시작 절차를 소유한다
-생성된 Orai 스킬은 "세션 시작" 절에서 새 대화의 지침 읽기, 역할 지침의 "세션 시작"과 Claude 역할의 `channel_ready`, 인계 읽기(`orai handoff`), `orai inbox`와 `orai inbox --open`을 안내해야 한다(SHALL).
+생성된 Orai 스킬은 "세션 시작" 절에서 새 대화의 지침 읽기, 역할 지침의 "세션 시작"과 Claude 역할의 `channel_ready`, 인계 읽기(`orai handoff`), `orai inbox`와 `orai board`를 안내해야 한다(SHALL).
 
 #### Scenario: 스킬의 세션 시작
 - **WHEN** 생성된 `SKILL.md`의 "세션 시작" 절을 읽는다
-- **THEN** 지침 읽기, `channel_ready`, `orai handoff --show`, `orai inbox`, `orai inbox --open`이 있다
+- **THEN** 지침 읽기, `channel_ready`, `orai handoff --show`, `orai inbox`, `orai board`가 있다
 
 ### Requirement: 역할 세션은 역할 mise 환경을 받는다
 `orai <역할>`은 mise가 있으면 provider 환경의 `MISE_ENV`를 호출 셸의 목록(역할 이름은 뺌)과 역할 이름으로 다시 쓰고, 역할 작업 폴더의 `mise env --json` 값을 넣어야 한다(SHALL). `ORAI_*`·`AM_*`·`AMQ_*`는 Orai 값이 이겨야 한다(MUST). mise가 환경을 읽지 못하면(신뢰 없음 등) 경고와 함께 역할을 시작한다. Claude 역할의 SessionStart hook은 `$CLAUDE_ENV_FILE`에 `eval "$(mise hook-env -s bash)"`를 한 번 적어야 한다(SHALL).
