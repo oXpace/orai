@@ -102,9 +102,10 @@ memory, in orai.local.toml (this computer):
   [jobs.budget]
   memory = "12GiB"             # jobs that declare memory start only while the running
                                # ones' sum and theirs fit; a task asking more fails at once
-  pause_on_memory_pressure = true   # and only while the system reports no memory
-                               # pressure (macOS warn or critical; Linux PSI some avg10
-                               # from 10%). Running jobs are never stopped
+  pause_on_memory_pressure = true   # and wait under system memory pressure: at warn
+                               # (macOS 2; Linux PSI some avg10 from 10%) while another
+                               # job of this project reserves memory, at critical (macOS
+                               # 4; PSI from 40%) always. Running jobs are never stopped
 `
 
 func runJob(argv []string, stdout, stderr io.Writer) (int, error) {

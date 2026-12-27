@@ -638,8 +638,8 @@ pause_on_memory_pressure = true
 
 - `memory`를 적은 task는 자리와 자원을 모두 잡은 뒤, 실행 중인 job들의 `memory` 합과 자기 것이 예산 안일 때만 시작한다. 아니면 잡은 것을 모두 놓고 기다린다(`waiting_reason` `budget`, `waiting_on.detail`에 합계). 판정과 예약은 자리를 잡는 짧은 잠금 안에서 한다. 예약은 그 job의 Orai가 살아 있는 동안만 센다(강제 종료된 runner의 예약은 사라진다).
 - 한 task의 `memory`가 예산보다 크면 기다리지 않고 바로 `error`로 끝난다.
-- `pause_on_memory_pressure`: 시스템이 메모리 압력(macOS 경고·위험, Linux PSI)을 알리는 동안 `memory`를 적은 job은 시작하지 않고(`pressure`), 정상으로 돌아오면 이어서 시작한다. 읽지 못하는 환경에서는 예산만 쓴다. 근거와 값은 [호환성](compatibility.md#메모리-압력-job).
-- `memory`를 적지 않은 task는 예산과 압력에 묶이지 않는다. 실행 중인 job은 예산이나 압력 때문에 끝내지 않는다. `memory`는 예약에만 쓰는 예상값이고 실제 사용량을 재지 않는다.
+- `pause_on_memory_pressure`: 시스템이 메모리 압력(macOS 경고·위험, Linux PSI)을 알리는 동안 `memory`를 적은 job을 미룬다(`pressure`). 경고(`warn`)에서는 `memory`를 예약한 다른 job이 실행 중일 때만 기다리고, 혼자면 바로 시작한다. 위험(`critical`)에서는 혼자여도 기다린다. `waiting:` 줄에 단계, 요청량, 예약량, 예산이 나온다. "혼자"는 이 프로젝트의 job만 본다. 압력은 컴퓨터 전체의 값이므로 두 프로젝트의 job이 경고 중에 함께 시작할 수 있다. 읽지 못하는 환경에서는 예산만 쓴다. 근거와 값은 [호환성](compatibility.md#메모리-압력-job).
+- `memory`를 적지 않은 task는 예산과 압력에 묶이지 않는다. 파일 전송 같은 가벼운 task에는 적지 않는다. 실행 중인 job은 예산이나 압력 때문에 끝내지 않는다. `memory`는 예약에만 쓰는 예상값이고 실제 사용량을 재지 않는다.
 
 **잠금이 따라가는 범위.** 실행·자원 자리는 task가 물려받은 파일 핸들로 유지된다. 그래서 다음을 지킨다.
 

@@ -75,34 +75,52 @@ func TestMemoryBudgetHoldsBackNewJobs(t *testing.T) {
 	}
 }
 
-// 시나리오: 메모리 압력에 따른 보류와 재개 (가짜 입력) / 읽지 못하면 예산만
+// 시나리오: 경고 중 단독 job / 경고 중 다른 예약이 있다 / 위험 단계 (가짜 입력) / 읽지 못하면 예산만
 func TestMemoryPressureHoldsAndResumes(t *testing.T) {
 	l := budgetLab(t, 0, true)
 	var level atomic.Int32
 	level.Store(2)
 	fakePressure(t, &level)
-	l.task(t, "big", "true")
+	path, open := gate(t)
+	l.task(t, "big", waitScript(path))
+	l.task(t, "big2", "true")
 	l.task(t, "small", "true")
+	pressed := func(detail string) func() bool {
+		return func() bool {
+			v, ok := viewOf(t, l, "big2", Waiting)
+			return ok && v.WaitingReason == WaitPressure && v.WaitingOn.Detail == detail
+		}
+	}
+	// Warn: alone it starts, beside another reservation it waits for that job's end.
 	big := l.start(t, l.p.Root, "big", Options{})
-	until(t, "the job to wait on pressure", func() bool {
-		v, ok := viewOf(t, l, "big", Waiting)
-		return ok && v.WaitingReason == WaitPressure && v.WaitingOn.Detail == "system memory pressure level 2"
-	})
+	until(t, "the only job to run under a warning", func() bool { return count(l, Running) == 1 })
+	big2 := l.start(t, l.p.Root, "big2", Options{})
+	until(t, "the second to wait on pressure", pressed("system memory pressure warn (level 2), 8GiB asked, 8GiB reserved by running jobs, no budget set"))
 	if r, _, err := l.run(t, "small", Options{WaitTimeout: 5 * time.Second}); err != nil || r.Status != Passed {
 		t.Fatalf("small under pressure: %+v %v", r, err)
 	}
-	level.Store(1)
-	if got := <-big; got.r.Status != Passed || !strings.Contains(got.out, "waiting: system memory pressure level 2") {
-		t.Fatalf("big: %+v %q", got.r, got.out)
+	open()
+	<-big
+	if got := <-big2; got.r.Status != Passed || !strings.Contains(got.out, "waiting: system memory pressure warn (level 2)") {
+		t.Fatalf("big2: %+v %q", got.r, got.out)
+	}
+	// Critical: even alone it waits, and starts once that is over.
+	l.p.Config.Jobs.Budget.Memory = 12 << 30
+	level.Store(4)
+	big2 = l.start(t, l.p.Root, "big2", Options{})
+	until(t, "the job to wait on critical pressure", pressed("system memory pressure critical (level 4), 8GiB asked, 0B of 12GiB reserved by running jobs"))
+	level.Store(2)
+	if got := <-big2; got.r.Status != Passed {
+		t.Fatalf("after critical: %+v", got.r)
 	}
 	level.Store(0) // cannot be read: the budget alone decides
-	if r, _, err := l.run(t, "big", Options{WaitTimeout: 5 * time.Second}); err != nil || r.Status != Passed {
+	if r, _, err := l.run(t, "big2", Options{WaitTimeout: 5 * time.Second}); err != nil || r.Status != Passed {
 		t.Fatalf("unknown pressure: %+v %v", r, err)
 	}
 	// Off unless asked for.
 	l.p.Config.Jobs.Budget.PauseOnPressure = false
 	level.Store(4)
-	if r, _, err := l.run(t, "big", Options{WaitTimeout: 5 * time.Second}); err != nil || r.Status != Passed {
+	if r, _, err := l.run(t, "big2", Options{WaitTimeout: 5 * time.Second}); err != nil || r.Status != Passed {
 		t.Fatalf("pause off: %+v %v", r, err)
 	}
 }

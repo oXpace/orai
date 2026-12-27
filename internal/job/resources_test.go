@@ -271,7 +271,7 @@ func TestNoYieldToAJobNotWaitingOnAResource(t *testing.T) {
 		Budget:     config.Budget{PauseOnPressure: true},
 	})
 	var level atomic.Int32
-	level.Store(2)
+	level.Store(4) // critical: heavy waits though no other job reserves memory
 	fakePressure(t, &level)
 	path, open := gate(t)
 	l.task(t, "install", waitScript(path))

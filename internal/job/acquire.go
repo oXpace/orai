@@ -26,8 +26,12 @@ const (
 )
 
 // PausePressure is the system memory pressure level from which jobs that declare memory
-// wait (macOS's warn; see systemPressure).
-const PausePressure = 2
+// wait (macOS's warn; see systemPressure). Below critical, one runs alone: the pause is
+// there to keep jobs from piling up, and a long warning would hold back a single build.
+const (
+	PausePressure    = 2
+	CriticalPressure = 4
+)
 
 // MemoryPressure reads the system memory pressure: 1 normal, 2 warn, 4 critical; ok is
 // false where it cannot be read. Tests replace it.
@@ -41,7 +45,7 @@ type WaitingOn struct {
 	Job      string `json:"job,omitempty"`
 	PID      int    `json:"pid,omitempty"`
 	Command  string `json:"command,omitempty"`
-	// Detail is the memory sums for budget, the pressure level for pressure, and else why
+	// Detail is the memory sums for budget, the pressure level and the sums for pressure, and else why
 	// the holding process is not known.
 	Detail string `json:"detail,omitempty"`
 }
@@ -214,8 +218,9 @@ func attempt(p *project.Project, r *Record, groups []*group) (*blocker, error) {
 		if used := memoryInUse(p, r.ID); budget.Memory > 0 && used+r.Memory > budget.Memory {
 			b = &blocker{reason: WaitBudget, detail: fmt.Sprintf("%s asked, %s of %s reserved by running jobs",
 				Size(r.Memory), Size(used), Size(budget.Memory))}
-		} else if level, ok := MemoryPressure(); budget.PauseOnPressure && ok && level >= PausePressure {
-			b = &blocker{reason: WaitPressure, detail: fmt.Sprintf("system memory pressure level %d", level)}
+		} else if level, ok := MemoryPressure(); budget.PauseOnPressure && ok &&
+			(level >= CriticalPressure || level >= PausePressure && used > 0) {
+			b = &blocker{reason: WaitPressure, detail: pressureDetail(level, r.Memory, used, budget.Memory)}
 		}
 		if b != nil {
 			for _, g := range groups {
@@ -225,6 +230,19 @@ func attempt(p *project.Project, r *Record, groups []*group) (*blocker, error) {
 		}
 	}
 	return nil, nil
+}
+
+// pressureDetail says at which level a job waits, and what is asked and reserved.
+func pressureDetail(level int, asked, used, budget int64) string {
+	name := "warn"
+	if level >= CriticalPressure {
+		name = "critical"
+	}
+	detail := fmt.Sprintf("system memory pressure %s (level %d), %s asked, ", name, level, Size(asked))
+	if budget > 0 {
+		return detail + fmt.Sprintf("%s of %s reserved by running jobs", Size(used), Size(budget))
+	}
+	return detail + fmt.Sprintf("%s reserved by running jobs, no budget set", Size(used))
 }
 
 // reserved names a resource r requires that an older waiting job has required for
