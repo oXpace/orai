@@ -114,10 +114,16 @@ tag=$(git ls-remote origin "refs/tags/$v") || stop "origin's tags could not be r
 run() { gh run list -R "$repo" --workflow "$1" --commit "$sha" --limit 1 --json status,conclusion --jq '.[] | .status + "/" + .conclusion'; }
 ci=$(run ci.yml) || stop "the ci runs could not be read"
 [ "$ci" = completed/success ] || stop "ci of $sha is '${ci:-missing}'"
+# macos: a run that got no runner ends as "failure" too, but none of its steps ran.
 macos=$(run macos.yml) || stop "the macos runs could not be read"
 case "$macos" in
   completed/success) ;;
-  completed/cancelled | queued/ | "") echo "! macos did not run (${macos:-missing}): no runner says nothing about the code" ;;
+  queued/ | "") echo "! macos has not run (${macos:-missing}): no runner says nothing about the code" ;;
+  completed/*)
+    id=$(gh run list -R "$repo" --workflow macos.yml --commit "$sha" --limit 1 --json databaseId --jq '.[].databaseId') || stop "the macos run could not be read"
+    steps=$(gh run view "$id" -R "$repo" --json jobs --jq '[.jobs[].steps | length] | add // 0') || stop "the macos run could not be read"
+    [ "$steps" = 0 ] || stop "macos of $sha is '$macos'"
+    echo "! macos got no runner: that says nothing about the code" ;;
   *) stop "macos of $sha is '$macos'" ;;
 esac
 mise run release-check "$v" || stop "release-check failed"

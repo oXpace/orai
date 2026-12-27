@@ -140,6 +140,7 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 테스트·빌드를 겹치지 않게 돌리고 결과 나누기 | `orai job run <mise task>`, 받은 쪽은 `orai job show <job-ID>` |
 | 지금 누가 무엇을 기다리고 무엇이 멈췄는지 | `orai board` (답할 요청, 멈춘 것, change 진행, job) |
 | 내가 받고 보낸 todo의 상태 | `orai todo list` |
+| 다른 커밋이나 이슈·디자인·빌드를 검토받기 | `orai review <역할> <change> --commit <커밋>`, `orai review <역할> --name <이름> --target <URL이나 경로>` |
 | 새 메시지가 없어도 답할 요청이 남았는지 | `orai inbox --open` (보낸 쪽은 `--open --sent`) |
 | 다른 경로로 끝낸 지난 요청 한 번에 닫기 | `orai inbox --close --before 14d --dry-run` 후 `--dry-run` 없이 |
 | 하루 계획을 여러 역할에 한 번에 맡기기 | `orai todo --batch plan.json` |
@@ -150,6 +151,7 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 열린 요청이 어느 회신 때문에 열려 있는지 | `orai inbox --open --why` |
 | 보낸 요청을 새 요청으로 바꾸기 | `orai inbox --settle <옛-ID> --superseded-by <새-ID> --reason '…'` |
 | 세션을 바꾸기 전 다음 세션에 남기기 | `orai handoff --work <이름> --file <인계>`, 새 세션은 `orai handoff --show` |
+| 하던 일을 멈추고 다른 요청을 먼저 처리하기 | `orai handoff --work <이름> '다음 행동: …'`, 회신 뒤 나오는 `남은 일`이나 `orai board`에서 돌아간다 |
 | doctor가 알린 정리를 묻지 않고 적용 | `orai setup --apply <ID>[,…]` (`--dry-run`으로 먼저 보기) |
 | task에 인자 넘기기 | `orai job run test -- --device pixel` |
 | 빌드와 기기 테스트를 따로 돌리기(레인), 잘못 띄운 job 끝내기 | `orai.toml`의 `[jobs.lanes.*]`(`orai job --help`), `orai job cancel <job-ID>` |
