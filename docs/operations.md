@@ -959,9 +959,11 @@ orai code check    # 진단과 smoke 심볼 조회
 ## 검증
 
 ```sh
-mise run check           # gofmt + go vet + test (CI와 같음)
+mise run check           # gofmt + go vet + test
 mise run test            # race 검사기, 빌드한 바이너리를 checkout 밖에서 실행하는 종단 테스트 포함
                          # (AMQ가 설치돼 있으면 메일함 양방향 호환 테스트도 실행)
+mise run amq-check       # 실제 AMQ 최신판과 메일함 양방향 호환 (internal/mail을 바꾸면 PR 전에)
+mise run dist 0.0.0-ci   # 릴리스 압축 3개와 SHA256SUMS (CI는 check와 이것을 실행)
 ```
 
 테스트는 실제 역할 세션, 실제 프로젝트 메일함, `8181` 서버를 건드리지 않는다. fake provider와 fixture로 통과한 것을 실제 provider 동작으로 기록하지 않는다.

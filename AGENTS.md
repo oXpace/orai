@@ -20,11 +20,15 @@
 | 의존성 | `mise run setup` (`go mod download`) |
 | 정적 검사·포맷 | `mise run lint` (gofmt, go vet), `mise run fmt` |
 | 테스트 | `mise run test` (race 검사기, 빌드한 바이너리의 종단 테스트 포함) |
-| CI와 같은 검사 | `mise run check` |
+| 정적 검사와 테스트 | `mise run check` |
+| 실제 AMQ와 메일함 호환 | `mise run amq-check` (이 task만 쓰는 `amq`를 mise가 설치한다) |
 | 빌드 | `mise run build` → `dist/orai` |
+| 릴리스 압축 빌드 | `mise run dist X.Y.Z` → `dist/*.tar.gz`, `dist/SHA256SUMS` (CI는 `check`와 이것을 실행한다) |
 | 생성 문서 | `mise run gen` (명령 표 → `docs/cli.md`) |
 | 이 checkout 진단 | `mise run doctor` |
 | 태그 전 릴리스 점검 | `mise run release-check X.Y.Z` |
+
+PR을 올리기 전에 맥에서 `mise run check`를 통과시킨다. `internal/mail`이나 메시지 형식을 바꾼 PR은 `mise run amq-check`도 통과시킨다. CI는 AMQ를 설치하지 않아 그 테스트를 건너뛴다.
 
 외부 의존성을 늘리지 않는다(현재 `BurntSushi/toml`, `fsnotify`). 테스트에서 바꿔 끼워야 하는 동작은 패키지 수준 함수 변수로 노출한다.
 
