@@ -26,10 +26,13 @@ run = "go test -race ./..."
 description = "Build ./dist/orai for this machine"
 run = "go build -trimpath -o dist/orai ./cmd/orai"
 
-[tasks.amq-check]
-description = "Mailbox interoperability with the latest real AMQ; before a pull request that changes internal/mail"
+[tasks.compat]
+description = "Compatibility with real external tools; before a pull request that changes a format shared with them"
 tools = { "go:github.com/avivsinai/agent-message-queue/cmd/amq" = "latest" }
-run = "amq --version && go test -race -count=1 -v ./internal/mail -run RealAMQ"
+run = [
+  # AMQ: both sides read and answer the same mailbox.
+  "amq --version && go test -race -count=1 -v ./internal/mail -run RealAMQ",
+]
 
 [tasks.dist]
 description = "Build the release archives and SHA256SUMS into ./dist for version X.Y.Z"
