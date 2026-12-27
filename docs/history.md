@@ -361,6 +361,15 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
 - #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
 
+## 0.17.0: 안정성과 멈춘 일로 돌아가기 (2026-12-27)
+
+- 런타임 결함 6건(#196~#201): 제한 시간이 있는 외부 명령을 `internal/proc.Run`으로 모으고, `.codex/config.toml`과 `.git/info/exclude`를 잠금 아래에서 원자적으로 바꾼다. 결과 모으기는 시작 직전 상태와 비교하고, `ps`·`lsof` 실패를 "없음"과 구분한다. `upgrade --tools`는 알려진 설치 이름만 올린다. `signal.Stop`은 함수 끝에 뒀다. 앞당기면 정리 중에 온 종료 신호가 `stopped`를 기록하기 전에 Orai를 끝낸다. change `fix-runtime-safety-and-tools`.
+- 닫힌 todo와 알림 미준비(#188, #182): `orai todo list`가 정리·대체·닫음을 `orai inbox --open`과 같이 닫힌 것으로 본다. hook이 신원을 거부한 까닭을 남겨 status·doctor·보내는 명령이 보인다. change `fix-closed-todo-list-and-delivery-diagnosis`.
+- 메모리 압력(#185): 48GiB 맥에서 경고 단계가 오래 이어져 예산 안의 단독 빌드가 세 번 `wait_timeout`으로 끝났다. 경고에서는 `memory`를 예약한 다른 job이 있을 때만 기다리고, 위험에서는 혼자여도 기다린다. change `improve-job-memory-pressure-handling`.
+- 검토 대상(#190~#192): HEAD 말고 다른 커밋과 저장소 밖의 산출물도 검토받는다. change `expand-review-targets-and-skill-flow`.
+- 멈춘 일로 돌아가기(#193): 새 명령이나 상태(`todo pause`)를 두지 않고 `orai handoff --work`를 쓴다(사용자 결정). 회신 직후와 `orai board`가 남은 일을 보인다. change `resume-paused-todo-flow`.
+- 다루지 않은 것: Codex 공용 daemon 지원, 거대 파일 분할(#204), 나머지 테스트 보강(#203), `go test -race ./internal/job` 간헐 실패(#206), `job wait`(#212).
+
 ## 0.16.0: 현황은 board로 (2026-12-23)
 
 사용자 결정(2026-12-23)이다. `orai board`를 새로 만들고 `orai status`에서 `미결`과 `작업`을 뺐다(`add-work-board`).
@@ -396,6 +405,19 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 인자 없는 `orai inbox`(#180): 20건을 본문과 함께 읽음 처리해, 긴 보고 뒤의 짧은 승인 회신을 확인 전에 놓쳤다. 이제 `--headers`와 같은 목록만 보이고 읽음 처리는 `orai inbox <ID>`로 연 것만 한다. 예전 일괄 받기는 `--all`. 스킬은 알림 ID를 `요청` 줄부터 한 건씩 열게 바꿨다. change `list-inbox-and-read-dash-body`.
 
 ## 검증 기록
+
+### 2026-12-27, 0.17.0 (macOS)
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| lint, 전체 `go test -race` | fake·fixture | 통과 |
+| `mise run compat` | 실제 AMQ 최신판 | 통과 |
+| 빌드한 바이너리의 `orai doctor` | 임시 프로젝트, 실제 Codex 0.180.0·Claude Code 2.1.358 | `tool.*`·`account.*` healthy |
+| `orai review` | 임시 프로젝트 | 커밋하지 않은 변경이 있어도 `--commit`은 그 커밋으로, `--target`은 `target:`·`rev:`로 나간다. 없는 커밋과 change가 없는 커밋은 종료 코드 2 |
+| `[jobs] collect` | 임시 프로젝트, 실제 mise | task가 쓴 파일만 모이고 전에 있던 파일은 빠진다 |
+| `mise run release` | 임시 저장소, 가짜 `gh` | 조건이 하나라도 어긋나면 게시하지 않는다 |
+
+미검증: 실제 Codex·Claude 역할 세션(#178), 실제 경고·위험 단계의 맥, Linux에서 빌드한 바이너리.
 
 ### 2026-12-24, 0.16.0 (macOS)
 
