@@ -962,6 +962,7 @@ orai code check    # 진단과 smoke 심볼 조회
 mise run check           # gofmt + go vet + test
 mise run test            # race 검사기, 빌드한 바이너리를 checkout 밖에서 실행하는 종단 테스트 포함
                          # (AMQ가 설치돼 있으면 메일함 양방향 호환 테스트도 실행)
+mise run amq-check       # 실제 AMQ 최신판과 메일함 양방향 호환 (internal/mail을 바꾸면 PR 전에)
 mise run dist 0.0.0-ci   # 릴리스 압축 3개와 SHA256SUMS (CI는 check와 이것을 실행)
 ```
 

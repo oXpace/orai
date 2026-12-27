@@ -15,7 +15,7 @@ Orai는 Go 단일 실행 파일(`orai`)이다. 외부 도구(Codex, Claude Code,
 
 ## 릴리스 절차
 
-1. `mise run release-check X.Y.Z`: 생성 문서(`docs/cli.md`, `--help`), 보관하지 않은 OpenSpec change, README 상태 줄·이 문서의 단계 표·운영 안내의 마이그레이션 절·이력에 그 버전이 있는지, `docs.stale`을 본다. 그리고 맥에서 `mise run check` 통과: gofmt, go vet, race 검사기를 켠 전체 테스트(빌드한 바이너리의 종단 테스트 포함). trunk의 `ci` 통과: Linux 테스트(실제 AMQ 교차 호환 포함)와 3개 타깃 압축 빌드(`mise run dist`). `macos` 워크플로는 trunk push마다 따로 돈다. 러너를 받지 못해 취소된 것은 릴리스를 막지 않고, 테스트 실패는 막는다.
+1. `mise run release-check X.Y.Z`: 생성 문서(`docs/cli.md`, `--help`), 보관하지 않은 OpenSpec change, README 상태 줄·이 문서의 단계 표·운영 안내의 마이그레이션 절·이력에 그 버전이 있는지, `docs.stale`을 본다. 그리고 맥에서 `mise run check` 통과: gofmt, go vet, race 검사기를 켠 전체 테스트(빌드한 바이너리의 종단 테스트 포함). 맥에서 `mise run amq-check` 통과: 실제 AMQ 최신판과의 메일함 교차 호환. trunk의 `ci` 통과: Linux 테스트와 3개 타깃 압축 빌드(`mise run dist`). `macos` 워크플로는 trunk push마다 따로 돈다. 러너를 받지 못해 취소된 것은 릴리스를 막지 않고, 테스트 실패는 막는다.
 2. [호환성](compatibility.md) 표를 실제 확인 버전으로 갱신하고, 이번 버전의 변경마다 [AGENTS.md의 함께 갱신할 곳](../AGENTS.md#기능을-바꿀-때-함께-갱신할-곳)을 다시 확인한다(README 상태 표의 그 버전 줄 포함).
 3. GitHub Release를 태그 `X.Y.Z`로 만든다(`gh release create X.Y.Z --target trunk`). 태그에 `v`를 붙이지 않는다. mise는 Release 태그 이름을 그대로 버전으로 쓰므로(`v1.0.0` → `@v1.0.0`), 설치 명령을 `@X.Y.Z`로 맞추기 위해서다.
 4. Release 게시가 `release` 워크플로를 실행한다. 워크플로는 `mise run dist X.Y.Z`로 `orai_X.Y.Z_darwin_arm64.tar.gz`와 `orai_X.Y.Z_linux_{amd64,arm64}.tar.gz`, `SHA256SUMS`를 빌드해 첨부한다. 버전은 `-ldflags`로 바이너리에 들어간다.

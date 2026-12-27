@@ -22,9 +22,5 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           cache: false # "latest" in mise.toml must mean today's latest, not the cached one
-      - name: Real AMQ for the mailbox interoperability test
-        run: |
-          mise use -g go:github.com/avivsinai/agent-message-queue/cmd/amq
-          amq --version # the test skips itself when amq is not on PATH
       - run: mise run check
       - run: mise run dist 0.0.0-ci

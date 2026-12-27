@@ -224,7 +224,7 @@ func TestInteroperatesWithRealAMQ(t *testing.T) {
 		got.Drained[0].Thread != sent.Thread {
 		t.Fatalf("orai received %+v %v", got, err)
 	}
-	amq(t, root, "user", "send", "--to", "dev", "--kind", "todo", "--body", "desktop", "--json")
+	amq(t, root, "lead", "send", "--to", "dev", "--kind", "todo", "--body", "desktop", "--json")
 	pending, _ := root.Pending("dev")
 	if len(pending) != 1 {
 		t.Fatalf("pending %v", pending)
@@ -233,7 +233,7 @@ func TestInteroperatesWithRealAMQ(t *testing.T) {
 		t.Fatal(err)
 	}
 	var listed []struct{ Kind, From string }
-	if err := json.Unmarshal(amq(t, root, "user", "list", "--new", "--json"), &listed); err != nil {
+	if err := json.Unmarshal(amq(t, root, "lead", "list", "--new", "--json"), &listed); err != nil {
 		t.Fatal(err)
 	}
 	if len(listed) != 1 || listed[0].From != "dev" || listed[0].Kind != "status" {
