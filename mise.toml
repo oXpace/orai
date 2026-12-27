@@ -26,8 +26,30 @@ run = "go test -race ./..."
 description = "Build ./dist/orai for this machine"
 run = "go build -trimpath -o dist/orai ./cmd/orai"
 
+[tasks.dist]
+description = "Build the release archives and SHA256SUMS into ./dist for version X.Y.Z"
+usage = 'arg "<version>" help="the release, such as 0.13.0"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+v="$usage_version"
+rm -rf dist/orai_* dist/SHA256SUMS
+for target in darwin/arm64 linux/amd64 linux/arm64; do
+  os=${target%/*} arch=${target#*/}
+  name="orai_${v}_${os}_${arch}"
+  mkdir -p "dist/$name"
+  CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+    -ldflags "-s -w -X github.com/oXpace/orai/internal/version.Version=$v" -o "dist/$name/orai" ./cmd/orai
+  cp LICENSE README.md "dist/$name/"
+  # Files at the archive root so mise finds the orai binary without a bin_path.
+  # COPYFILE_DISABLE keeps macOS tar from adding ._ files.
+  COPYFILE_DISABLE=1 tar -C "dist/$name" -czf "dist/$name.tar.gz" .
+done
+cd dist && shasum -a 256 orai_*.tar.gz > SHA256SUMS
+'''
+
 [tasks.check]
-description = "Everything CI runs"
+description = "Lint and test"
 depends = ["lint", "test"]
 
 [tasks.doctor]

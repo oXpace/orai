@@ -20,8 +20,9 @@
 | 의존성 | `mise run setup` (`go mod download`) |
 | 정적 검사·포맷 | `mise run lint` (gofmt, go vet), `mise run fmt` |
 | 테스트 | `mise run test` (race 검사기, 빌드한 바이너리의 종단 테스트 포함) |
-| CI와 같은 검사 | `mise run check` |
+| 정적 검사와 테스트 | `mise run check` |
 | 빌드 | `mise run build` → `dist/orai` |
+| 릴리스 압축 빌드 | `mise run dist X.Y.Z` → `dist/*.tar.gz`, `dist/SHA256SUMS` (CI는 `check`와 이것을 실행한다) |
 | 생성 문서 | `mise run gen` (명령 표 → `docs/cli.md`) |
 | 이 checkout 진단 | `mise run doctor` |
 | 태그 전 릴리스 점검 | `mise run release-check X.Y.Z` |

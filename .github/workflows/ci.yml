@@ -26,10 +26,5 @@ jobs:
         run: |
           mise use -g go:github.com/avivsinai/agent-message-queue/cmd/amq
           amq --version # the test skips itself when amq is not on PATH
-      - run: mise run lint
-      - run: mise run test
-      - name: Cross-build the release targets
-        run: |
-          for target in darwin/arm64 linux/amd64 linux/arm64; do
-            GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/orai
-          done
+      - run: mise run check
+      - run: mise run dist 0.0.0-ci
