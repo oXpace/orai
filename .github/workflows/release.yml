@@ -19,6 +19,9 @@ jobs:
     env:
       VERSION: ${{ github.event.release.tag_name }}
     steps:
+      # The tag is the version mise installs and the binary reports.
+      - name: Check the tag
+        run: '[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $VERSION is not X.Y.Z (no v)"; exit 1; }'
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:

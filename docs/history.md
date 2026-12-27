@@ -7,7 +7,7 @@
 - 저장소: `oXpace/pockets` (로컬 `/Users/jason/Developments/Pockets`, 읽기 전용 참고)
 - 기준 커밋: `b91019eb7f168d955bc5dd28d7b6b0d62fdcec04` (PR #381 병합, 2026-09-25)
 - 원문은 `git show b91019e:<경로>`로 읽었다. 당시 worktree 상태와 같다고 가정하지 않았다.
-- 원천은 저장소 작성자 소유 코드다. Orai의 라이선스는 아직 정하지 않았다([배포 계획](release.md)).
+- 원천은 저장소 작성자 소유 코드다. Orai의 라이선스는 MIT다([배포 계획](release.md#결정된-항목-2026-09-25)).
 
 ## 배경 (Pockets 커밋)
 

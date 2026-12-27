@@ -82,9 +82,48 @@ go test ./internal/cli -run 'TestCLIReferenceIsCurrent|TestHelpOptionsAreInTheUs
 OPENSPEC_TELEMETRY=0 openspec list --json | grep -q '"changes": \[\]' && ok "no open OpenSpec change" || bad "OpenSpec changes are not archived: openspec list"
 grep -q "^| $v:" README.md && ok "README status row" || bad "README.md has no status row '| $v: ...'"
 grep -q "$v)" docs/release.md && ok "docs/release.md stage table" || bad "docs/release.md stage 1 does not list $v"
-grep -q "→ $v" docs/operations.md && ok "docs/operations.md migration section" || bad "docs/operations.md has no '### ... → $v' section"
+grep -q "→ $v" docs/operations.md && ok "docs/operations.md migration section" || echo "! docs/operations.md has no '### ... → $v' section: right only when upgrading leaves the user nothing to do"
 grep -q "$v" docs/history.md && ok "docs/history.md" || bad "docs/history.md does not mention $v"
 stale=$(go run ./cmd/orai doctor --json 2>/dev/null | grep -A2 '"component": "docs.stale"' | grep -c 'may be out of date')
 [ "$stale" = 0 ] && ok "docs.stale" || echo "! docs.stale names documents: orai doctor (advice)"
 exit $fail
+'''
+
+[tasks.release]
+description = "Publish the GitHub Release X.Y.Z at trunk, only after every check passed"
+usage = '''
+arg "<version>" help="the release, such as 0.17.0"
+arg "<notes>" help="the file with the release notes"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+v="$usage_version"; notes="$usage_notes"; repo=oXpace/orai
+stop() { echo "✗ $*: no release was made" >&2; exit 1; }
+[[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop "the version must be X.Y.Z (no v)"
+[ -s "$notes" ] || stop "no release notes in $notes"
+[ "$(git branch --show-current)" = trunk ] || stop "this checkout is not on trunk"
+status=$(git status --porcelain) || stop "git status failed"
+[ -z "$status" ] || stop "the working tree is not clean"
+git fetch --quiet origin trunk || stop "origin could not be fetched"
+sha=$(git rev-parse HEAD)
+[ "$sha" = "$(git rev-parse FETCH_HEAD)" ] || stop "local trunk is not origin's trunk"
+tag=$(git ls-remote origin "refs/tags/$v") || stop "origin's tags could not be read"
+[ -z "$tag" ] || stop "tag $v exists"
+# The latest run of a workflow for this commit, as status/conclusion ("" for none).
+run() { gh run list -R "$repo" --workflow "$1" --commit "$sha" --limit 1 --json status,conclusion --jq '.[] | .status + "/" + .conclusion'; }
+ci=$(run ci.yml) || stop "the ci runs could not be read"
+[ "$ci" = completed/success ] || stop "ci of $sha is '${ci:-missing}'"
+macos=$(run macos.yml) || stop "the macos runs could not be read"
+case "$macos" in
+  completed/success) ;;
+  completed/cancelled | queued/ | "") echo "! macos did not run (${macos:-missing}): no runner says nothing about the code" ;;
+  *) stop "macos of $sha is '$macos'" ;;
+esac
+mise run release-check "$v" || stop "release-check failed"
+mise run check || stop "check failed"
+mise run compat || stop "compat failed"
+[ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed during the checks"
+gh release create "$v" -R "$repo" --target "$sha" --title "$v" --notes-file "$notes"
+echo "Next: the release workflow attaches 4 files (gh release view $v), then docs/release.md step 5."
 '''

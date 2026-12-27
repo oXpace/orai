@@ -27,6 +27,7 @@
 | 생성 문서 | `mise run gen` (명령 표 → `docs/cli.md`) |
 | 이 checkout 진단 | `mise run doctor` |
 | 태그 전 릴리스 점검 | `mise run release-check X.Y.Z` |
+| 확인 뒤 Release 게시 | `mise run release X.Y.Z <노트 파일>` (배포 지시가 있을 때만) |
 
 PR을 올리기 전에 맥에서 `mise run check`를 통과시킨다. `internal/mail`이나 메시지 형식을 바꾼 PR은 `mise run compat`도 통과시킨다. CI는 AMQ를 설치하지 않아 그 테스트를 건너뛴다.
 

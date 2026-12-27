@@ -4,7 +4,7 @@
 
 ## 정의와 경계
 
-Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 세션**으로 실행하는 프로젝트 하네스다. 세션끼리는 프로젝트 메일함으로 메시지를 주고받으며 협업한다. 하네스는 Go와 mise 두 축 위에 짓는다. Orai 자체는 런타임 의존이 없는 Go 단일 실행 파일이고, 설치·버전 고정·작업 실행은 mise에 맡긴다. Orai가 제공하는 것은 다음과 같다.
+Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 세션**으로 실행하는 프로젝트 하네스다. 세션끼리는 프로젝트 메일함으로 메시지를 주고받으며 협업한다. 하네스는 Go와 mise 두 축 위에 짓는다. Orai 자체는 런타임 의존이 없는 Go 단일 실행 파일이고, 설치·올리기·작업 실행은 mise에 맡긴다. Orai가 제공하는 것은 다음과 같다.
 
 1. 역할 세션 실행과 **정확한 대화 복구**
 2. 프로젝트 **메일함**(AMQ와 같은 디스크 형식)
@@ -24,7 +24,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
 | 역할 조직, 업무 규칙, 승인, 이슈 트래커 정책 | 소비 프로젝트 | `orai.toml`과 역할 지침 경로를 읽어 전달만 함 |
 | 문서 검색, 코드 그래프 | Orai(내장 키워드 검색), 선택 시 QMD / CodeGraph | 프로젝트별 격리 설정, 상태 진단, 명시적 복구, 통합 검색(`orai search`), 세션 중 갱신 |
 | Orai·Go·외부 도구의 설치와 올리기, 역할 환경, 개발 작업(task) | mise | 프로젝트 `mise.toml`에 `github:oXpace/orai = "latest"`(고정하지 않음), `orai upgrade`가 `mise upgrade`, setup이 `mise use -g`로 도구 설치, 역할 = mise 환경, `orai job run`이 `mise run`으로 task를 실행 |
-| 스펙 형식, 변경의 검증·보관 CLI | OpenSpec | 스킬 없는 init 한 번, 작업 흐름 안내(Orai 스킬), 시작 규칙(`openspec/config.yaml`) 한 번, 텔레메트리 기본값, 상태 진단 |
+| 스펙 형식, 변경의 검증·보관 CLI | OpenSpec | 전역 스킬을 함께 설치하는 init 한 번(`--tools claude,codex --scope global`), 작업 흐름은 OpenSpec 스킬에 맡김, 시작 규칙(`openspec/config.yaml`) 한 번, 텔레메트리 기본값, 상태 진단 |
 
 범위 밖: 자체 범용 MCP 서버, GUI, 클라우드 스케줄러, 플러그인 프레임워크. CLI와 진단이 완성되기 전에는 추가하지 않는다.
 
@@ -256,6 +256,9 @@ orai run <role>
 | `internal/job` | `orai job`: mise task 실행, 레인별 실행 자리와 생존 잠금, 프로세스 그룹·취소, 제한 시간, 요청·시작 때의 코드 상태 해시, 요약 task, 자리를 넘기지 않는 detach와 자리를 쥔 프로세스 표시, 기록 |
 | `internal/runtime` | 실행·캡처·재개 검증, status, 프로젝트 진단 |
 | `internal/docowners` | `docs.stale`: `[docs.owners]`의 경로가 문서보다 나중에 바뀌었는지 git 기록으로 본다(읽기만) |
+| `internal/backup` | setup이 바꾸기 전 원본의 보관과 되돌리기(`orai setup --restore`) |
+| `internal/migrate` | 옛 버전이 남긴 것 찾기(읽기만)와 대화형 setup에서의 처리 |
+| `internal/upgrade` | `orai upgrade`(`mise upgrade` 뒤 새 orai의 setup), 하루 한 번 새 Release 확인 |
 | `internal/uninstall` | `orai setup --uninstall`의 계획: setup이 넣은 것을 한 백업 실행으로 걷어낸다 |
 | `internal/tools` | setup의 도구 단계(`mise use -g`로 없는 도구 설치), doctor `install.path`(PATH의 `npm -g` 사본·mise 것보다 앞선 사본) |
 | `internal/roleenv` | 역할 mise 환경: 선택 파일, `MISE_ENV`, `mise env --json` 합치기, 신원 키·겹침 진단, setup의 trust·install 단계 |
@@ -266,8 +269,10 @@ orai run <role>
 | `internal/codegraph` | CodeGraph 운영: checkout별 그래프 init·sync, 역할별 MCP 주입, 심볼 검색, 진단 |
 | `internal/search` | `orai search`: 소스별 검색 실행과 글 출력 |
 | `internal/lexical` | 색인 없이 찾을 때의 키워드 매칭(메일, 문서 대체 검색) |
-| `internal/openspec` | OpenSpec 진단, setup 단계(스킬 없는 init), 텔레메트리 환경 |
+| `internal/openspec` | OpenSpec 진단, setup 단계(전역 스킬을 함께 설치하는 init), 텔레메트리 환경 |
 | `internal/doctor` | 진단 상태 모델, 사람용·JSON 출력, 설치 안내 문구, 도구 capability·로그인 검사 |
 | `internal/scaffold` | `orai setup`의 파일 계획·적용, 내장 템플릿(`go:embed`) |
 | `internal/setup` | `orai setup` 전체 흐름: 파일 → OpenSpec → shelf → 코드 그래프 → 진단 |
+| `internal/style` | 터미널 출력의 색(터미널이 아니거나 `NO_COLOR`이면 끔) |
+| `internal/desktop` | 데스크톱 알림 한 건(macOS `osascript`, Linux `notify-send`) |
 | `internal/version` | 버전 (릴리스 빌드 시 `-ldflags`로 주입) |
