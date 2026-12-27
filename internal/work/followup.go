@@ -54,6 +54,19 @@ func settledThrough(markers []mail.Message) map[string]string {
 	return through
 }
 
+// supersessions maps a request replaced with `orai inbox --settle --superseded-by` to its
+// successor. The marker names only the replaced request; older ones it covers are settled.
+func supersessions(markers []mail.Message) map[string]string {
+	next := map[string]string{}
+	for _, m := range markers {
+		h := m.Header
+		if by, _ := h.Context[SupersededByKey].(string); by != "" && contains(h.Labels, SettledThrough) && len(h.Refs) > 0 {
+			next[h.Refs[len(h.Refs)-1]] = by
+		}
+	}
+	return next
+}
+
 func pairKey(requester, recipient, thread string) string {
 	return requester + "\x00" + recipient + "\x00" + thread
 }

@@ -131,21 +131,21 @@ func TestListReadsOnlyTheOwnMailbox(t *testing.T) {
 	root := newRoot(t)
 	ref, _ := ParseRef("add-x")
 	todo, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
-	items, err := List(root, "manager", true, nil)
+	items, err := List(root, "manager", true, Marks{})
 	if err != nil || len(items) != 1 || items[0].Direction != "sent" || items[0].State != Pending {
 		t.Fatalf("got %+v %v", items, err)
 	}
 	Answer(root, "engineer", todo.ID, "accept", "")
 	Answer(root, "engineer", todo.ID, "block", "환경 변수 이름이 필요하다")
-	items, _ = List(root, "manager", true, nil)
+	items, _ = List(root, "manager", true, Marks{})
 	if items[0].State != "막힘" || items[0].With != "engineer" || items[0].Line != "change: add-x" {
 		t.Fatalf("latest answer wins: %+v", items)
 	}
-	mine, _ := List(root, "engineer", true, nil)
+	mine, _ := List(root, "engineer", true, Marks{})
 	if len(mine) != 1 || mine[0].Direction != "received" || mine[0].State != "막힘" {
 		t.Fatalf("engineer: %+v", mine)
 	}
-	if others, _ := List(root, "user", true, nil); len(others) != 0 {
+	if others, _ := List(root, "user", true, Marks{}); len(others) != 0 {
 		t.Fatalf("another handle saw them: %+v", others)
 	}
 	// Listing receives nothing.
@@ -209,7 +209,7 @@ func TestTodoToOneselfIsFiledAsReceived(t *testing.T) {
 	if pending, _ := root.Pending("engineer"); len(pending) != 0 {
 		t.Fatalf("a note to oneself is pending: %v", pending)
 	}
-	items, err := List(root, "engineer", true, nil)
+	items, err := List(root, "engineer", true, Marks{})
 	if err != nil || len(items) != 1 || items[0].Direction != "received" || items[0].State != Pending {
 		t.Fatalf("listed: %+v %v", items, err)
 	}
@@ -335,7 +335,7 @@ func TestATodoToSeveralClosesWhenEveryRecipientClosesIt(t *testing.T) {
 	if got[free.ID] != want || got[formatted.ID] != want {
 		t.Fatalf("after one: %v", got)
 	}
-	if open, _ := List(root, "manager", false, nil); len(open) != 1 || open[0].ID != formatted.ID || open[0].State != want {
+	if open, _ := List(root, "manager", false, Marks{}); len(open) != 1 || open[0].ID != formatted.ID || open[0].State != want {
 		t.Fatalf("todo list after one: %+v", open)
 	}
 	Answer(root, "user", free.ID, "block", "권한")
@@ -347,7 +347,7 @@ func TestATodoToSeveralClosesWhenEveryRecipientClosesIt(t *testing.T) {
 	if got := openIDs(t, root, "manager", true, nil); len(got) != 0 {
 		t.Fatalf("after all: %v", got)
 	}
-	if open, _ := List(root, "manager", false, nil); len(open) != 0 {
+	if open, _ := List(root, "manager", false, Marks{}); len(open) != 0 {
 		t.Fatalf("todo list after all: %+v", open)
 	}
 }
@@ -405,10 +405,10 @@ func TestListHidesClosedTodosUnlessAll(t *testing.T) {
 	done, _ := Assign(root, "manager", []string{"engineer"}, ref, "")
 	Assign(root, "manager", []string{"engineer"}, ref, "")
 	Answer(root, "engineer", done.ID, "done", "보고")
-	if open, _ := List(root, "manager", false, nil); len(open) != 1 {
+	if open, _ := List(root, "manager", false, Marks{}); len(open) != 1 {
 		t.Fatalf("open: %+v", open)
 	}
-	if all, _ := List(root, "manager", true, nil); len(all) != 2 {
+	if all, _ := List(root, "manager", true, Marks{}); len(all) != 2 {
 		t.Fatalf("all: %+v", all)
 	}
 }
@@ -502,7 +502,7 @@ func TestUndeliveredRecipientsDoNotKeepARequestOpen(t *testing.T) {
 	if open, _ := Open(root, "manager", true, Marks{Undelivered: undelivered}); len(open) != 0 {
 		t.Fatalf("after: %+v", open)
 	}
-	if items, _ := List(root, "manager", false, undelivered); len(items) != 0 {
+	if items, _ := List(root, "manager", false, Marks{Undelivered: undelivered}); len(items) != 0 {
 		t.Fatalf("todo list: %+v", items)
 	}
 	// A batch run again counts only the recipients that got it.

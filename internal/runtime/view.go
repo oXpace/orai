@@ -210,6 +210,9 @@ func statusRole(p *project.Project, name string, out io.Writer) error {
 			notify = "준비됨"
 		default:
 			notify = "준비 안 됨"
+			if item.NotReady != nil {
+				notify += " · " + item.NotReady.Text()
+			}
 		}
 		notify += notifyNotes(item, time.Now())
 	} else {

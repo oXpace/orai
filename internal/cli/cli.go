@@ -1257,7 +1257,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 				return 1, retiredErr(p, err)
 			}
 			if !o.flag("json") {
-				return 0, printSent(stdout, "replied (deviation; the request stays open)", result, "")
+				return 0, printSent(p, stdout, "replied (deviation; the request stays open)", result, "")
 			}
 			return 0, printJSON(stdout, result)
 		}
@@ -1266,7 +1266,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			return 1, retiredErr(p, err)
 		}
 		if !o.flag("json") {
-			return 0, printSent(stdout, "replied", result, "")
+			return 0, printSent(p, stdout, "replied", result, "")
 		}
 		return 0, printJSON(stdout, result)
 	}

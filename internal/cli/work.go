@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,8 +43,9 @@ line, the state line), you write only the content.
                         30m), a notice labelled follow-up lands in your own inbox and
                         wakes you once; closing it first cancels the notice
   list [--all]          open todos in your own mailbox, received and sent, with their
-                        latest state (대기 until answered); --all adds done and refused
-                        ones. Only todos in the format above are tracked (not older or
+                        latest state (대기 until answered); --all adds closed ones: done,
+                        refused, 대체됨 → <new ID> (inbox --settle --superseded-by),
+                        정리됨 (--settle), 닫음 (--close). Only todos in the format above are tracked (not older or
                         free-form ones). Reads only your mailbox
 
   --batch FILE|-         hand over several todos at once from a JSON array, such as
@@ -206,11 +208,11 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if len(o.args) != 1 || o.has("name") || o.has("body") || o.has("file") || o.has("job") || o.has("follow-up") {
 			return exitUsage, usagef("usage: orai todo list [--json]")
 		}
-		undelivered, err := work.LoadUndelivered(undeliveredPath(p, me))
+		marks, err := todoMarks(p, me)
 		if err != nil {
 			return 1, err
 		}
-		items, err := work.List(root, me, o.flag("all"), undelivered)
+		items, err := work.List(root, me, o.flag("all"), marks)
 		if err != nil {
 			return 1, err
 		}
@@ -218,7 +220,7 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			return 0, printJSON(stdout, items)
 		}
 		if len(items) == 0 {
-			fmt.Fprintln(stdout, "no open todos in your mailbox (--all includes done and refused ones)")
+			fmt.Fprintln(stdout, "no open todos in your mailbox (--all includes closed ones)")
 			return 0, nil
 		}
 		for _, it := range items {
@@ -226,7 +228,11 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			if it.Direction == "sent" {
 				arrow = "to " + it.With
 			}
-			fmt.Fprintf(stdout, "%s  %-8s %-4s %s  %s\n", it.ID, it.Direction, it.State, arrow, it.Line)
+			state := it.State
+			if it.SupersededBy != "" {
+				state += " → " + it.SupersededBy
+			}
+			fmt.Fprintf(stdout, "%s  %-8s %-4s %s  %s\n", it.ID, it.Direction, state, arrow, it.Line)
 		}
 		return 0, nil
 	case todoAnswers[action]:
@@ -251,7 +257,7 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if o.flag("json") {
 			return 0, printJSON(stdout, result)
 		}
-		return 0, printSent(stdout, "replied", result, "")
+		return 0, printSent(p, stdout, "replied", result, "")
 	}
 	// Handing over: <role>[,<role>...] <change>[:<task>] or <role> --name N.
 	if o.has("job") {
@@ -347,7 +353,7 @@ func sentOutcome(p *project.Project, me string, result mail.SendResult, err erro
 		fmt.Fprintf(stdout, "note: could not record the recipients that did not get it: %v\n", recErr)
 	}
 	if partial == nil {
-		return 0, printSent(stdout, verb, result, kind)
+		return 0, printSent(p, stdout, verb, result, kind)
 	}
 	d := result.Delivery
 	missing := result.Delivery.Undelivered()
@@ -355,6 +361,21 @@ func sentOutcome(p *project.Project, me string, result mail.SendResult, err erro
 		strings.Join(d.Delivered, ", "), strings.Join(missing, ", "), d.Error)
 	_, err = fmt.Fprintf(stdout, "nothing is sent again; send to %s once the problem is fixed (`orai todo --batch` sends a todo only to who did not get it)\n", strings.Join(missing, ","))
 	return code, err
+}
+
+// todoMarks is what this computer knows of me's todos, received and sent.
+func todoMarks(p *project.Project, me string) (work.Marks, error) {
+	marks := work.Marks{Closed: map[string]bool{}}
+	for _, sent := range []bool{false, true} {
+		closed, err := work.LoadClosed(closedPath(p, me, sent))
+		if err != nil {
+			return marks, err
+		}
+		maps.Copy(marks.Closed, closed)
+	}
+	var err error
+	marks.Undelivered, err = work.LoadUndelivered(undeliveredPath(p, me))
+	return marks, err
 }
 
 // undeliveredPath is where this computer keeps the recipients partial deliveries of
@@ -529,7 +550,7 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if o.flag("json") {
 			return 0, printJSON(stdout, result)
 		}
-		return 0, printSent(stdout, "replied", result, "")
+		return 0, printSent(p, stdout, "replied", result, "")
 	}
 	if err := knownHandle(p, action); err != nil {
 		return exitUsage, err
@@ -565,7 +586,7 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if o.flag("json") {
 		return 0, printJSON(stdout, result)
 	}
-	return 0, printSent(stdout, "sent", result, "review_request")
+	return 0, printSent(p, stdout, "sent", result, "review_request")
 }
 
 // jobCites turns each --job ID into a line naming the job's task, result and whether its

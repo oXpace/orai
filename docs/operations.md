@@ -520,7 +520,7 @@ orai reply <받은-ID> [본문] [--kind K]
 orai todo <role|user> <change>[:<번호>] [본문]       # kind todo, thread change/<change>, 첫 줄을 Orai가 쓴다
 orai todo <role|user> --name <짧은 이름> <완료 조건>   # change 없는 일 (thread todo/<이름>)
 orai todo accept|reject|block|done <받은-ID> [본문]   # 둘째 줄 상태: 수락|반려|막힘|완료 (reject·block·done은 본문 필수). 수락 회신은 받는 쪽을 깨우지 않는다(notify: passive)
-orai todo list [--all] [--json]                      # 내 메일함의 열린 받은·보낸 todo와 마지막 상태 (--all은 완료·반려까지)
+orai todo list [--all] [--json]                      # 내 메일함의 열린 받은·보낸 todo와 마지막 상태 (--all은 닫힌 것까지)
 orai todo --batch <파일|-> [--json]                  # JSON 배열의 여러 todo를 한 번에 (아래)
 orai review <role|user> <change> [본문] [--again <판정-ID>]   # 첫 줄 change: <change> commit: <HEAD>
 orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 승인|수정 요청 (changes는 본문 필수)
@@ -532,6 +532,7 @@ orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 
 - 회신은 자기가 받은 메시지에만 할 수 있고, kind가 맞아야 한다(todo에는 `todo`, 검토 요청에는 `review`). 회신해도 원본은 받음 처리되지 않는다.
 - `orai todo <내 역할> --name <이름> '조건'`은 자기 대기 목록이다. 자기에게 보낸 메시지는 받은 것으로 들어가 알림이 오지 않는다.
 - `todo`와 `review`는 첫 줄을 제목으로 보내므로 답장 제목이 `Re: change: ...`가 된다.
+- `todo list`는 `orai inbox --open`처럼 정리한 요청을 뺀다. `--all`은 완료·반려와 함께 `대체됨 → <새 ID>`(`--settle --superseded-by`), `정리됨`(`--settle`), `닫음`(`--close`, 이 컴퓨터에만 있는 표시)을 보인다.
 - `todo list`는 자기 메일함만 읽는다. 다른 역할의 진행은 그 역할이 보낸 회신으로만 보인다.
 - 메일 형식과 kind는 그대로다(AMQ schema 1). `orai send --kind todo`도 계속 쓸 수 있다.
 
@@ -938,6 +939,7 @@ orai code check    # 진단과 smoke 심볼 조회
 | Codex가 hook 신뢰를 다시 묻는다 | `/hooks`에서 명령을 확인하고 신뢰한다. Codex는 Orai가 넘긴 hook의 신뢰를 컴퓨터에 하나만 저장하고 그 hash에 명령이 들어간다(Codex 0.171.0에서 확인). 0.10.0부터 명령이 버전·프로젝트와 무관한 고정 문자열이라 0.10.0으로 올린 뒤 한 번만 묻는다 |
 | `/clear` 했는데 다음 실행이 이전 대화로 재개된다 | Codex는 clear 뒤 첫 입력이 있었는지와 `/hooks` 신뢰를, Claude는 SessionStart hook 오류를 확인한다 |
 | 세션 ID 미수집 | Codex `/hooks` 신뢰, Claude SessionStart hook 오류를 확인한 뒤 `--fresh` |
+| `준비 안 됨 · <까닭>`, 보낸 뒤 `<역할> is running but gets no notification` | 메시지는 메일함에 남아 있고 준비되면 알린다. 다시 보내지 않는다. `hook이 아직 돌지 않음`: Codex는 `/hooks` 신뢰를 확인하고 첫 입력을 보낸다. `hook이 신원 기록을 거부함`·`알림 실패`: 뒤에 붙은 오류를 보고 그 역할을 끝낸 뒤 `orai <역할>`로 다시 연다. `알림 연결이 아직 준비되지 않음`: Claude는 `/mcp`에서 orai 채널을 확인한다. 연 지 1분이 지나면 `orai doctor`가 `role.<역할>`을 degraded로 알린다 |
 | Claude 알림 준비 안 됨 | channel 동의·MCP 연결·`channel_ready` 호출 여부를 `orai status`로 확인. 초기 연결 중 잠깐 `no MCP server configured`가 보일 수 있다. 알림 항목에 `같은 역할의 채널 N개 대기 (pid …)`가 있으면 같은 역할의 Claude 대화가 둘 이상 떠 있고 알림은 그중 하나로만 간다. 그 역할의 Claude를 모두 끈 뒤 `orai <역할>`로 한 번만 다시 연다 |
 | `알렸지만 받지 않음 N건` | Orai가 알림을 보냈지만 역할이 아직 `orai inbox <ID>`로 받지 않았다. 알림이 대화에 보였는지는 Orai가 알 수 없다. 그 역할 터미널에서 진행 중인 턴이나 열린 대화상자를 확인하고 `orai inbox`를 실행한다. 10분이 지나면 `orai doctor`가 `role.<역할>`을 degraded로 알린다 |
 | `마지막 턴 끊김 (…)`·`마지막 턴 실패 (…)` (Claude 역할) | 그 역할의 마지막 턴이 끊겼거나(괄호 안은 Claude hook 값 그대로: 누가·왜·어디서) API 오류로 끝났고, 그 뒤 정상으로 끝난 턴이 없다. 사람이 끊었으면 의도한 것이다. 그 역할 터미널에서 이어서 할 일을 입력하거나 `orai inbox`로 남은 메시지를 받게 한다. Orai는 다시 깨우지 않는다. Claude Code 2.1.335 미만은 hook이 없어 표시되지 않고 `orai doctor`의 `tool.claude`가 degraded다 |

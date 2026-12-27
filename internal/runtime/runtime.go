@@ -330,6 +330,22 @@ func str(m map[string]any, key string) string {
 // Capture is the SessionStart hook: bind the provider's conversation ID to this run only.
 // Within a run only /clear may replace that ID.
 func Capture(p *project.Project, in io.Reader, out io.Writer) error {
+	err := capture(p, in, out)
+	var refused *refusedCapture
+	if errors.As(err, &refused) {
+		recordRefusal(p.RoleFiles(os.Getenv("ORAI_ROLE")), os.Getenv("ORAI_RUN_NONCE"), err, time.Now())
+	}
+	return err
+}
+
+// refusedCapture is a SessionStart hook whose conversation was not taken as the role's.
+type refusedCapture struct{ reason string }
+
+func (r *refusedCapture) Error() string { return r.reason }
+
+func refuseCapture(reason string) error { return &refusedCapture{reason} }
+
+func capture(p *project.Project, in io.Reader, out io.Writer) error {
 	roleName, nonce := os.Getenv("ORAI_ROLE"), os.Getenv("ORAI_RUN_NONCE")
 	if roleName == "" || nonce == "" {
 		return nil
@@ -357,7 +373,7 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 	}
 	sid, err := CanonicalUUID(str(event, "session_id"))
 	if err != nil {
-		return err
+		return refuseCapture(err.Error())
 	}
 	files := p.RoleFiles(roleName)
 	current, err := state.ReadJSON(files.State())
@@ -368,7 +384,7 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 		current = map[string]any{}
 	}
 	if str(current, "nonce") != nonce || (str(current, "status") != "starting" && str(current, "status") != "running") {
-		return errors.New("stale launch hook; refusing identity capture")
+		return refuseCapture("stale launch hook; refusing identity capture")
 	}
 	// The hook runs the orai on PATH, so an upgrade shows here first (#126).
 	_ = AnnounceRules(p)
@@ -379,16 +395,16 @@ func Capture(p *project.Project, in io.Reader, out io.Writer) error {
 	// The hook's cwd follows the session's `cd`; once the ID is recorded, nonce and ID
 	// identify compact and resume, so only a first or replacing capture checks the folder.
 	if saved != sid && !insidePath(str(event, "cwd"), str(current, "cwd")) {
-		return errors.New("session cwd does not match the role worktree")
+		return refuseCapture("session cwd does not match the role worktree")
 	}
 	cleared := str(event, "source") == "clear"
 	if saved != "" && saved != sid {
 		if !cleared {
-			return errors.New("unexpected conversation identity; use --fresh explicitly")
+			return refuseCapture("unexpected conversation identity; use --fresh explicitly")
 		}
 		// Without a path the new ID would keep the old conversation's transcript.
 		if str(event, "transcript_path") == "" {
-			return errors.New("clear hook has no transcript path; refusing to replace the identity")
+			return refuseCapture("clear hook has no transcript path; refusing to replace the identity")
 		}
 		if err := files.Archive(current); err != nil {
 			return err
@@ -891,12 +907,15 @@ type RoleStatus struct {
 	Running  bool     `json:"running"`
 	// Suspended is a running role whose session process is stopped (Ctrl+Z in its
 	// terminal): it holds the role but answers nothing and no notification lands.
-	Suspended     bool   `json:"suspended,omitempty"`
-	SessionID     any    `json:"session_id"`
-	DeliveryReady bool   `json:"delivery_ready"`
-	LastError     any    `json:"last_error"`
-	Pending       *int   `json:"pending,omitempty"`
-	MailError     string `json:"mail_error,omitempty"`
+	Suspended     bool `json:"suspended,omitempty"`
+	SessionID     any  `json:"session_id"`
+	DeliveryReady bool `json:"delivery_ready"`
+	LastError     any  `json:"last_error"`
+	// NotReady says why a running role gets no notification (absent when it is ready,
+	// suspended or has standby channels, which say so themselves).
+	NotReady  *NotReady `json:"not_ready,omitempty"`
+	Pending   *int      `json:"pending,omitempty"`
+	MailError string    `json:"mail_error,omitempty"`
 	// AutoSync is how this role's host takes part in keeping the QMD index in step:
 	// "looking", "standing by", "off"; absent where QMD is not used.
 	AutoSync string `json:"autosync,omitempty"`
@@ -1002,6 +1021,9 @@ func roleStatus(p *project.Project, role config.Role, guide bool) RoleStatus {
 		if len(item.StandbyChannels) > 0 {
 			item.DeliveryReady = false
 		}
+	}
+	if active && !item.DeliveryReady && !item.Suspended && len(item.StandbyChannels) == 0 {
+		item.NotReady = notReady(files, role.Provider, current, delivery)
 	}
 	if run := lastHookRun(p, name); run.Valid && role.Provider == "codex" {
 		item.LastHookRun = &run.At

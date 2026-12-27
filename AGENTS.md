@@ -32,7 +32,7 @@ PR을 올리기 전에 맥에서 `mise run check`를 통과시킨다. `internal/
 
 외부 의존성을 늘리지 않는다(현재 `BurntSushi/toml`, `fsnotify`). 테스트에서 바꿔 끼워야 하는 동작은 패키지 수준 함수 변수로 노출한다.
 
-템플릿(`internal/scaffold/templates/`)을 바꾸면 바이너리에 내장되므로, `go run ./cmd/orai setup --no-tools`로 이 저장소의 생성 파일도 갱신한다(`TestThisRepositoryIsSetupCurrent`가 누락을 잡는다).
+템플릿(`internal/scaffold/templates/`)을 바꾸면 바이너리에 내장되므로, `go run ./cmd/orai setup --no-tools`로 이 저장소의 생성 파일도 갱신한다. git worktree에서는 `--project "$PWD"`를 붙인다(없으면 메인 checkout의 파일을 고친다)(`TestThisRepositoryIsSetupCurrent`가 누락을 잡는다).
 
 ## 탐색 도구
 

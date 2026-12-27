@@ -72,7 +72,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   roles/<role>.channel.lock                     Claude 역할의 알리는 채널 하나 (flock)
   roles/<role>.channel.standby.json             잠금을 기다리는 같은 역할의 다른 채널 (pid/nonce별 항목)
   roles/<role>.notified.jsonl (+ .1)            알린 기록: 알린 ID마다 한 줄(시각, provider, pid, nonce). 256 KiB에서 회전본 하나
-  roles/<role>.hook.json                        마지막 SessionStart hook 캡처 시각과 처리한 orai 버전 (실행·--fresh에 지우지 않음)
+  roles/<role>.hook.json                        마지막 SessionStart hook 캡처 시각과 처리한 orai 버전, 그 뒤 거부한 시각·까닭 (실행·--fresh에 지우지 않음)
   roles/<role>.turn.json                        Claude 역할의 마지막 턴 끊김(Interrupt·StopFailure hook 값, 세션 ID). 같은 세션의 Stop hook이 지운다
   roles/user.notice.lock, user.notice.json      user 메일함 데스크톱 알림의 패스 잠금과 이미 알린 받지 않은 ID
   codex-config.lock         Codex 역할의 `.codex/config.toml`과 `.git/info/exclude`를 고치는 짧은 잠금 (동시에 시작한 역할)
