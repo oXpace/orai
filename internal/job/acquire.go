@@ -349,7 +349,7 @@ func waitAll(p *project.Project, r *Record, groups []*group, limit time.Duration
 				} else {
 					var err error
 					if on.PID, on.Command, err = holdingProcess(p, path); err != nil {
-						on.Detail = "cannot tell which process holds it: " + err.Error()
+						on.Detail = "holding process not fully known: " + err.Error()
 					}
 					holderOf[path+holder] = on
 				}
