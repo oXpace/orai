@@ -191,7 +191,7 @@ func TestAFollowUpNoticeIsNotAnAnswer(t *testing.T) {
 	if len(open) != 1 || open[0].Status != NoAnswer || open[0].Since != open[0].Created {
 		t.Fatalf("after the notice: %+v", open)
 	}
-	if items, _ := List(root, "manager", false, nil); len(items) != 1 || items[0].State != Pending {
+	if items, _ := List(root, "manager", false, Marks{}); len(items) != 1 || items[0].State != Pending {
 		t.Fatalf("todo list: %+v", items)
 	}
 }
@@ -239,5 +239,81 @@ func TestSettleLeavesStandingOrdersOpen(t *testing.T) {
 	open, _ := Open(root, "engineer", false, Marks{})
 	if len(open) != 1 || strings.Join(open[0].Labels, ",") != "pinned" {
 		t.Fatalf("labels not carried: %+v", open)
+	}
+}
+
+// Issue #188: a todo its requester replaced or settled leaves the default list on both
+// sides; --all says how it was closed.
+func TestListLeavesOutWhatTheRequesterClosed(t *testing.T) {
+	root := newRoot(t)
+	assign := func(to []string, name string) string {
+		t.Helper()
+		sent, err := Assign(root, "manager", to, Ref{Name: name}, "조건")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sent.ID
+	}
+	state := func(me, id string, all bool, marks Marks) string {
+		t.Helper()
+		items, err := List(root, me, all, marks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			if it.ID == id {
+				return strings.TrimSpace(it.State + " " + it.SupersededBy)
+			}
+		}
+		return ""
+	}
+	settle := func(id, to, name, by string) {
+		t.Helper()
+		opt := mail.SendOptions{Kind: "decision", Thread: "todo/" + name, Refs: []string{id}, Labels: []string{SettledThrough}}
+		if by != "" {
+			opt.Refs = []string{by, id}
+			opt.Context = map[string]any{SupersededByKey: by}
+		}
+		if _, err := root.Send("manager", []string{to}, "정리", opt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, next := assign([]string{"engineer"}, "a"), assign([]string{"engineer"}, "b")
+	settle(old, "engineer", "a", next)
+	dropped := assign([]string{"engineer"}, "c")
+	settle(dropped, "engineer", "c", "")
+	done := assign([]string{"engineer"}, "d")
+	if _, err := Answer(root, "engineer", done, "done", "보고"); err != nil {
+		t.Fatal(err)
+	}
+	settle(done, "engineer", "d", "")
+	for _, me := range []string{"manager", "engineer"} {
+		for id, want := range map[string]string{old: Superseded + " " + next, dropped: Settled, done: States["done"]} {
+			if got := state(me, id, false, Marks{}); got != "" {
+				t.Errorf("%s: closed todo listed: %q", me, got)
+			}
+			if got := state(me, id, true, Marks{}); got != want {
+				t.Errorf("%s --all: %q, want %q", me, got, want)
+			}
+		}
+		if got := state(me, next, false, Marks{}); got != Pending {
+			t.Errorf("%s: the successor is %q", me, got)
+		}
+		closed := Marks{Closed: map[string]bool{next: true}}
+		if got := state(me, next, false, closed) + "/" + state(me, next, true, closed); got != "/"+MarkedDone {
+			t.Errorf("%s: marked closed: %q", me, got)
+		}
+	}
+	// Sent to two: open until the other one closes it too.
+	both := assign([]string{"engineer", "user"}, "e")
+	settle(both, "engineer", "e", "")
+	if got := state("manager", both, false, Marks{}); !strings.Contains(got, "2명 중 1명") {
+		t.Errorf("half settled: %q", got)
+	}
+	if _, err := Answer(root, "user", both, "done", "보고"); err != nil {
+		t.Fatal(err)
+	}
+	if got := state("manager", both, false, Marks{}) + "/" + state("manager", both, true, Marks{}); got != "/"+Settled {
+		t.Errorf("settled and done: %q", got)
 	}
 }

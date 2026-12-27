@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/oXpace/orai/internal/mail"
+	"github.com/oXpace/orai/internal/project"
+	"github.com/oXpace/orai/internal/runtime"
 	"github.com/oXpace/orai/internal/work"
 )
 
@@ -101,7 +104,9 @@ func printDrained(out io.Writer, r mail.DrainResult, limit int) error {
 	return nil
 }
 
-func printSent(out io.Writer, verb string, r mail.SendResult, kind string) error {
+// printSent says what was sent, and warns of a recipient that runs but gets no
+// notification: the message waits in its mailbox.
+func printSent(p *project.Project, out io.Writer, verb string, r mail.SendResult, kind string) error {
 	if kind == "" {
 		kind = r.Kind
 	}
@@ -116,7 +121,20 @@ func printSent(out io.Writer, verb string, r mail.SendResult, kind string) error
 	if !r.Outbox.Written {
 		fmt.Fprintf(out, "note: delivered, but the sender's copy was not written: %s\n", r.Outbox.Error)
 	}
+	printNotReady(p, out, r.To)
 	return nil
+}
+
+func printNotReady(p *project.Project, out io.Writer, to []string) {
+	for _, name := range to {
+		role, ok := p.Config.Roles[name]
+		if !ok {
+			continue
+		}
+		if n := runtime.SessionState(p, role).NotReady; n != nil && n.Lasting(time.Now()) {
+			fmt.Fprintf(out, "note: %s is running but gets no notification (%s); the message waits in its mailbox. Check: orai doctor\n", name, n.Text())
+		}
+	}
 }
 
 func orDash(s string) string {

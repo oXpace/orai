@@ -46,7 +46,7 @@
 | `orai inbox --open` | 받은 요청 중 닫히지 않은 것. 줄 끝에 머문 시간. `--stale 3d`로 오래된 것만 |
 | `orai inbox --open --sent` | 보낸 요청 중 답을 기다리는 것. 여러 수신자면 수신자마다 상태 |
 | `orai inbox --open --why` | 요청마다 닫힘·열림 판정의 근거 메시지 |
-| `orai todo list [--all]` | 내 메일함의 todo와 마지막 상태 |
+| `orai todo list [--all]` | 내 메일함의 열린 todo와 마지막 상태. `--all`은 닫힌 것까지 |
 
 같은 thread에 있다는 것만으로 답이 아니다. 판정 근거는 `--why`로 본다.
 

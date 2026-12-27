@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -257,23 +258,34 @@ type Item struct {
 	State      string `json:"state"`
 	Created    string `json:"created"`
 	AnsweredAt string `json:"answered_at,omitempty"`
+	// SupersededBy is the request that replaced this one (state Superseded).
+	SupersededBy string `json:"superseded_by,omitempty"`
 }
+
+// States of a listed todo that its answers did not end: replaced by a newer request, or
+// marked handled on this computer. Settled is the third.
+const (
+	Superseded = "대체됨"
+	MarkedDone = "닫음"
+)
 
 // Closed reports whether a todo's latest state ends it.
 func Closed(state string) bool { return state == States["done"] || state == States["reject"] }
 
 // List reads the caller's own mailbox only: todos received (answered by what the caller
 // sent) and todos sent (answered by what the caller received). Only todos in the
-// format `orai todo` writes are listed; all=false leaves out done and refused ones. A
-// todo sent to several recipients is done only when each of them closed it (Open's
-// judgment).
-func List(root mail.Root, me string, all bool, undelivered map[string][]string) ([]Item, error) {
+// format `orai todo` writes are listed; all=false leaves out the ones Open counts as
+// closed: done, refused, settled or replaced by their requester, or marked handled
+// (marks). A todo sent to several recipients is done only when each of them closed it. A
+// note to oneself, which Open leaves out, is listed.
+func List(root mail.Root, me string, all bool, marks Marks) ([]Item, error) {
 	received, sent, err := root.Mailbox(me)
 	if err != nil {
 		return nil, err
 	}
 	items := []Item{}
-	through := settledThrough(append(append([]mail.Message{}, received...), sent...))
+	both := append(append([]mail.Message{}, received...), sent...)
+	through, successors := settledThrough(both), supersessions(both)
 	collect := func(todos, answers []mail.Message, direction string) {
 		for _, m := range todos {
 			h := m.Header
@@ -297,19 +309,34 @@ func List(root mail.Root, me string, all bool, undelivered map[string][]string) 
 			if state, at := latestState(refs); state != "" {
 				item.State, item.AnsweredAt, closed = state, at, Closed(state)
 			}
-			if _, done, _ := requestStatus(m, refs); done {
-				closed = true // a closing label (AMQ) ends it too
+			if label, done, _ := requestStatus(m, refs); done && !closed {
+				item.State, closed = label, true // a closing label (AMQ) ends it too
 			}
-			if direction == "sent" && perRecipient(m, me) != nil {
-				// Several recipients: closed only when every one of them closed it.
-				status, done, _ := sentStatus(m, refs, me, undelivered[h.ID], through)
-				closed = done
-				if !done {
+			settled := through
+			if Kept(h.Labels) {
+				settled = nil // a settle marker does not close a standing instruction
+			}
+			byRequester := isSettled(settled, h.From, me, h.Thread, h.ID)
+			if direction == "sent" {
+				undelivered := marks.Undelivered[h.ID]
+				if perRecipient(m, me) != nil {
+					// Several recipients: closed only when every one of them closed it.
+					_, closed, _ = sentStatus(m, refs, me, undelivered, nil)
+				}
+				status, done, recipients := sentStatus(m, refs, me, undelivered, settled)
+				byRequester = done && slices.ContainsFunc(recipients, func(r Recipient) bool { return r.Status == Settled })
+				if !closed && !done && perRecipient(m, me) != nil {
 					item.State = status
 				}
 			}
-			if direction == "received" && isSettled(through, h.From, me, h.Thread, h.ID) {
-				closed = true // the requester settled it
+			if byRequester && !closed {
+				item.State, closed = Settled, true
+				if next := successors[h.ID]; next != "" {
+					item.State, item.SupersededBy = Superseded, next
+				}
+			}
+			if marks.Closed[h.ID] && !closed {
+				item.State, closed = MarkedDone, true
 			}
 			if all || !closed {
 				items = append(items, item)

@@ -116,7 +116,10 @@ func Diagnose(p *project.Project) []doctor.Check {
 		if err == nil {
 			saved, err = state.ReadJSON(files.State())
 		}
-		if err == nil {
+		// A run whose conversation is not recorded yet has nothing to resume; deliveryCheck
+		// says why once it has lasted.
+		starting := err == nil && detail["running"] == true && saved != nil && saved["captured_at"] == nil
+		if err == nil && !starting {
 			err = ValidateSaved(saved, role, cwd)
 		}
 		if err != nil {
@@ -146,6 +149,9 @@ func Diagnose(p *project.Project) []doctor.Check {
 		if saved != nil {
 			reason, detail["session_id"] = "exact resume ready", saved["session_id"]
 		}
+		if starting {
+			reason = "starting; its conversation is not recorded yet"
+		}
 		if check, ok := deliveryCheck(p, role, detail, time.Now()); ok {
 			checks = append(checks, check)
 			continue
@@ -168,8 +174,8 @@ func Diagnose(p *project.Project) []doctor.Check {
 const StaleNotice = 10 * time.Minute
 
 // deliveryCheck reports a running role whose notifications are not landing: a standby
-// channel alive beside the one that notifies, or a message announced over StaleNotice
-// ago and still unreceived.
+// channel alive beside the one that notifies, no way to notify it, or a message announced
+// over StaleNotice ago and still unreceived.
 func deliveryCheck(p *project.Project, role config.Role, detail map[string]any, now time.Time) (doctor.Check, bool) {
 	item := SessionState(p, role)
 	if !item.Running {
@@ -188,6 +194,20 @@ func deliveryCheck(p *project.Project, role config.Role, detail map[string]any, 
 			fmt.Sprintf("%d more Claude channel(s) of %s are standing by (pid %v); the role is open in more than one conversation, and notifications go to one of them only",
 				len(item.StandbyChannels), name, item.StandbyChannels),
 			fmt.Sprintf("Quit every Claude conversation of %s, then open it once with `orai %s`", name, name)).WithDetail(detail), true
+	}
+	if n := item.NotReady; n != nil && n.Lasting(now) {
+		detail["not_ready"] = n
+		reason := map[string]string{
+			HookNotRun:      "its SessionStart hook has not run",
+			HookRefused:     "its SessionStart hook ran and was refused",
+			DeliveryFailed:  "the last notification failed",
+			NotifierWaiting: "its notifier is not ready",
+		}[n.Reason]
+		if n.Detail != "" {
+			reason += " (" + n.Detail + ")"
+		}
+		return doctor.New("role."+name, doctor.Degraded,
+			name+" is running but gets no notification: "+reason, notReadyAdvice(name, role.Provider, n)).WithDetail(detail), true
 	}
 	if item.NotifiedPending > 0 && now.Sub(time.Unix(int64(item.OldestNotifiedAt), 0)) >= StaleNotice {
 		detail["notified_pending"], detail["oldest_notified_at"] = item.NotifiedPending, item.OldestNotifiedAt

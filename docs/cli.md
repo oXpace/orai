@@ -280,8 +280,9 @@ line, the state line), you write only the content.
                         30m), a notice labelled follow-up lands in your own inbox and
                         wakes you once; closing it first cancels the notice
   list [--all]          open todos in your own mailbox, received and sent, with their
-                        latest state (대기 until answered); --all adds done and refused
-                        ones. Only todos in the format above are tracked (not older or
+                        latest state (대기 until answered); --all adds closed ones: done,
+                        refused, 대체됨 → <new ID> (inbox --settle --superseded-by),
+                        정리됨 (--settle), 닫음 (--close). Only todos in the format above are tracked (not older or
                         free-form ones). Reads only your mailbox
 
   --batch FILE|-         hand over several todos at once from a JSON array, such as

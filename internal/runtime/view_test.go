@@ -250,7 +250,7 @@ func TestRoleTable(t *testing.T) {
 	}
 	defer lock.Close()
 	f.state(t, map[string]any{"status": "running", "captured_at": nil, "transcript": transcript})
-	expect("실행 중", "ed936671", "준비 안 됨")
+	expect("실행 중", "ed936671", "준비 안 됨 · hook이 아직 돌지 않음")
 
 	f.state(t, map[string]any{"status": "running", "captured_at": 1.0, "transcript": transcript})
 	deliver := func(ready bool, failure any) {
@@ -268,7 +268,7 @@ func TestRoleTable(t *testing.T) {
 
 	// An error an earlier run left is not this run's.
 	f.state(t, map[string]any{"status": "starting", "nonce": "run-two", "captured_at": nil, "transcript": transcript})
-	expect("실행 중", "ed936671", "준비 안 됨")
+	expect("실행 중", "ed936671", "준비 안 됨 · hook이 아직 돌지 않음")
 }
 
 func TestRoleTableRefusesUnknownRole(t *testing.T) {
