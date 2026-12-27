@@ -12,7 +12,9 @@
 | `todo` | 일을 맡김 (`orai todo`) | `status`의 `상태: 완료` 또는 `상태: 반려` |
 | `review_request` | 검토 요청 (`orai review`) | `review_response`의 `판정:` |
 | `decision` | 리더에게 결정 요청. thread는 `decision/`로 시작한다 | 리더의 `decision` (`orai reply`가 고른다) |
-| `status`, `answer`, `review_response` | 회신 | 요청을 닫는다 |
+| `status` | 진행 공유, 수락·막힘 | 닫을 것이 없다. 원 요청은 열려 있다 |
+
+고르는 예: 고쳐 달라 → `todo`. 이 커밋이 맞는지 판정해 달라 → `review_request`. 어느 쪽인지 알려 달라 → `question`. 절반 끝났다 → `status`.
 
 회신은 `orai reply`가 원본에 맞는 kind를 고른다. `--kind todo`나 `--kind question`을 단 회신은 새 요청으로 세어진다.
 
@@ -27,6 +29,7 @@
 | change의 task | `change/<이름>` | `change: <이름> task: 1.2` (번호는 `tasks.md`의 것. `openspec instructions apply`의 순서 id가 아니다) |
 | change 없는 일 | `todo/<짧은 이름>` | `todo: <짧은 이름>`, 둘째 줄부터 완료 조건 |
 | 검토 요청 | `change/<이름>` | `change: <이름> commit: <SHA>` |
+| 커밋이 아닌 것의 검토 (`--target`) | `change/<이름>`, change가 없으면 `review/<짧은 이름>` | `change: <이름> target: <URL·경로> rev: <판본>` 또는 `review: <짧은 이름> target: …` |
 | 결정 요청 | `decision/<주제>` | 질문 한 줄 |
 
 - todo 회신의 둘째 줄: `상태: 수락|반려|막힘|완료`. 검토 회신의 둘째 줄: `판정: 승인|수정 요청`.
@@ -38,6 +41,20 @@
 - 수락 회신은 선택이다. 받은 쪽의 첫 진행 메시지가 수락을 겸한다.
 - 수락은 요청을 닫지 않고 맡긴 쪽을 깨우지 않는다(`notify: passive`). 맡긴 쪽은 수락을 기다리며 턴을 쓰지 않는다.
 - 수락만 보내고 턴을 끝내지 않는다. 같은 턴에 다음 단계로 간다.
+
+## 무엇이 요청을 닫는가
+
+원 요청에 단 회신만 본다. 읽은 것(`orai inbox <ID>`)과 회신이 아닌 메시지는 닫지 않는다.
+
+| 요청 | 닫힘 | 계속 열림 |
+|---|---|---|
+| `todo` | `상태: 완료`, `상태: 반려` | `상태: 수락`, `상태: 막힘`, 진행 공유 |
+| `review_request` | `판정: 승인`, `판정: 수정 요청` (그 회차만 닫힌다) | 판정 줄이 없는 회신 |
+| `question` | 답 | `--kind status`로 단 진행 공유 |
+| `decision` | 리더의 결정 | 진행 공유 |
+
+- 검토가 닫혀도 그 일을 맡긴 todo는 따로 남는다. todo는 맡은 쪽이 `orai todo done`으로 닫는다.
+- 예: 맡은 쪽이 수락했다 → 맡긴 쪽의 `orai inbox --open --sent`에 수락 상태로 남는다. 완료를 보냈다 → 양쪽 목록에서 빠진다. 왜 남았는지는 `--why`가 보인다.
 
 ## 열린 요청 보기
 

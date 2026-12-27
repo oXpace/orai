@@ -460,7 +460,7 @@ orai board --json        # 같은 내용을 줄이지 않은 JSON으로
 
 | 묶음 | 내용 |
 |---|---|
-| 내 차례 | 받지 않은 메시지 수와, 내가 받아 아직 닫지 않은 요청. 역할 세션이면 그 역할, 밖이면 `user`가 `나`다 |
+| 내 차례 | 받지 않은 메시지 수와, 내가 받아 아직 닫지 않은 요청, 내가 남긴 열린 인계(작업 이름과 읽는 명령만, 첫 줄은 보이지 않음). 역할 세션이면 그 역할, 밖이면 `user`가 `나`다 |
 | 멈춘 것 | 남이 받은 요청 가운데 근거가 있는 것: 받은 역할이 실행 중이 아님·일시정지·마지막 턴 끊김, 알린 지 10분이 지나도록 받지 않음, 시한 지남, 막힘, 수락한 뒤 하루 넘게 회신 없음. 근거와 다음에 할 명령 하나를 보인다. 원인은 추정하지 않는다 |
 | 기다리는 요청 | 그 밖에 역할들과 `user`가 받은 열린 요청 |
 | 변경 | `[integrations.openspec]`이 있으면 역할 worktree마다 활성 change의 체크한 task 수/전체 task 수와 역할. 모두 체크했지만 보관하지 않은 것은 `보관 전`이다. 폴더마다 `openspec list --json`(5초 제한)을 한 번 실행하므로 병합 전 진행도 보인다 |
@@ -523,14 +523,18 @@ orai todo accept|reject|block|done <받은-ID> [본문]   # 둘째 줄 상태: �
 orai todo list [--all] [--json]                      # 내 메일함의 열린 받은·보낸 todo와 마지막 상태 (--all은 닫힌 것까지)
 orai todo --batch <파일|-> [--json]                  # JSON 배열의 여러 todo를 한 번에 (아래)
 orai review <role|user> <change> [본문] [--again <판정-ID>]   # 첫 줄 change: <change> commit: <HEAD>
+orai review <role|user> <change> --commit <커밋>       # HEAD 대신 그 커밋. change가 그 커밋 안에 있어야 한다
+orai review <role|user> <change> --target <URL|경로> [--revision <판본>]   # 첫 줄 change: <change> target: <대상> rev: <판본>
+orai review <role|user> --name <짧은 이름> --target <URL|경로>   # change 없는 검토 (thread review/<이름>, 첫 줄 review: <이름> target: …)
 orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 승인|수정 요청 (changes는 본문 필수)
 # todo done, review 요청, approve|changes는 --job <ID>(여러 번)로 job 결과 줄을 덧붙인다
 ```
 
 - **여러 todo 한 번에** (`--batch`): 하루 계획을 여러 역할에 나눠 맡길 때 쓴다. 입력은 JSON 배열이고 항목마다 `to`, `change`(선택 `task`) 또는 `name`, `body` 또는 `file`을 적는다(모르는 키는 거부). 예: `[{"to":"engineer","change":"add-x","task":"1.1"},{"to":"reviewer","name":"check-a","body":"완료 조건"}]`. 보내기 전에 모든 항목(받는 사람, change 존재, 필드 조합)을 검사하고 하나라도 틀리면 항목 번호와 이유를 알리고 아무것도 보내지 않는다(종료 코드 2). 각 항목은 단건 `orai todo`와 같은 kind·thread·첫 줄로 간다. 내가 이미 보낸 todo 가운데 받는 사람·thread·첫 줄이 같은 것이 있으면 `skipped`와 그 ID를 내므로, 일부가 실패한 목록을 그대로 다시 실행하면 실패분만 간다(같은 과제를 일부러 다시 보내려면 단건 `orai todo`). 배달 실패는 `failed`로 적고 다음 항목을 보낸다(하나라도 실패하면 종료 코드 1).
-- change는 호출한 worktree의 `openspec/changes/<change>`에 있어야 한다. 검토 요청은 커밋하지 않은 변경(추적 밖 파일 포함)이 있으면 거부한다.
+- change는 호출한 worktree의 `openspec/changes/<change>`에 있어야 한다. 검토 요청은 커밋하지 않은 변경(추적 밖 파일 포함)이 있으면 거부한다. `--commit`과 `--target`은 지금 worktree의 상태와 무관하다. 다음 작업으로 넘어간 뒤 앞 커밋을 검토받거나(`--commit 1a2b3c4`), 이슈의 계획(`--target https://github.com/…/issues/7`)이나 빌드(`--target dist/app.zip --revision 42`)를 검토받을 때 쓴다. 없는 커밋이나 잘못 섞은 옵션은 HEAD로 대신하지 않고 종료 코드 2로 거부한다. `--target`이 실제로 열리는지는 확인하지 않는다.
 - 회신은 자기가 받은 메시지에만 할 수 있고, kind가 맞아야 한다(todo에는 `todo`, 검토 요청에는 `review`). 회신해도 원본은 받음 처리되지 않는다.
 - `orai todo <내 역할> --name <이름> '조건'`은 자기 대기 목록이다. 자기에게 보낸 메시지는 받은 것으로 들어가 알림이 오지 않는다.
+- `todo done|reject|block`과 `review approve|changes`는 보낸 결과 뒤에 `남은 일`을 붙인다: 내가 받아 아직 닫지 않은 요청과 열린 인계를 오래된 것부터 셋씩, 나머지는 건수와 볼 명령. 없으면 붙이지 않는다. 읽지 못하면 `확인 못 함`이고 회신은 이미 갔으므로 종료 코드는 0이다. `--json`에는 넣지 않는다.
 - `todo`와 `review`는 첫 줄을 제목으로 보내므로 답장 제목이 `Re: change: ...`가 된다.
 - `todo list`는 `orai inbox --open`처럼 정리한 요청을 뺀다. `--all`은 완료·반려와 함께 `대체됨 → <새 ID>`(`--settle --superseded-by`), `정리됨`(`--settle`), `닫음`(`--close`, 이 컴퓨터에만 있는 표시)을 보인다.
 - `todo list`는 자기 메일함만 읽는다. 다른 역할의 진행은 그 역할이 보낸 회신으로만 보인다.
@@ -547,6 +551,7 @@ orai handoff --close [--work <이름>] [이유]                 # 인계를 끝�
 
 - 역할 세션에서만 쓴다. 인계는 자기 메일함에 자기에게 보낸 메시지(kind `status`, label `handoff`, thread `handoff/<역할>[/<이름>]`)라 알림도 대기 메시지도 없고, `amq`와 다른 컴퓨터에서도 보인다. 같은 작업으로 다시 쓰면 refs로 이전 인계를 대체한다. 본문은 16 KiB까지다.
 - 새 세션과 `/clear` 뒤 문구의 받은편지함 줄이 열린 인계 수를 알리고, 스킬의 "세션 시작" 절이 `orai handoff --show`로 읽게 한다. 재개·compact는 세지 않는다. 제목과 본문은 넣지 않는다.
+- 하던 일을 멈추고 다른 요청을 먼저 처리할 때도 쓴다. `orai handoff --work <이름> $'다음 행동: …\n<TODO ID>'`로 남기면 `orai board`의 `내 차례`와 회신 직후의 `남은 일`에 나온다. todo를 끝내도 인계는 저절로 끝나지 않으므로 `--close`한다.
 - `--close`는 label `handoff-closed`인 메시지를 더한다. 원문은 지우지 않는다. 인계 메시지는 요청이 아니어서 `--open`에 나오지 않고 승인·완료·수신 상태를 바꾸지 않는다. 요청에 label `handoff`가 붙어 있으면 일괄 정리에서 빠진다.
 
 ## 역할 이름 바꾸기와 지우기

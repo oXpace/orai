@@ -34,7 +34,9 @@ what agents use (inside role sessions or not):
   todo list [--all] [--json]
   todo --batch <file|-> [--json]
                         Hand work over; Orai writes the message format
-  review <role|user> <change> [BODY | --body TEXT | --file PATH] [--again <ID>] [--follow-up D]
+  review <role|user> <change> [BODY | --body TEXT | --file PATH] [--commit REV] [--again <ID>] [--follow-up D]
+  review <role|user> <change> --target <URL|path> [--revision R] [BODY ...] [--again <ID>] [--follow-up D]
+  review <role|user> --name <short name> --target <URL|path> [--revision R] [BODY ...] [--again <ID>]
   review approve|changes <ID> [BODY | --body TEXT | --file PATH]
                         Ask for a review and give the verdict
   job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--require-same-source] [--json] [-- ARGS...]
@@ -231,7 +233,8 @@ Where the project's work stands, read from what is already on disk. It receives,
 closes and sends nothing and keeps no state. Groups with nothing to show are left out:
 
   내 차례         what waits for you (the role in a role session, else the user): new
-                  messages, and the requests you received and have not closed
+                  messages, the requests you received and have not closed, and the
+                  works you left an open handoff on
   멈춘 것         requests others hold that may not move, with the facts (its role is not
                   running, suspended, or had its last turn cut; announced 10 minutes ago
                   and not received; past its deadline; 막힘; accepted, then no answer for
@@ -247,7 +250,7 @@ its subject or body. A group shows 10 entries, then how many more and the comman
 lists them. What cannot be read shows as 확인 못 함 with the reason, not as none.
 
   --changes   only 변경, every change
-  --json      everything as JSON, not cut to 10: me, mine (new, requests), stalled,
+  --json      everything as JSON, not cut to 10: me, mine (new, requests, handoffs), stalled,
               waiting, changes, jobs, unknown (what could not be read)
 ```
 
@@ -296,6 +299,8 @@ line, the state line), you write only the content.
                         running a list again sends only what failed. One line per item:
                         sent|skipped|failed|partial (some recipients did not get it)
 
+After done, reject, block and a verdict (orai review), the requests still open for you and
+your open handoffs follow (3 of each, oldest first), so work put aside is not forgotten.
 BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
 The answers are status messages whose second line
 is 상태: 수락|반려|막힘|완료. `orai send --kind todo` still works, and is the way to
@@ -305,14 +310,26 @@ reach a role named like an action here (list, accept, reject, block, done).
 ## orai review
 
 ```text
-usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--again <ID>] [--follow-up D]
+usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--commit REV] [--again <ID>] [--follow-up D]
+       orai review <role|user> <change> --target <URL|path> [--revision R] [BODY ...] [--again <ID>] [--follow-up D]
+       orai review <role|user> --name <short name> --target <URL|path> [--revision R] [BODY ...] [--again <ID>]
        orai review approve|changes <ID> [BODY | --body TEXT | --file PATH]
 
-Ask for a review of committed work and give the verdict; Orai writes the format.
+Ask for a review of committed work, or of something outside this worktree, and give the
+verdict; Orai writes the format.
 
   <role> <change>       ask for a review of this worktree's HEAD (named in the first
                         line, change: <change> commit: <SHA>). Refused while the worktree
                         has uncommitted changes
+  --commit REV          review that commit instead of HEAD (a SHA, branch or tag, written as
+                        its SHA). The change must be in that commit; uncommitted changes
+                        here do not matter
+  --target T            review something else: an issue, a design, a build (a URL or a
+                        path, without spaces; first line change: <change> target: <T>).
+                        Not checked. The reviewer must be able to open it
+  --revision R          the target's revision (rev: <R>), so a later round is told apart
+  --name N              a --target without a change (thread review/N, first line
+                        review: <N> target: <T>)
   --again <ID>          a new round: names the verdict you received and addressed
   --follow-up D         if no verdict came after D (3d, 12h, 30m), a notice wakes you once
   approve <ID>          approve a received review request (body optional)

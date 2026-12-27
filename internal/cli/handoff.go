@@ -192,3 +192,11 @@ func workName(w string) string {
 	}
 	return w
 }
+
+// handoffCommand is `orai handoff --<mode>` for one work.
+func handoffCommand(mode, w string) string {
+	if w == "" {
+		return "orai handoff --" + mode
+	}
+	return "orai handoff --" + mode + " --work " + w
+}

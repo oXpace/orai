@@ -38,10 +38,19 @@ type Board struct {
 	Unknown []Unknown `json:"unknown,omitempty"`
 }
 
-// Mine is what waits for Me: unread messages and open requests, null when not known.
+// Mine is what waits for Me: unread messages and open requests, null when not known, and
+// the works Me left an open handoff note on.
 type Mine struct {
 	New      *int      `json:"new"`
 	Requests []Request `json:"requests"`
+	Handoffs []Handoff `json:"handoffs,omitempty"`
+}
+
+// Handoff is an open handoff note of Me, without what it says.
+type Handoff struct {
+	ID      string `json:"id"`
+	Work    string `json:"work"` // "" for the role's default handoff
+	Created string `json:"created"`
 }
 
 // Request is an open request, by its header and the status judged.
@@ -129,6 +138,7 @@ func (b *Board) requests(p *project.Project, now time.Time) {
 	deadlines := work.NewDeadlines(root)
 	open := map[string][]work.Request{}
 	var pending *int
+	var handoffs []Handoff
 	for _, handle := range p.Config.Handles() {
 		group := GroupWaiting
 		if handle == b.Me {
@@ -146,6 +156,13 @@ func (b *Board) requests(p *project.Project, now time.Time) {
 			continue
 		}
 		deadlines.Add(handle, received)
+		if handle == b.Me {
+			for _, h := range work.HandoffsIn(received, handle) {
+				if !h.Closed {
+					handoffs = append(handoffs, Handoff{ID: h.ID, Work: h.Work, Created: h.Created})
+				}
+			}
+		}
 		if malformed > 0 {
 			b.unknown(group, fmt.Sprintf("%s의 메시지 %d개", handle, malformed), fmt.Errorf("형식이 깨진 파일"))
 		}
@@ -183,11 +200,11 @@ func (b *Board) requests(p *project.Project, now time.Time) {
 			}
 		}
 	}
-	if b.Mine == nil && pending != nil && *pending > 0 {
+	if b.Mine == nil && (pending != nil && *pending > 0 || len(handoffs) > 0) {
 		b.Mine = &Mine{}
 	}
 	if b.Mine != nil {
-		b.Mine.New = pending
+		b.Mine.New, b.Mine.Handoffs = pending, handoffs
 		if _, read := open[b.Me]; read && b.Mine.Requests == nil {
 			b.Mine.Requests = []Request{}
 		}

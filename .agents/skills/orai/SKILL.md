@@ -46,7 +46,7 @@ Orai 명령의 실행법이다. 역할 권한, 완료 기준, 보고·승인 절
 | change의 task를 맡김 | `orai todo <역할> <change>:<번호> '만족시킬 시나리오'` (여럿에게 같은 일: `a,b`) |
 | change 없는 일을 맡김 | `orai todo <역할> --name <짧은 이름> '완료 조건'` |
 | 여러 일을 한 번에 | `orai todo --batch <파일|->` (다시 실행하면 받은 수신자는 건너뛴다) |
-| 검토 요청 | 커밋한 뒤 `orai review <역할> <change>` (고친 뒤: `--again <판정-ID>`) |
+| 검토 요청 | 커밋한 뒤 `orai review <역할> <change>` (고친 뒤: `--again <판정-ID>`). 이미 넘어간 커밋은 `--commit <SHA>`, 이슈·디자인·빌드는 `--target <URL·경로> --revision <판본>` (change가 없으면 `--name <짧은 이름>`) |
 | 질문 | `orai send <역할> --kind question --thread <thread> '질문과 근거'` |
 | 결정 요청 | `orai send <리더> --kind decision --thread decision/<주제>` (아래 "묻지 않고 계속하기") |
 | 시한 | `--follow-up 1d`: 시한까지 닫히지 않으면 내 메일함에 알림이 한 번 온다 |

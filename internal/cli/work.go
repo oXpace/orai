@@ -7,9 +7,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/job"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
@@ -59,20 +61,34 @@ line, the state line), you write only the content.
                         running a list again sends only what failed. One line per item:
                         sent|skipped|failed|partial (some recipients did not get it)
 
+After done, reject, block and a verdict (orai review), the requests still open for you and
+your open handoffs follow (3 of each, oldest first), so work put aside is not forgotten.
 BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
 The answers are status messages whose second line
 is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still works, and is the way to
 reach a role named like an action here (list, accept, reject, block, done).
 `
 
-const reviewHelp = `usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--again <ID>] [--follow-up D]
+const reviewHelp = `usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--commit REV] [--again <ID>] [--follow-up D]
+       orai review <role|user> <change> --target <URL|path> [--revision R] [BODY ...] [--again <ID>] [--follow-up D]
+       orai review <role|user> --name <short name> --target <URL|path> [--revision R] [BODY ...] [--again <ID>]
        orai review approve|changes <ID> [BODY | --body TEXT | --file PATH]
 
-Ask for a review of committed work and give the verdict; Orai writes the format.
+Ask for a review of committed work, or of something outside this worktree, and give the
+verdict; Orai writes the format.
 
   <role> <change>       ask for a review of this worktree's HEAD (named in the first
                         line, change: <change> commit: <SHA>). Refused while the worktree
                         has uncommitted changes
+  --commit REV          review that commit instead of HEAD (a SHA, branch or tag, written as
+                        its SHA). The change must be in that commit; uncommitted changes
+                        here do not matter
+  --target T            review something else: an issue, a design, a build (a URL or a
+                        path, without spaces; first line change: <change> target: <T>).
+                        Not checked. The reviewer must be able to open it
+  --revision R          the target's revision (rev: <R>), so a later round is told apart
+  --name N              a --target without a change (thread review/N, first line
+                        review: <N> target: <T>)
   --again <ID>          a new round: names the verdict you received and addressed
   --follow-up D         if no verdict came after D (3d, 12h, 30m), a notice wakes you once
   approve <ID>          approve a received review request (body optional)
@@ -257,7 +273,10 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if o.flag("json") {
 			return 0, printJSON(stdout, result)
 		}
-		return 0, printSent(p, stdout, "replied", result, "")
+		if err := printSent(p, stdout, "replied", result, ""); err != nil || action == "accept" {
+			return 0, err
+		}
+		return 0, printRemaining(p, root, me, stdout)
 	}
 	// Handing over: <role>[,<role>...] <change>[:<task>] or <role> --name N.
 	if o.has("job") {
@@ -517,7 +536,8 @@ func runTodoBatch(o options, stdin io.Reader, stdout io.Writer) (int, error) {
 }
 
 func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
-	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "again": true, "job": true, "follow-up": true})
+	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "again": true, "job": true, "follow-up": true,
+		"commit": true, "target": true, "revision": true, "name": true})
 	if err != nil {
 		return exitUsage, err
 	}
@@ -532,7 +552,7 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	root := mail.Root(p.MailRoot())
 	action := o.args[0]
 	if reviewVerdicts[action] {
-		if len(o.args) < 2 || o.has("again") || o.has("follow-up") {
+		if len(o.args) < 2 || slices.ContainsFunc([]string{"again", "follow-up", "commit", "target", "revision", "name"}, o.has) {
 			return exitUsage, usagef("usage: orai review %s <ID> [BODY | --body TEXT | --file PATH]", action)
 		}
 		body, err := workBody(o, 2, stdin, work.NeedsBody(action))
@@ -550,23 +570,44 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if o.flag("json") {
 			return 0, printJSON(stdout, result)
 		}
-		return 0, printSent(p, stdout, "replied", result, "")
+		if err := printSent(p, stdout, "replied", result, ""); err != nil {
+			return 0, err
+		}
+		return 0, printRemaining(p, root, me, stdout)
 	}
 	if err := knownHandle(p, action); err != nil {
 		return exitUsage, err
 	}
-	if len(o.args) < 2 {
-		return exitUsage, usagef("usage: orai review <role|user> <change> [BODY] [--again <ID>]")
+	for _, name := range []string{"commit", "target", "revision", "name"} {
+		if o.has(name) && strings.TrimSpace(o.get(name)) == "" {
+			return exitUsage, usagef("--%s is empty", name) // never read as HEAD
+		}
 	}
-	ref, err := work.ParseRef(o.args[1])
-	if err != nil || ref.Task != "" {
-		return exitUsage, usagef("usage: orai review <role|user> <change> (a change name, without a task)")
+	of := work.Subject{Commit: o.get("commit"), Target: o.get("target"), Revision: o.get("revision")}
+	lead := 2
+	if o.has("name") {
+		ref, err := work.NameRef(o.get("name"))
+		if err != nil {
+			return workErr(p, err)
+		}
+		of.Name, lead = ref.Name, 1
+	} else {
+		if len(o.args) < 2 {
+			return exitUsage, usagef("usage: orai review <role|user> <change> [BODY] [--commit <rev> | --target <URL or path> [--revision <rev>]] [--again <ID>]\n(without a change: --target ... --name <short name>)")
+		}
+		ref, err := work.ParseRef(o.args[1])
+		if err != nil || ref.Task != "" {
+			return exitUsage, usagef("usage: orai review <role|user> <change> (a change name, without a task)")
+		}
+		of.Change = ref.Change
 	}
-	worktree, err := callerWorktree(p)
-	if err != nil {
-		return exitUsage, err
+	worktree := ""
+	if of.Target == "" {
+		if worktree, err = callerWorktree(p); err != nil {
+			return exitUsage, err
+		}
 	}
-	body, err := workBody(o, 2, stdin, false)
+	body, err := workBody(o, lead, stdin, false)
 	if err != nil {
 		return workErr(p, err)
 	}
@@ -578,7 +619,7 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if err != nil {
 		return exitUsage, err
 	}
-	result, err := work.RequestReview(root, me, action, worktree, ref.Change, o.get("again"), body, cites...)
+	result, err := work.RequestReview(root, me, action, worktree, of, o.get("again"), body, cites...)
 	if err != nil {
 		return workErr(p, err)
 	}
@@ -587,6 +628,55 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		return 0, printJSON(stdout, result)
 	}
 	return 0, printSent(p, stdout, "sent", result, "review_request")
+}
+
+// remainingRows is how many requests and how many handoffs printRemaining shows.
+const remainingRows = 3
+
+// printRemaining ends an answer with what me still has: the requests received and open,
+// and the works it left a handoff on. Answering one request closes it, and with no new
+// message nothing else would bring back the work put aside for it (#193). The answer is
+// already sent, so what cannot be read is said and is no failure.
+func printRemaining(p *project.Project, root mail.Root, me string, out io.Writer) error {
+	closed, err := work.LoadClosed(closedPath(p, me))
+	var open []work.Request
+	if err == nil {
+		open, err = work.Open(root, me, false, work.Marks{Closed: closed})
+	}
+	var notes []work.Handoff
+	if err == nil {
+		notes, err = work.OpenHandoffs(root, me)
+	}
+	if err != nil {
+		reason, _, _ := strings.Cut(err.Error(), "\n")
+		_, err = fmt.Fprintf(out, "남은 일: 확인 못 함 (%s)\n", reason)
+		return err
+	}
+	if len(open) == 0 && len(notes) == 0 {
+		return nil
+	}
+	as := ""
+	if me == config.UserHandle {
+		as = " --as user"
+	}
+	text := "남은 일:\n"
+	for i, r := range open {
+		if i == remainingRows {
+			text += fmt.Sprintf("  외 %d건 → orai inbox --open%s\n", len(open)-i, as)
+			break
+		}
+		text += fmt.Sprintf("  %s  %s  from %s  %s  %s%s\n", kindTitles[r.Kind], mail.ShortID(r.ID), r.With, r.Thread, r.Status, sinceText(r.Since, time.Now()))
+	}
+	for i, h := range notes {
+		if i == remainingRows {
+			text += fmt.Sprintf("  외 %d건 → orai handoff --list\n", len(notes)-i)
+			break
+		}
+		text += fmt.Sprintf("  인계  %s  %s  %s\n      읽기: %s · 끝나면: %s\n", mail.ShortID(h.ID), workName(h.Work), h.Subject,
+			handoffCommand("show", h.Work), handoffCommand("close", h.Work))
+	}
+	_, err = io.WriteString(out, text)
+	return err
 }
 
 // jobCites turns each --job ID into a line naming the job's task, result and whether its
