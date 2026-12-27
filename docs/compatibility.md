@@ -65,7 +65,7 @@ Orai는 서버와 provider 사이에 끼지 않으므로 MCP로는 이 차이를
 
 ### 메모리 압력 (job)
 
-`[jobs.budget] pause_on_memory_pressure`는 macOS에서 `sysctl kern.memorystatus_vm_pressure_level`(1 정상, 2 경고, 4 위험; `DISPATCH_MEMORYPRESSURE_*` 값), Linux에서 `/proc/pressure/memory`(PSI, `some avg10` 10% 이상을 경고, 40% 이상을 위험으로 본다)를 읽는다. 외부 도구는 쓰지 않는다. 경고부터 새 job을 미룬다. 2026-12-17 Apple Silicon Mac(32GiB)에서 메모리를 채우는 프로세스 둘을 띄우자 값이 1 → 2 → 4로 오르고, 끝내자 1초 안에 1로 돌아왔다. Linux 값은 가짜 입력으로만 시험했다(**미검증**). 읽지 못하는 환경에서는 고정 예산만 쓴다.
+`[jobs.budget] pause_on_memory_pressure`는 macOS에서 `sysctl kern.memorystatus_vm_pressure_level`(1 정상, 2 경고, 4 위험; `DISPATCH_MEMORYPRESSURE_*` 값), Linux에서 `/proc/pressure/memory`(PSI, `some avg10` 10% 이상을 경고, 40% 이상을 위험으로 본다)를 읽는다. 외부 도구는 쓰지 않는다. 경고에서는 `memory`를 예약한 다른 job이 실행 중일 때, 위험에서는 언제나 새 job을 미룬다. 2026-12-17 Apple Silicon Mac(32GiB)에서 메모리를 채우는 프로세스 둘을 띄우자 값이 1 → 2 → 4로 오르고, 끝내자 1초 안에 1로 돌아왔다. Linux 값은 가짜 입력으로만 시험했다(**미검증**). 읽지 못하는 환경에서는 고정 예산만 쓴다.
 
 ### AMQ (선택, 필요 없음)
 
