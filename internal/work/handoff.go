@@ -48,6 +48,11 @@ func Handoffs(root mail.Root, me string) ([]Handoff, error) {
 	if err != nil {
 		return nil, err
 	}
+	return HandoffsIn(received, me), nil
+}
+
+// HandoffsIn is Handoffs of the messages me received.
+func HandoffsIn(received []mail.Message, me string) []Handoff {
 	prefix := HandoffThread(me, "")
 	latest := map[string]mail.Message{}
 	for _, m := range received {
@@ -66,7 +71,7 @@ func Handoffs(root mail.Root, me string) ([]Handoff, error) {
 			Subject: h.Subject, Created: h.Created, Closed: contains(h.Labels, HandoffClosedLabel), Body: m.Body})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out, nil
+	return out
 }
 
 // OpenHandoffs is Handoffs without the ended ones.

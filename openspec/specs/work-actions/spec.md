@@ -62,12 +62,21 @@
 - **THEN** 그 todo가 역할마다의 상태와 함께 나온다
 
 ### Requirement: 검토 요청은 커밋을 고정한다
-`orai review <역할> <change>`는 kind `review_request`, thread `change/<change>`, 첫 줄 `change: <change> commit: <HEAD SHA>`로 보내야 한다(SHALL). 호출한 worktree에 커밋하지 않은 변경이 있으면 보내지 않아야 한다(MUST).
+`orai review <역할> <change>`는 kind `review_request`, thread `change/<change>`, 첫 줄 `change: <change> commit: <HEAD SHA>`로 보내야 한다(SHALL). 호출한 worktree에 커밋하지 않은 변경이 있으면 보내지 않아야 한다(MUST). `--commit <rev>`를 주면 worktree의 변경과 무관하게 그 커밋의 전체 SHA를 적고, change가 그 커밋 안에 없으면 보내지 않아야 한다(MUST).
 
 #### Scenario: 커밋하지 않은 변경
 - **GIVEN** 추적 파일 하나를 고치고 커밋하지 않았다
 - **WHEN** `orai review manager add-x`를 실행한다
 - **THEN** 보내지 않고 커밋이 필요하다고 알린다
+
+#### Scenario: 넘어간 뒤 앞 커밋의 검토
+- **GIVEN** 지금 브랜치에는 `openspec/changes/add-x`가 없고 커밋하지 않은 변경이 있으며, 커밋 A에는 그 change가 있다
+- **WHEN** `orai review manager add-x --commit A`를 실행한다
+- **THEN** 첫 줄이 `change: add-x commit: <A의 전체 SHA>`인 요청을 보낸다
+
+#### Scenario: 없는 커밋
+- **WHEN** `orai review manager add-x --commit <없는 커밋>`을 실행한다
+- **THEN** HEAD로 대신하지 않고 보내지 않으며 종료 코드 2로 끝난다
 
 ### Requirement: 회신과 검토 요청은 job 결과를 인용한다
 `orai todo done`, `orai review <역할> <change>`, `orai review approve|changes`는 `--job <ID>`(여러 번)를 받아, 상태·판정 줄 다음에 job마다 `job: <ID> <task> <상태> (<지금 코드와 같은지>)` 줄을 써야 한다(SHALL). 없는 job ID면 보내지 않아야 한다(MUST).
@@ -130,3 +139,43 @@
 #### Scenario: 여러 받는 사람
 - **WHEN** `orai todo engineer,reviewer add-x --follow-up 1h`를 실행한다
 - **THEN** 보내지 않고 종료 코드 2로 끝난다
+
+### Requirement: 저장소 밖의 산출물을 검토 요청한다
+`orai review <역할> <change> --target <URL|경로> [--revision <판본>]`은 worktree를 검사하지 않고 첫 줄 `change: <change> target: <대상>[ rev: <판본>]`로 검토 요청을 보내야 한다(SHALL). change 대신 `--name <이름>`이면 thread는 `review/<이름>`, 첫 줄은 `review: <이름> target: …`이다. `--commit`과 `--target`을 함께 쓰거나, `--target` 없이 `--revision`이나 `--name`을 쓰거나, 값이 비었거나 공백이 있으면 보내지 않고 종료 코드 2로 끝나야 한다(MUST). 판정, `--again`, 열린 요청 추적은 커밋 검토와 같다.
+
+#### Scenario: change 없는 이슈의 검토
+- **GIVEN** 커밋하지 않은 변경이 있는 worktree
+- **WHEN** `orai review manager --name plan --target https://example.com/7 --revision v2`를 실행한다
+- **THEN** thread `review/plan`, 첫 줄 `review: plan target: https://example.com/7 rev: v2`인 요청을 보낸다
+
+#### Scenario: 외부 대상의 재검토
+- **GIVEN** 판본 1의 검토에 수정 요청 판정을 받았다
+- **WHEN** 같은 대상을 `--revision 2 --again <판정-ID>`로 요청한다
+- **THEN** 앞 회차는 닫혀 있고, 새 요청은 판본 2를 적고 그 판정을 가리키며 열려 있다
+
+#### Scenario: 함께 쓸 수 없는 옵션
+- **WHEN** `--commit`과 `--target`을 함께 준다
+- **THEN** 아무것도 보내지 않고 종료 코드 2로 끝난다
+
+### Requirement: 회신 뒤 남은 일을 보인다
+`orai todo done|reject|block`과 `orai review approve|changes`는 보낸 결과 뒤에 자기가 받아 닫지 않은 요청(종류, 짧은 ID, 보낸 쪽, 상태)과 자기의 열린 인계(작업 이름, 첫 줄, 읽고 끝내는 명령)를 오래된 것부터 각각 셋까지, 나머지는 건수와 볼 명령으로 붙여야 한다(SHALL). 둘 다 없으면 아무것도 붙이지 않는다. 읽지 못하면 `확인 못 함`과 이유를 적고 종료 코드는 0이어야 한다(MUST). `--json` 출력은 바꾸지 않는다.
+
+#### Scenario: 하던 todo로 돌아간다
+- **GIVEN** 역할이 todo A를 수락하고 A의 인계를 남긴 뒤 검토 요청 B를 받았다
+- **WHEN** `orai review approve B`를 실행한다
+- **THEN** 새 메시지가 없어도 출력에 A와 인계의 첫 줄이 있고 B는 없다
+
+#### Scenario: 거듭 전환
+- **GIVEN** A와 검토 요청 B를 두고 요청 C를 먼저 처리한다
+- **WHEN** C에 판정을 보낸다
+- **THEN** A와 B가 모두 나온다
+
+#### Scenario: 남은 일이 없다
+- **GIVEN** 다른 열린 요청과 인계가 없다
+- **WHEN** `orai todo done <ID> <보고>`를 실행한다
+- **THEN** 보낸 결과만 나온다
+
+#### Scenario: 읽지 못한다
+- **GIVEN** 닫기 표시 파일이 깨졌다
+- **WHEN** 검토 요청에 판정을 보낸다
+- **THEN** 회신은 보내지고 `남은 일: 확인 못 함`이 나오며 종료 코드는 0이다

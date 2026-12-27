@@ -233,7 +233,8 @@ Where the project's work stands, read from what is already on disk. It receives,
 closes and sends nothing and keeps no state. Groups with nothing to show are left out:
 
   내 차례         what waits for you (the role in a role session, else the user): new
-                  messages, and the requests you received and have not closed
+                  messages, the requests you received and have not closed, and the
+                  works you left an open handoff on
   멈춘 것         requests others hold that may not move, with the facts (its role is not
                   running, suspended, or had its last turn cut; announced 10 minutes ago
                   and not received; past its deadline; 막힘; accepted, then no answer for
@@ -249,7 +250,7 @@ its subject or body. A group shows 10 entries, then how many more and the comman
 lists them. What cannot be read shows as 확인 못 함 with the reason, not as none.
 
   --changes   only 변경, every change
-  --json      everything as JSON, not cut to 10: me, mine (new, requests), stalled,
+  --json      everything as JSON, not cut to 10: me, mine (new, requests, handoffs), stalled,
               waiting, changes, jobs, unknown (what could not be read)
 ```
 
@@ -298,6 +299,8 @@ line, the state line), you write only the content.
                         running a list again sends only what failed. One line per item:
                         sent|skipped|failed|partial (some recipients did not get it)
 
+After done, reject, block and a verdict (orai review), the requests still open for you and
+your open handoffs follow (3 of each, oldest first), so work put aside is not forgotten.
 BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
 The answers are status messages whose second line
 is 상태: 수락|반려|막힘|완료. `orai send --kind todo` still works, and is the way to

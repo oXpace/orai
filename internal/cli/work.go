@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/job"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
@@ -60,6 +61,8 @@ line, the state line), you write only the content.
                         running a list again sends only what failed. One line per item:
                         sent|skipped|failed|partial (some recipients did not get it)
 
+After done, reject, block and a verdict (orai review), the requests still open for you and
+your open handoffs follow (3 of each, oldest first), so work put aside is not forgotten.
 BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
 The answers are status messages whose second line
 is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still works, and is the way to
@@ -270,7 +273,10 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if o.flag("json") {
 			return 0, printJSON(stdout, result)
 		}
-		return 0, printSent(p, stdout, "replied", result, "")
+		if err := printSent(p, stdout, "replied", result, ""); err != nil || action == "accept" {
+			return 0, err
+		}
+		return 0, printRemaining(p, root, me, stdout)
 	}
 	// Handing over: <role>[,<role>...] <change>[:<task>] or <role> --name N.
 	if o.has("job") {
@@ -564,7 +570,10 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if o.flag("json") {
 			return 0, printJSON(stdout, result)
 		}
-		return 0, printSent(p, stdout, "replied", result, "")
+		if err := printSent(p, stdout, "replied", result, ""); err != nil {
+			return 0, err
+		}
+		return 0, printRemaining(p, root, me, stdout)
 	}
 	if err := knownHandle(p, action); err != nil {
 		return exitUsage, err
@@ -619,6 +628,55 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		return 0, printJSON(stdout, result)
 	}
 	return 0, printSent(p, stdout, "sent", result, "review_request")
+}
+
+// remainingRows is how many requests and how many handoffs printRemaining shows.
+const remainingRows = 3
+
+// printRemaining ends an answer with what me still has: the requests received and open,
+// and the works it left a handoff on. Answering one request closes it, and with no new
+// message nothing else would bring back the work put aside for it (#193). The answer is
+// already sent, so what cannot be read is said and is no failure.
+func printRemaining(p *project.Project, root mail.Root, me string, out io.Writer) error {
+	closed, err := work.LoadClosed(closedPath(p, me))
+	var open []work.Request
+	if err == nil {
+		open, err = work.Open(root, me, false, work.Marks{Closed: closed})
+	}
+	var notes []work.Handoff
+	if err == nil {
+		notes, err = work.OpenHandoffs(root, me)
+	}
+	if err != nil {
+		reason, _, _ := strings.Cut(err.Error(), "\n")
+		_, err = fmt.Fprintf(out, "남은 일: 확인 못 함 (%s)\n", reason)
+		return err
+	}
+	if len(open) == 0 && len(notes) == 0 {
+		return nil
+	}
+	as := ""
+	if me == config.UserHandle {
+		as = " --as user"
+	}
+	text := "남은 일:\n"
+	for i, r := range open {
+		if i == remainingRows {
+			text += fmt.Sprintf("  외 %d건 → orai inbox --open%s\n", len(open)-i, as)
+			break
+		}
+		text += fmt.Sprintf("  %s  %s  from %s  %s  %s%s\n", kindTitles[r.Kind], mail.ShortID(r.ID), r.With, r.Thread, r.Status, sinceText(r.Since, time.Now()))
+	}
+	for i, h := range notes {
+		if i == remainingRows {
+			text += fmt.Sprintf("  외 %d건 → orai handoff --list\n", len(notes)-i)
+			break
+		}
+		text += fmt.Sprintf("  인계  %s  %s  %s\n      읽기: %s · 끝나면: %s\n", mail.ShortID(h.ID), workName(h.Work), h.Subject,
+			handoffCommand("show", h.Work), handoffCommand("close", h.Work))
+	}
+	_, err = io.WriteString(out, text)
+	return err
 }
 
 // jobCites turns each --job ID into a line naming the job's task, result and whether its
