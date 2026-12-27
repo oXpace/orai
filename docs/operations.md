@@ -341,8 +341,12 @@ setup의 반대다. Orai 스킬과 Claude 링크, AGENTS.md·`.gitignore`·`.git
 [roles.pm]
 provider = "codex"
 worktree = "."
-guide = ".agents/management/PM.md"
-model = "gpt-6-sol"            # 팀 기본값. 없으면 provider 기본값
+guide = ".agents/management/PM.md"   # model이 없으면 provider 기본값
+
+[roles.dev]
+provider = "claude"
+worktree = ".worktrees/dev"
+model = "opus"                 # 팀 기본값. 버전 없는 별칭은 최신 Opus를 따라간다
 
 [integrations.shelf]
 collections = { docs = "docs" }
@@ -351,8 +355,8 @@ port = 18338
 
 ```toml
 # orai.local.toml (이 컴퓨터)
-[roles.pm]
-model = "gpt-6.1-sol"          # pm의 모델만 바뀐다. provider, 작업 폴더, 지침은 공유 값 그대로
+[roles.dev]
+model = "sonnet"               # dev의 모델만 바뀐다. provider와 작업 폴더는 공유 값 그대로
 effort = "high"
 
 [roles.scratch]                # 이 컴퓨터에만 있는 역할
@@ -363,7 +367,7 @@ worktree = ".worktrees/scratch"
 port = 18401                   # 이 컴퓨터에서 포트가 겹칠 때
 ```
 
-- **우선순위**: 로컬이 이긴다. 표(`[roles.pm]`, `[integrations.shelf.collections]` 등)는 같은 이름의 표와 합치고, 그 밖의 값은 통째로 대신한다. 설정에 목록 값은 없다.
+- **우선순위**: 로컬이 이긴다. 표(`[roles.dev]`, `[integrations.shelf.collections]` 등)는 같은 이름의 표와 합치고, 그 밖의 값은 통째로 대신한다. 설정에 목록 값은 없다.
 - **경로**: 어느 파일에 적든 프로젝트 폴더 기준이다.
 - **정할 수 없는 것**: `schema`, `name`, `session`. 프로젝트 ID, 색인 이름, 메일함 경로가 여기서 나온다.
 - **지우기**: 로컬 파일로 공유 선언을 지우거나 끌 수는 없다. 더하거나 바꾸기만 한다. 쓰지 않는 역할은 그대로 둬도 `orai doctor`가 문제로 세지 않는다.
