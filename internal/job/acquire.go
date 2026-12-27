@@ -41,7 +41,8 @@ type WaitingOn struct {
 	Job      string `json:"job,omitempty"`
 	PID      int    `json:"pid,omitempty"`
 	Command  string `json:"command,omitempty"`
-	// Detail is the memory sums for budget, the pressure level for pressure.
+	// Detail is the memory sums for budget, the pressure level for pressure, and else why
+	// the holding process is not known.
 	Detail string `json:"detail,omitempty"`
 }
 
@@ -344,9 +345,12 @@ func waitAll(p *project.Project, r *Record, groups []*group, limit time.Duration
 			_ = write(p, r)
 			if holder != "" && path != "" && b.olderJob == "" {
 				if known, seen := holderOf[path+holder]; seen {
-					on.PID, on.Command = known.PID, known.Command
+					on.PID, on.Command, on.Detail = known.PID, known.Command, known.Detail
 				} else {
-					on.PID, on.Command = holdingProcess(p, path)
+					var err error
+					if on.PID, on.Command, err = holdingProcess(p, path); err != nil {
+						on.Detail = "holding process not fully known: " + err.Error()
+					}
 					holderOf[path+holder] = on
 				}
 				r.WaitingOn = &on
@@ -416,12 +420,13 @@ func judgeBlocker(p *project.Project, b *blocker) (on WaitingOn, legit bool, not
 
 // holdingProcess is the process holding the slot at path that is not the Orai of a job
 // under way: the newest one, most likely the task's own worker rather than mise.
-func holdingProcess(p *project.Project, path string) (int, string) {
-	pids, _, ok := others(p, path)
-	if !ok || len(pids) == 0 {
-		return 0, ""
+func holdingProcess(p *project.Project, path string) (int, string, error) {
+	pids, _, err := others(p, path)
+	if err != nil || len(pids) == 0 {
+		return 0, "", err
 	}
 	sort.Ints(pids)
 	pid := pids[len(pids)-1]
-	return pid, commands([]int{pid})[pid]
+	names, err := commands([]int{pid})
+	return pid, names[pid], err
 }

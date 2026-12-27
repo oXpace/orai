@@ -1,6 +1,7 @@
 package shelf
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -10,11 +11,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/BurntSushi/toml"
 
 	"github.com/oXpace/orai/internal/doctor"
+	"github.com/oXpace/orai/internal/proc"
 )
 
 // Role sessions get the shelf from Orai at launch. Anything else that works in this
@@ -87,22 +88,11 @@ var claudeServer = func(name string) string {
 	if err != nil {
 		return ""
 	}
-	cmd := exec.Command(path, "mcp", "get", name)
-	done := make(chan []byte, 1)
-	go func() {
-		out, err := cmd.Output()
-		if err != nil {
-			out = nil
-		}
-		done <- out
-	}()
-	select {
-	case out := <-done:
-		return string(out)
-	case <-time.After(20 * time.Second):
-		_ = cmd.Process.Kill()
+	var out bytes.Buffer
+	if proc.Run(cliLimit, func(cmd *exec.Cmd) { cmd.Stdout = &out }, path, "mcp", "get", name) != nil {
 		return ""
 	}
+	return out.String()
 }
 
 // registration is the doctor check for the project's own MCP settings: whether the

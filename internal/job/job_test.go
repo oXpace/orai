@@ -569,7 +569,7 @@ func TestCancelSeesTheWaiterTakeTheSlotBeforeItsID(t *testing.T) {
 
 	// When lsof cannot say who holds the slot, the lock alone decides, as before.
 	old := lsofHolders
-	lsofHolders = func(string) ([]int, bool) { return nil, false }
+	lsofHolders = func(string) ([]int, error) { return nil, errors.New("lsof: no") }
 	t.Cleanup(func() { lsofHolders = old })
 	if !heldByOthers(l.p, runLock(l.p)) {
 		t.Fatal("without lsof a held slot must count as held")

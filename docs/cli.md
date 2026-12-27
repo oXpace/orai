@@ -381,7 +381,7 @@ computer):
                                # ORAI_JOB_FILES, ORAI_JOB_RECORD (job.json), ORAI_JOB_CWD,
                                # ORAI_JOB_STARTED_AT; its first 30 lines are kept as the
                                # summary. Its failure is shown and never changes the result
-  collect = ["build/test-results/**/*.xml"]   # files the task wrote (from its folder,
+  collect = ["build/test-results/**/*.xml"]   # files the task made or changed (from its folder,
                                # ** for any folders), copied to .orai/jobs/<ID>/files
                                # before the slots are let go, so the next job cannot
                                # overwrite them first (1000 files, 64MiB)
@@ -610,7 +610,8 @@ mise.toml keeps saying latest; the release before stays installed for 24 hours, 
   --now                 take a release mise still holds (it waits 24 hours after a
                         release by default): --minimum-release-age 0s
   --tools               also upgrade the tools Orai uses that the global mise config
-                        holds (OpenSpec, CodeGraph, QMD), then `openspec update` for
+                        holds under a name Orai knows (OpenSpec, CodeGraph, QMD;
+                        one it does not find is named), then `openspec update` for
                         OpenSpec's skills. The next setup reindexes a graph CodeGraph asks for
   --check               only say whether an upgrade is available (exit 1 when one is)
   --dry-run             show what mise would upgrade; change nothing

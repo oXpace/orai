@@ -836,13 +836,7 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 			}
 		}
 	}()
-	go func() {
-		for sig := range signals {
-			if sig != syscall.SIGINT { // the terminal already delivers SIGINT to the child
-				_ = cmd.Process.Signal(syscall.SIGTERM)
-			}
-		}
-	}()
+	go forwardSignals(ctx, signals, func() { _ = cmd.Process.Signal(syscall.SIGTERM) })
 	waitErr := cmd.Wait()
 	cancel()
 	select {
@@ -868,6 +862,22 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	captured := str(current, "nonce") == nonce && current["captured_at"] != nil
 	screen.stopped(p, role, judgeNextRun(p, role), captured, code)
 	return code, runErr
+}
+
+// forwardSignals ends the provider on a signal until ctx is done. The caller keeps
+// catching signals after that: one that arrives while the run is being closed must not
+// end Orai before it records the role as stopped.
+func forwardSignals(ctx context.Context, signals <-chan os.Signal, end func()) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case sig := <-signals:
+			if sig != syscall.SIGINT { // the terminal already delivers SIGINT to the child
+				end()
+			}
+		}
+	}
 }
 
 type RoleStatus struct {

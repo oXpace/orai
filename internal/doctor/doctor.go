@@ -3,6 +3,7 @@
 package doctor
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oXpace/orai/internal/proc"
 	"github.com/oXpace/orai/internal/style"
 )
 
@@ -193,24 +195,17 @@ func Render(w io.Writer, checks []Check, all bool, label string) int {
 	return code
 }
 
+// outputLimit ends a tool that does not answer.
+var outputLimit = 15 * time.Second
+
 // Output runs argv and returns combined output; err is set when it cannot run.
 func Output(argv ...string) (string, error) {
-	cmd := exec.Command(argv[0], argv[1:]...)
-	done := make(chan struct{})
-	var out []byte
-	var err error
-	go func() { out, err = cmd.CombinedOutput(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		_ = cmd.Process.Kill()
-		<-done
-		return string(out), fmt.Errorf("timed out")
-	}
+	var out bytes.Buffer
+	err := proc.Run(outputLimit, func(cmd *exec.Cmd) { cmd.Stdout, cmd.Stderr = &out, &out }, argv...)
 	if _, isExit := err.(*exec.ExitError); isExit {
 		err = nil // help text on a non-zero exit is still help text
 	}
-	return string(out), err
+	return out.String(), err
 }
 
 var semver = regexp.MustCompile(`\d+\.\d+\.\d+`)

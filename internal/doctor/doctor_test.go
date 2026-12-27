@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRenderListsFixesInOrderAndKeepsOptionalApart(t *testing.T) {
@@ -93,5 +94,19 @@ func TestOldCodexIsDegraded(t *testing.T) {
 		if c.want == Degraded && got.NextAction != "Upgrade Codex to "+CodexResumeRoots+" or later" {
 			t.Errorf("%s: next action %q", c.version, got.NextAction)
 		}
+	}
+}
+
+// A tool that does not answer is an error, not empty help text (#196).
+func TestOutputReportsATimeout(t *testing.T) {
+	saved := outputLimit
+	t.Cleanup(func() { outputLimit = saved })
+	outputLimit = 200 * time.Millisecond
+	if out, err := Output("sh", "-c", "echo part; sleep 5"); err == nil || !strings.Contains(err.Error(), "timed out") || out != "part\n" {
+		t.Fatalf("%q %v", out, err)
+	}
+	outputLimit = saved
+	if out, err := Output("sh", "-c", "echo help; exit 2"); err != nil || out != "help\n" {
+		t.Fatalf("%q %v", out, err)
 	}
 }

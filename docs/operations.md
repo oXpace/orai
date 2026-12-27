@@ -36,7 +36,7 @@ mise run build                    # dist/orai
 orai upgrade --dry-run              # mise가 올릴 것 확인
 orai upgrade                        # mise upgrade github:oXpace/orai → 새 orai로 orai setup → 진단
 orai upgrade --now                  # 24시간 숨김 중인 Release를 바로 받을 때 (--minimum-release-age 0s)
-orai upgrade --tools                # OpenSpec·CodeGraph·QMD도 올리고 openspec update
+orai upgrade --tools                # OpenSpec·CodeGraph·QMD도 올리고 openspec update. 알려진 설치 이름만 올리고, 못 찾은 도구는 알린다
 orai upgrade --check                # 올릴 것이 있으면 종료 코드 1
 git add -A && git commit -m "Update Orai"
 ```
@@ -581,8 +581,8 @@ orai job detach [--log FILE] -- <명령…>                    # task 안에서�
 - 기다리는 사이의 코드 변경: 요청할 때와 시작할 때의 HEAD·내용 해시를 모두 기록한다(`queued_source`, `source`, `changed_while_waiting`). 다르면 시작할 때 알리고 결과에 "the code changed while it waited"를 붙인다. `--require-same-source`를 주면 task를 돌리지 않고 `source_mismatch`와 원인(HEAD 이동, 같은 HEAD에서 파일 변경)을 남긴다. Git 밖에서는 이 옵션을 거부한다(종료 코드 2).
 - 취소: `orai job cancel <ID>`는 기다리는 job을 바로 끝내고, 실행 중인 job은 task의 프로세스 그룹 전체에 TERM, 10초 뒤 KILL을 보낸 뒤 `cancelled`로 남긴다. mise는 task마다 프로세스 그룹을 따로 만들므로, Orai는 mise의 그룹과 그 아래 모든 프로세스의 그룹에 신호를 보낸다. 중단 신호·실행 제한도 같다. job의 Orai가 이미 없고 task만 자리를 잡고 있으면 자리 파일을 쥔 프로세스(`lsof`, 없으면 기록된 그룹만)의 그룹을 끝내고(그 자리를 기다리는 다른 Orai와 그 그룹은 빼고) `cancelled`로 기록한다. 끝난 job이 남긴 자식이 자리를 쥐고 있을 때도 `orai job cancel <ID>`가 그 그룹을 끝낸다. detach한 프로세스는 어느 경우에도 끝내지 않는다. 실제 mise 2026.12.6에서 TERM을 무시하는 자식까지 끝나는 것을 확인했다. 정상 종료한 task가 남긴 프로세스(빌드 데몬 등)는 건드리지 않는다.
 - 요약: `[jobs] summary`에 mise task를 적으면 job이 끝난 뒤 그 task를 30초 제한으로 돌리고(`ORAI_JOB_ID`, `ORAI_JOB_TASK`, `ORAI_JOB_STATUS`, `ORAI_JOB_LOG`, `ORAI_JOB_FILES`(모은 파일 폴더, 없으면 빈 값), `ORAI_JOB_RECORD`(job.json), `ORAI_JOB_CWD`, `ORAI_JOB_STARTED_AT`) 첫 30줄을 결과의 요약으로 남긴다. `run`의 출력과 `show`에 보인다. 요약 task의 실패는 알리기만 하고 결과를 바꾸지 않는다. 테스트 수·실패 항목처럼 도구마다 다른 출력은 프로젝트의 요약 task가 읽는다.
-- 결과 파일 모으기: `[jobs] collect = ["build/test-results/**/*.xml"]`(job 폴더 기준 glob, `**`는 여러 폴더)에 맞고 그 job이 시작한 뒤 쓴 파일을(앞 job의 파일은 그 job이 끝난 뒤라 빠진다), 자리를 놓기 전에 `.orai/jobs/<ID>/files/`로 복사한다. 다음 job이 같은 경로의 XML을 덮어써도 앞 job의 결과가 남는다. 요약 task는 복사본(`ORAI_JOB_FILES`)을 읽는다. 실패·취소·시간 초과에도 모으고, 1000개·64MiB를 넘는 파일은 복사하지 않고 기록의 `collect_note`와 출력에 적는다. 패턴의 glob 앞 폴더(`build/test-results`)만 훑으므로 `*.xml`처럼 최상위부터 쓰면 worktree 전체를 훑는다. `.git`과 `.orai`는 보지 않는다.
-- 남은 프로세스: task가 끝났을 때 detach하지 않은 자손이 살아 있으면 기록의 `leftover`(pid·명령)에 남긴다. 자리를 놓았는데 남았으면(핸들을 닫은 자식) 경고한다. 다음 job은 그 옆에서 시작할 수 있다. Orai는 실행 중 1초마다 본 자손만 안다. 그 사이에 생겼다 그룹을 떠난 자식은 모른다. 스스로 끝난 task에만 본다(취소·제한 뒤에는 보지 않는다).
+- 결과 파일 모으기: `[jobs] collect = ["build/test-results/**/*.xml"]`(job 폴더 기준 glob, `**`는 여러 폴더)에 맞고 task를 시작하기 직전과 비교해 새로 생겼거나 달라진 파일을(수정 시각·크기·inode로 본다. 앞 job의 파일은 빠진다), 자리를 놓기 전에 `.orai/jobs/<ID>/files/`로 복사한다. 다음 job이 같은 경로의 XML을 덮어써도 앞 job의 결과가 남는다. 요약 task는 복사본(`ORAI_JOB_FILES`)을 읽는다. 실패·취소·시간 초과에도 모으고, 1000개·64MiB를 넘는 파일은 복사하지 않고 기록의 `collect_note`와 출력에 적는다. 패턴의 glob 앞 폴더(`build/test-results`)만 훑으므로 `*.xml`처럼 최상위부터 쓰면 worktree 전체를 훑는다. `.git`과 `.orai`는 보지 않는다.
+- 남은 프로세스: task가 끝났을 때 detach하지 않은 자손이 살아 있으면 기록의 `leftover`(pid·명령)에 남긴다. 자리를 놓았는데 남았으면(핸들을 닫은 자식) 경고한다. 다음 job은 그 옆에서 시작할 수 있다. Orai는 실행 중 1초마다 본 자손만 안다. 그 사이에 생겼다 그룹을 떠난 자식은 모른다. 스스로 끝난 task에만 본다(취소·제한 뒤에는 보지 않는다). `ps`가 실패해 확인하지 못하면 기록의 `process_note`와 경고로 알린다. 이때 `leftover`가 비어 있어도 남은 것이 없다는 뜻이 아니다.
 - 공유: job ID를 `orai send`나 `reply` 본문에 적는다.
 - 기록은 자동으로 지우지 않는다. 필요 없으면 `.orai/jobs/<ID>/`를 지운다. 실행 중이거나 기다리는 job의 폴더는 지우지 않는다.
 - 신뢰되지 않은 mise 설정은 `mise tasks ls`가 실패해 `error`로 끝난다. 그 worktree에서 `mise trust`를 실행한다.

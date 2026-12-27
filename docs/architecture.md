@@ -75,6 +75,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   roles/<role>.hook.json                        마지막 SessionStart hook 캡처 시각과 처리한 orai 버전 (실행·--fresh에 지우지 않음)
   roles/<role>.turn.json                        Claude 역할의 마지막 턴 끊김(Interrupt·StopFailure hook 값, 세션 ID). 같은 세션의 Stop hook이 지운다
   roles/user.notice.lock, user.notice.json      user 메일함 데스크톱 알림의 패스 잠금과 이미 알린 받지 않은 ID
+  codex-config.lock         Codex 역할의 `.codex/config.toml`과 `.git/info/exclude`를 고치는 짧은 잠금 (동시에 시작한 역할)
   history/                  --fresh나 /clear로 교체된 이전 상태
   backups/<stamp>/          setup 실행 하나가 바꾼 것: 원본(프로젝트 밖은 outside/<절대경로>)과 manifest.json
   shelf/                    QMD를 켰을 때 이 프로젝트 전용 설정·DB
@@ -86,7 +87,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   jobs/running/<ID>         `memory`를 적은 실행 중 job의 예약(바이트). 예산 판정은 Orai가 살아 있는 것만 더한다
   jobs/<ID>/files/          `[jobs] collect`가 자리를 놓기 전에 복사한 결과 파일
   jobs/<ID>/cancel          `orai job cancel`의 표시 (job의 Orai가 읽고 그룹을 끝냄)
-  jobs/<ID>/job.json        job 기록: task, 레인·자리, 요구·잡은 자원, 예상 메모리, 대기 사유, 모은 파일, 남은 프로세스, 역할, worktree, 상태, 시각, task 종료 코드, 요청·시작 때의 HEAD·내용 해시, 프로세스 그룹, 요약
+  jobs/<ID>/job.json        job 기록: task, 레인·자리, 요구·잡은 자원, 예상 메모리, 대기 사유, 모은 파일, 남은 프로세스와 확인하지 못한 이유(`process_note`), 역할, worktree, 상태, 시각, task 종료 코드, 요청·시작 때의 HEAD·내용 해시, 프로세스 그룹, 요약
   jobs/<ID>/alive.lock      job을 관리하는 Orai의 생존 표시 (자식에 넘기지 않음)
   jobs/<ID>/output.log      mise 출력
   jobs/<ID>/detached.json   task가 `orai job detach`로 띄운 프로세스: pid, 명령, 시각, 로그 (취소·제한 시간에 끝내지 않음)
@@ -258,6 +259,7 @@ orai run <role>
 | `internal/uninstall` | `orai setup --uninstall`의 계획: setup이 넣은 것을 한 백업 실행으로 걷어낸다 |
 | `internal/tools` | setup의 도구 단계(`mise use -g`로 없는 도구 설치), doctor `install.path`(PATH의 `npm -g` 사본·mise 것보다 앞선 사본) |
 | `internal/roleenv` | 역할 mise 환경: 선택 파일, `MISE_ENV`, `mise env --json` 합치기, 신원 키·겹침 진단, setup의 trust·install 단계 |
+| `internal/proc` | 외부 명령을 제한 시간 안에서 실행(자식이 출력을 쥐고 있어도 돌아온다) |
 | `internal/providers` | Codex·Claude 인자, Codex queue notifier |
 | `internal/channel` | Claude MCP 채널 (`orai _channel`) |
 | `internal/shelf` | 엔진 선택, 내장 검색과 진단, QMD 수명주기·진단·MCP 주입·자동 sync |

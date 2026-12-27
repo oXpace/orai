@@ -1,11 +1,15 @@
 package runtime
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/project"
@@ -70,5 +74,66 @@ func TestWriteCodexConfigSplitsHookAndRoleSettings(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(other.Root, ".codex", "config.toml")); string(data) != "approval_policy = \"never\"\n" {
 		t.Fatalf("the committed file changed: %s", data)
+	}
+}
+
+// Roles that start together share the main checkout's file and the exclude file (#197).
+func TestWriteCodexConfigFromManyRolesAtOnce(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	f := newFixture(t)
+	gitRun(t, f.p.Root, "init", "-q", "-b", "trunk")
+	target := filepath.Join(t.TempDir(), "config.toml")
+	os.WriteFile(target, []byte("approval_policy = \"never\"\n"), 0o600)
+	link := filepath.Join(f.p.Root, ".codex", "config.toml")
+	os.MkdirAll(filepath.Dir(link), 0o755)
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		role := f.p.Config.Roles["lead"]
+		role.Effort = []string{"low", "high"}[i%2]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := WriteCodexConfig(f.p, role, f.p.Root); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	data, _ := os.ReadFile(link)
+	text := string(data)
+	if strings.Count(text, "exec orai _capture") != 1 || strings.Count(text, "model_reasoning_effort") != 1 || !strings.Contains(text, "approval_policy") {
+		t.Fatalf("config:\n%s", text)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("the symlink was replaced")
+	}
+	if info, _ := os.Stat(target); info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", info.Mode())
+	}
+	exclude, _ := os.ReadFile(filepath.Join(f.p.Root, ".git", "info", "exclude"))
+	if strings.Count(string(exclude), "/.codex/config.toml\n") != 1 {
+		t.Fatalf("exclude:\n%s", exclude)
+	}
+}
+
+func TestForwardSignalsEndsWithTheRun(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	signals, ended, done := make(chan os.Signal), make(chan bool, 2), make(chan struct{})
+	go func() { defer close(done); forwardSignals(ctx, signals, func() { ended <- true }) }()
+	signals <- syscall.SIGINT
+	signals <- syscall.SIGTERM
+	<-ended
+	if len(ended) != 0 {
+		t.Fatal("SIGINT was forwarded")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the goroutine outlives the run")
 	}
 }

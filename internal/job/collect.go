@@ -4,12 +4,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/oXpace/orai/internal/project"
 )
@@ -74,68 +75,77 @@ func literalRoot(pattern string) string {
 	return filepath.FromSlash(strings.Join(lead, "/"))
 }
 
-// collect copies the files under cwd that match patterns and were written since started
-// (earlier ones are not this job's: the previous job's ended before this one started)
-// into the job's files folder, within the limits. It walks only the folders the
-// patterns can match under, and skips .git and the project's .orai.
-func collect(p *project.Project, r *Record, patterns []string, started time.Time) (dir string, files []string, note string) {
+// matching walks the files under cwd that match patterns, by slash path. It walks only
+// the folders the patterns can match under, and skips .git and the project's .orai.
+func matching(p *project.Project, cwd string, patterns []string) map[string]fs.FileInfo {
+	found := map[string]fs.FileInfo{}
 	var res []*regexp.Regexp
 	for _, pattern := range patterns {
-		re, err := globPattern(pattern)
-		if err != nil {
-			return "", nil, err.Error()
+		if re, err := globPattern(pattern); err == nil { // collect reports a bad one
+			res = append(res, re)
 		}
-		res = append(res, re)
 	}
-	dir = filepath.Join(recordDir(p, r.ID), "files")
-	var total int64
-	var skipped []string
-	seen := map[string]bool{}
 	visit := func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
-			if path != r.Cwd && (d.Name() == ".git" || path == p.StateDir()) {
+			if path != cwd && (d.Name() == ".git" || path == p.StateDir()) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		rel, _ := filepath.Rel(r.Cwd, path)
+		rel, _ := filepath.Rel(cwd, path)
 		rel = filepath.ToSlash(rel)
-		matched := false
-		for _, re := range res {
-			if re.MatchString(rel) {
-				matched = true
-				break
-			}
-		}
-		info, err := d.Info()
-		if !matched || seen[rel] || err != nil || !info.Mode().IsRegular() || info.ModTime().Before(started) {
+		if !slices.ContainsFunc(res, func(re *regexp.Regexp) bool { return re.MatchString(rel) }) {
 			return nil
 		}
-		seen[rel] = true
-		if len(files) >= CollectMaxFiles || total+info.Size() > CollectMaxBytes {
-			skipped = append(skipped, rel)
-			return nil
+		if info, err := d.Info(); err == nil && info.Mode().IsRegular() {
+			found[rel] = info
 		}
-		if err := copyFile(path, filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
-			skipped = append(skipped, rel+" ("+err.Error()+")")
-			return nil
-		}
-		total += info.Size()
-		files = append(files, rel)
 		return nil
 	}
 	walked := map[string]bool{}
 	for _, pattern := range patterns {
-		root := filepath.Join(r.Cwd, literalRoot(pattern))
+		root := filepath.Join(cwd, literalRoot(pattern))
 		if !walked[root] {
 			walked[root] = true
 			_ = filepath.WalkDir(root, visit)
 		}
 	}
-	sort.Strings(files)
+	return found
+}
+
+// collect copies the files that match patterns and are new or changed since before, what
+// matched right before the task started, into the job's files folder, within the limits.
+// Times are compared with each other and never with the clock: a file's may be cut to
+// whole seconds (#199).
+func collect(p *project.Project, r *Record, patterns []string, before map[string]fs.FileInfo) (dir string, files []string, note string) {
+	for _, pattern := range patterns {
+		if _, err := globPattern(pattern); err != nil {
+			return "", nil, err.Error()
+		}
+	}
+	dir = filepath.Join(recordDir(p, r.ID), "files")
+	var total int64
+	var skipped []string
+	after := matching(p, r.Cwd, patterns)
+	for _, rel := range slices.Sorted(maps.Keys(after)) {
+		info := after[rel]
+		if old := before[rel]; old != nil && old.ModTime().Equal(info.ModTime()) && old.Size() == info.Size() && os.SameFile(old, info) {
+			continue
+		}
+		if len(files) >= CollectMaxFiles || total+info.Size() > CollectMaxBytes {
+			skipped = append(skipped, rel)
+			continue
+		}
+		if err := copyFile(filepath.Join(r.Cwd, filepath.FromSlash(rel)), filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
+			skipped = append(skipped, rel+" ("+err.Error()+")")
+			continue
+		}
+		total += info.Size()
+		files = append(files, rel)
+	}
 	if len(skipped) > 0 {
 		note = fmt.Sprintf("%d file(s) not copied (limit %d files, %s): %s", len(skipped), CollectMaxFiles,
 			Size(CollectMaxBytes), strings.Join(first(skipped, 5), ", "))
@@ -177,11 +187,14 @@ func copyFile(from, to string) error {
 // that still live in the same group, and the live members of the groups seen, other
 // than what the job detached. Seen once per Poll: a child that started and left its
 // group between two looks is not known.
-func leftovers(p *project.Project, id string, seen map[int]int) []Process {
+func leftovers(p *project.Project, id string, seen map[int]int) ([]Process, error) {
 	if len(seen) == 0 {
-		return nil
+		return nil, nil
 	}
-	table := processes()
+	table, err := processes()
+	if err != nil {
+		return nil, err
+	}
 	detached := detachedPIDs(p, id)
 	groups := map[int]bool{}
 	for _, g := range seen {
@@ -197,13 +210,13 @@ func leftovers(p *project.Project, id string, seen map[int]int) []Process {
 		}
 	}
 	if len(pids) == 0 {
-		return nil
+		return nil, nil
 	}
 	sort.Ints(pids)
-	names := commands(pids)
+	names, _ := commands(pids) // without a name the pid still says it
 	out := make([]Process, len(pids))
 	for i, pid := range pids {
 		out[i] = Process{PID: pid, Command: names[pid]}
 	}
-	return out
+	return out, nil
 }

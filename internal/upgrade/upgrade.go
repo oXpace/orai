@@ -9,14 +9,16 @@ package upgrade
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +26,7 @@ import (
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/state"
+	"github.com/oXpace/orai/internal/tools"
 )
 
 // Spec is Orai's mise spec.
@@ -162,8 +165,8 @@ var Orai = func(dir string, out io.Writer, args ...string) (int, error) {
 
 // Run is `orai upgrade`: mise upgrade for Orai (and with Tools for the global tools),
 // then the new orai's setup, which ends with the diagnosis. pinned is the exact version
-// a mise file holds ("" or "latest" for none); tools lists the specs to upgrade.
-func Run(p *project.Project, o Options, pinned string, tools []string, running []string, out io.Writer) (int, error) {
+// a mise file holds ("" or "latest" for none); toolSpecs are the specs to upgrade with Tools.
+func Run(p *project.Project, o Options, pinned string, toolSpecs []string, running []string, out io.Writer) (int, error) {
 	if pinned != "" && pinned != "latest" {
 		fmt.Fprintf(out, "! A mise file pins Orai %s, so it is not upgraded. To follow the latest: mise use %s\n", pinned, Spec)
 		if !o.Tools {
@@ -175,7 +178,7 @@ func Run(p *project.Project, o Options, pinned string, tools []string, running [
 		specs = append(specs, Spec)
 	}
 	if o.Tools {
-		specs = append(specs, tools...)
+		specs = append(specs, toolSpecs...)
 	}
 	if len(specs) == 0 {
 		fmt.Fprintln(out, "Nothing to upgrade.")
@@ -211,13 +214,9 @@ func Run(p *project.Project, o Options, pinned string, tools []string, running [
 		fmt.Fprintln(out, "Then: orai setup (the upgraded orai), which ends with the diagnosis.")
 		return 0, nil
 	}
-	if o.Tools && anyContains(specs, "openspec") {
-		home, _ := os.UserHomeDir()
-		if _, err := exec.LookPath("openspec"); err == nil && home != "" {
-			cmd := exec.Command("openspec", "update")
-			cmd.Dir, cmd.Stdout, cmd.Stderr = home, out, out
-			cmd.Env = append(os.Environ(), "OPENSPEC_TELEMETRY=0")
-			_ = cmd.Run() // refreshes OpenSpec's skills for every project
+	if o.Tools && slices.ContainsFunc(specs, tools.OpenSpec.Installs) {
+		if err := UpdateOpenSpec(out); err != nil {
+			fmt.Fprintf(out, "! OpenSpec's skills were not refreshed (openspec update: %v). Run it again: cd ~ && openspec update\n", err)
 		}
 	}
 	fmt.Fprintln(out, "\nSetting the project up with the upgraded orai:")
@@ -231,35 +230,49 @@ func Run(p *project.Project, o Options, pinned string, tools []string, running [
 	return code, nil
 }
 
-func anyContains(list []string, part string) bool {
-	for _, v := range list {
-		if strings.Contains(strings.ToLower(v), part) {
-			return true
-		}
-	}
-	return false
-}
-
-// GlobalSpecs lists the specs in the user's global mise config whose name contains one
-// of names (the tools Orai uses), as `mise ls -g --json` reports them; tests replace it.
-var GlobalSpecs = func(names []string) []string {
+// GlobalTools lists the names in the user's global mise config, by `mise ls -g --json`;
+// tests replace it.
+var GlobalTools = func() ([]string, error) {
 	out, err := exec.Command("mise", "ls", "-g", "--json").Output()
 	if err != nil {
-		return nil
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
+		}
+		return nil, fmt.Errorf("mise ls -g: %w", err)
 	}
-	var tools map[string]any
-	if json.Unmarshal(out, &tools) != nil {
-		return nil
+	var listed map[string]any
+	if err := json.Unmarshal(out, &listed); err != nil {
+		return nil, fmt.Errorf("mise ls -g --json: %w", err)
 	}
-	var specs []string
-	for spec := range tools {
-		for _, name := range names {
-			if strings.Contains(strings.ToLower(spec), name) {
-				specs = append(specs, spec)
-				break
+	return slices.Sorted(maps.Keys(listed)), nil
+}
+
+// ToolSpecs picks from the global names the ones that install a wanted tool, and names
+// the tools none installs.
+func ToolSpecs(global []string, wanted []tools.Tool) (specs, missing []string) {
+	for _, t := range wanted {
+		found := false
+		for _, spec := range global {
+			if t.Installs(spec) {
+				specs, found = append(specs, spec), true
 			}
 		}
+		if !found {
+			missing = append(missing, t.Binary)
+		}
 	}
-	sort.Strings(specs)
-	return specs
+	return specs, missing
+}
+
+// UpdateOpenSpec refreshes OpenSpec's skills for every project; tests replace it.
+var UpdateOpenSpec = func(out io.Writer) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command("openspec", "update")
+	cmd.Dir, cmd.Stdout, cmd.Stderr = home, out, out
+	cmd.Env = append(os.Environ(), "OPENSPEC_TELEMETRY=0")
+	return cmd.Run()
 }

@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/project"
+	"github.com/oXpace/orai/internal/shelf"
 )
 
 // Tool is one tool Orai can install: the binary, its mise spec, a spec to try when the
@@ -35,8 +35,24 @@ var (
 	QMD       = Tool{"qmd", doctor.SpecQMD, "", "@tobilu/qmd"}
 )
 
+// Installs reports whether spec, a name in a mise config, is one this tool is known to be
+// installed by: its binary name, its specs or its npm package, options ([node=24]) aside.
+func (t Tool) Installs(spec string) bool {
+	plain := func(s string) string {
+		s, _, _ = strings.Cut(s, "[")
+		return s
+	}
+	for _, known := range []string{t.Binary, t.Spec, t.Fallback, "npm:" + t.NPM} {
+		if known != "" && strings.EqualFold(plain(spec), plain(known)) {
+			return true
+		}
+	}
+	return false
+}
+
 // Wanted lists the tools the project's integrations need.
-func Wanted(cfg *config.Config) []Tool {
+func Wanted(p *project.Project) []Tool {
+	cfg := p.Config
 	var out []Tool
 	if cfg.OpenSpec != nil {
 		out = append(out, OpenSpec)
@@ -44,7 +60,7 @@ func Wanted(cfg *config.Config) []Tool {
 	if cfg.Codegraph != nil {
 		out = append(out, CodeGraph)
 	}
-	if cfg.Shelf != nil && cfg.Shelf.Engine == config.EngineQMD {
+	if shelf.UsesQMD(p) {
 		out = append(out, QMD)
 	}
 	return out
@@ -84,7 +100,7 @@ var Shims = func() string {
 // folder, so the step names what it added.
 func SetupStep(p *project.Project) string {
 	var missing []Tool
-	for _, t := range Wanted(p.Config) {
+	for _, t := range Wanted(p) {
 		if _, err := LookPath(t.Binary); err != nil {
 			missing = append(missing, t)
 		}
@@ -141,7 +157,7 @@ var nodeCopy = regexp.MustCompile(`/(installs/node|\.nvm/versions/node|fnm/node-
 // a copy inside one Node version (`npm -g`) or another copy before mise's.
 func PathCheck(p *project.Project) doctor.Check {
 	const component = "install.path"
-	tools := append([]Tool{{Binary: "orai"}}, Wanted(p.Config)...)
+	tools := append([]Tool{{Binary: "orai"}}, Wanted(p)...)
 	_, miseErr := LookPath("mise")
 	var problems, steps []string
 	for _, t := range tools {

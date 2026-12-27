@@ -3,6 +3,8 @@ package providers
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -342,5 +344,28 @@ func TestClaudeSettingsCarryTheTurnHooks(t *testing.T) {
 		if h := settings.Hooks[event]; len(h) != 1 || h[0].Hooks[0].Command != "hook cmd" {
 			t.Fatalf("%s: %+v", event, settings.Hooks)
 		}
+	}
+}
+
+func TestCodexQueueReportsFailureAndTimeout(t *testing.T) {
+	bin := t.TempDir()
+	saved := queueLimit
+	t.Cleanup(func() { queueLimit = saved })
+	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
+	t.Setenv("PATH", path)
+	fake := func(script string) {
+		if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queue := CodexQueue([]string{"PATH=" + path})
+	fake("echo no such thread >&2; exit 1")
+	if err := queue("t", "m"); err == nil || !strings.Contains(err.Error(), "no such thread") {
+		t.Fatal(err)
+	}
+	fake("sleep 5")
+	queueLimit = 200 * time.Millisecond
+	if err := queue("t", "m"); err == nil || err.Error() != "codex queue timed out" {
+		t.Fatal(err)
 	}
 }
