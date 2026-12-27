@@ -166,3 +166,80 @@ func TestRunSaysWhenOpenSpecWasNotRefreshed(t *testing.T) {
 		t.Fatalf("openspec update ran for another tool: %v %d", err, updates)
 	}
 }
+
+// Run's other paths: a pinned Orai with --tools, nothing to do, --dry-run, and failures.
+func TestRunPathsAndFailures(t *testing.T) {
+	p := testProject(t)
+	oldMise, oldOrai, oldUpdate := Mise, Orai, UpdateOpenSpec
+	t.Cleanup(func() { Mise, Orai, UpdateOpenSpec = oldMise, oldOrai, oldUpdate })
+	var calls []string
+	var miseCode, oraiCode int
+	var miseErr, oraiErr error
+	Mise = func(dir string, out io.Writer, args ...string) (int, error) {
+		calls = append(calls, "mise "+strings.Join(args, " "))
+		return miseCode, miseErr
+	}
+	Orai = func(dir string, out io.Writer, args ...string) (int, error) {
+		calls = append(calls, "orai "+strings.Join(args, " "))
+		return oraiCode, oraiErr
+	}
+	UpdateOpenSpec = func(io.Writer) error { calls = append(calls, "openspec update"); return nil }
+	run := func(o Options, pinned string, specs ...string) (int, string, error) {
+		calls = nil
+		var out bytes.Buffer
+		code, err := Run(p, o, pinned, specs, nil, &out)
+		return code, out.String(), err
+	}
+
+	if code, out, err := run(Options{Tools: true}, "0.12.0", tools.CodeGraph.Spec); code != 0 || err != nil || !strings.Contains(out, "pins Orai") ||
+		strings.Join(calls, "|") != "mise upgrade "+tools.CodeGraph.Spec+"|orai setup" {
+		t.Errorf("pinned with tools: %d %v %v", code, calls, err)
+	}
+	if code, out, _ := run(Options{Tools: true}, "0.12.0"); code != 0 || len(calls) != 0 || !strings.Contains(out, "Nothing to upgrade") {
+		t.Errorf("nothing: %d %v %q", code, calls, out)
+	}
+	if _, _, err := run(Options{Tools: true}, "", tools.OpenSpec.Spec); err != nil || strings.Join(calls, "|") != "mise upgrade "+Spec+" "+tools.OpenSpec.Spec+"|openspec update|orai setup" {
+		t.Errorf("tools: %v %v", calls, err)
+	}
+	if code, out, _ := run(Options{DryRun: true}, ""); code != 0 || strings.Join(calls, "|") != "mise upgrade --dry-run "+Spec || !strings.Contains(out, "Then: orai setup") {
+		t.Errorf("dry run: %d %v %q", code, calls, out)
+	}
+	if code, out, _ := run(Options{Check: true}, ""); code != 0 || !strings.Contains(out, "Up to date") {
+		t.Errorf("check: %d %q", code, out)
+	}
+	oraiCode = 1
+	if code, _, err := run(Options{}, ""); code != 1 || err != nil {
+		t.Errorf("setup's exit code: %d %v", code, err)
+	}
+	oraiErr = errors.New("no orai")
+	if code, _, err := run(Options{}, ""); code != 1 || err == nil {
+		t.Errorf("no orai: %d %v", code, err)
+	}
+	// A failed upgrade does not go on to setup.
+	miseCode = 2
+	if code, _, err := run(Options{}, ""); code != 1 || err == nil || len(calls) != 1 {
+		t.Errorf("mise failed: %d %v %v", code, calls, err)
+	}
+	miseErr = errors.New("not found")
+	if code, _, err := run(Options{}, ""); code != 1 || err == nil || !strings.Contains(err.Error(), "install mise") {
+		t.Errorf("no mise: %d %v", code, err)
+	}
+}
+
+func TestGlobalToolsReadsMise(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	fake := func(script string) {
+		if err := os.WriteFile(filepath.Join(bin, "mise"), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake(`echo '{"npm:b":[],"a":[]}'`)
+	if names, err := GlobalTools(); err != nil || strings.Join(names, " ") != "a npm:b" {
+		t.Errorf("%v %v", names, err)
+	}
+	fake("echo broken")
+	if _, err := GlobalTools(); err == nil {
+		t.Error("output that is not JSON is not an empty config")
+	}
+}

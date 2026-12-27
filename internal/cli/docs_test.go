@@ -7,6 +7,9 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/project"
 )
 
 // The user docs must keep up with the CLI. These tests catch the drift that a
@@ -101,6 +104,55 @@ func TestEveryHelpFlagIsInOperations(t *testing.T) {
 			seen[f] = true
 			if !strings.Contains(ops, f) {
 				t.Errorf("`orai %s --help` has %s but docs/operations.md does not", cmd, f)
+			}
+		}
+	}
+}
+
+// docs/architecture.md's module map names every package, and no package that is gone.
+func TestModuleMapNamesEveryPackage(t *testing.T) {
+	_, text, ok := strings.Cut(readRepoFile(t, "docs/architecture.md"), "## 모듈 지도")
+	if !ok {
+		t.Fatal("docs/architecture.md has no module map")
+	}
+	text, _, _ = strings.Cut(text, "\n## ")
+	mapped := map[string]bool{}
+	for _, m := range regexp.MustCompile("(?m)^\\| `internal/([a-z]+)` \\|").FindAllStringSubmatch(text, -1) {
+		mapped[m[1]] = true
+	}
+	entries, err := os.ReadDir("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if !mapped[e.Name()] {
+			t.Errorf("the module map in docs/architecture.md lacks internal/%s", e.Name())
+		}
+		delete(mapped, e.Name())
+	}
+	for name := range mapped {
+		t.Errorf("the module map names internal/%s, which does not exist", name)
+	}
+}
+
+// [docs.owners] in this repository names paths and documents that exist. It need not
+// cover every package: one without a document that describes it is left out.
+func TestDocsOwnersNameWhatExists(t *testing.T) {
+	root := filepath.Join("..", "..")
+	c, err := config.Load(filepath.Join(root, project.ConfigName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for pattern, docs := range c.DocOwners {
+		if _, err := os.Stat(filepath.Join(root, strings.TrimSuffix(pattern, "/**"))); err != nil {
+			t.Errorf("[docs.owners] %q matches nothing", pattern)
+		}
+		for _, doc := range docs {
+			if _, err := os.Stat(filepath.Join(root, doc)); err != nil {
+				t.Errorf("[docs.owners] %q names %s, which does not exist", pattern, doc)
 			}
 		}
 	}
