@@ -70,7 +70,7 @@ computer):
                                # ORAI_JOB_FILES, ORAI_JOB_RECORD (job.json), ORAI_JOB_CWD,
                                # ORAI_JOB_STARTED_AT; its first 30 lines are kept as the
                                # summary. Its failure is shown and never changes the result
-  collect = ["build/test-results/**/*.xml"]   # files the task wrote (from its folder,
+  collect = ["build/test-results/**/*.xml"]   # files the task made or changed (from its folder,
                                # ** for any folders), copied to .orai/jobs/<ID>/files
                                # before the slots are let go, so the next job cannot
                                # overwrite them first (1000 files, 64MiB)
@@ -360,6 +360,9 @@ func waitingText(v job.View) string {
 		}
 		who = append(who, pid)
 	}
+	if on.Detail != "" {
+		who = append(who, on.Detail)
+	}
 	switch v.WaitingReason {
 	case job.WaitYield:
 		return fmt.Sprintf("yield: %s is kept for job %s, which has waited longer", what, on.Job)
@@ -450,6 +453,9 @@ func printJobView(out io.Writer, p *project.Project, v job.View) {
 	}
 	for _, l := range v.Leftover {
 		fmt.Fprintf(out, "  left:     pid %d %s (running when the task ended, not detached)\n", l.PID, l.Command)
+	}
+	if v.ProcessNote != "" {
+		fmt.Fprintf(out, "  warning:  %s\n", v.ProcessNote)
 	}
 	if len(v.Summary) > 0 {
 		fmt.Fprintf(out, "\n--- summary ---\n%s\n", strings.Join(v.Summary, "\n"))

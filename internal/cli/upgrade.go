@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"fmt"
 	"io"
+	"strings"
 
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/runtime"
@@ -20,7 +22,8 @@ mise.toml keeps saying latest; the release before stays installed for 24 hours, 
   --now                 take a release mise still holds (it waits 24 hours after a
                         release by default): --minimum-release-age 0s
   --tools               also upgrade the tools Orai uses that the global mise config
-                        holds (OpenSpec, CodeGraph, QMD), then ` + "`openspec update`" + ` for
+                        holds under a name Orai knows (OpenSpec, CodeGraph, QMD;
+                        one it does not find is named), then ` + "`openspec update`" + ` for
                         OpenSpec's skills. The next setup reindexes a graph CodeGraph asks for
   --check               only say whether an upgrade is available (exit 1 when one is)
   --dry-run             show what mise would upgrade; change nothing
@@ -40,13 +43,17 @@ func runUpgrade(argv []string, stdout io.Writer) (int, error) {
 			return exitUsage, usagef("--check and --dry-run contradict each other")
 		}
 		pinned, _, _ := scaffold.OraiPin(p.Root)
-		var names []string
-		for _, t := range tools.Wanted(p.Config) {
-			names = append(names, t.Binary)
-		}
 		var specs []string
 		if o.flag("tools") {
-			specs = upgrade.GlobalSpecs(names)
+			global, err := upgrade.GlobalTools()
+			if err != nil {
+				return 1, fmt.Errorf("--tools: cannot tell which tools the global mise config holds, so nothing was upgraded: %w", err)
+			}
+			var missing []string
+			specs, missing = upgrade.ToolSpecs(global, tools.Wanted(p))
+			if len(missing) > 0 {
+				fmt.Fprintf(stdout, "note: `mise ls -g` lists no %s under a name Orai knows, so --tools leaves it alone\n", strings.Join(missing, ", "))
+			}
 		}
 		var running []string
 		for _, name := range p.Config.RoleNames() {

@@ -4,11 +4,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/project"
+	"github.com/oXpace/orai/internal/shelf"
 )
 
 func testProject(t *testing.T, extra string) *project.Project {
@@ -65,8 +67,27 @@ func TestSetupInstallsOnlyMissingToolsWithMise(t *testing.T) {
 		t.Fatal(got)
 	}
 	// QMD only when it is the engine.
-	if tools := Wanted(testProject(t, "\n[integrations.shelf]\nengine = \"qmd\"\n").Config); len(tools) != 3 || tools[2].Spec != doctor.SpecQMD {
+	if tools := Wanted(testProject(t, "\n[integrations.shelf]\nengine = \"qmd\"\n")); len(tools) != 3 || tools[2].Spec != doctor.SpecQMD {
 		t.Fatalf("wanted %v", tools)
+	}
+}
+
+// A project from 0.6 names no engine and has an index: QMD is still its tool (#198).
+func TestWantedFollowsTheEngineInEffect(t *testing.T) {
+	p := testProject(t, "\n[integrations.shelf]\ncollections = { docs = \"docs\" }\n")
+	hasQMD := func() bool {
+		return slices.ContainsFunc(Wanted(p), func(t Tool) bool { return t.Binary == "qmd" })
+	}
+	if hasQMD() {
+		t.Fatal("QMD without an index")
+	}
+	s := shelf.NewSettings(p)
+	for _, path := range []string{s.DB, s.ConfigFile} {
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		os.WriteFile(path, nil, 0o644)
+	}
+	if !hasQMD() {
+		t.Fatal("the existing index was not seen")
 	}
 }
 

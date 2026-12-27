@@ -177,33 +177,35 @@ func detachedPIDs(p *project.Project, id string) map[int]bool {
 
 // HeldBy names the processes holding the slot at path ("pid 123 (qemu), ..."), leaving
 // out this process and the Orai of every job under way (they open slots to wait on
-// them). "" when none is found or lsof is missing.
-func HeldBy(p *project.Project, path string) string {
-	out, err := exec.Command("lsof", "-t", path).Output()
+// them). "" when none is found; an error when lsof cannot say.
+func HeldBy(p *project.Project, path string) (string, error) {
+	all, err := lsofHolders(path)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	skip := oraiPIDs(p)
 	var pids []int
-	for _, field := range strings.Fields(string(out)) {
-		if pid, err := strconv.Atoi(field); err == nil && !skip[pid] {
+	for _, pid := range all {
+		if !skip[pid] {
 			skip[pid] = true
 			pids = append(pids, pid)
 		}
 	}
 	if len(pids) == 0 {
-		return ""
+		return "", nil
 	}
 	sort.Ints(pids)
-	names := commands(pids)
+	names, err := commands(pids)
 	parts := make([]string, len(pids))
 	for i, pid := range pids {
 		parts[i] = fmt.Sprintf("pid %d", pid)
 		if name := names[pid]; name != "" {
 			parts[i] += " (" + name + ")"
+		} else if err != nil {
+			parts[i] += " (name unknown: " + err.Error() + ")"
 		}
 	}
-	return strings.Join(parts, ", ")
+	return strings.Join(parts, ", "), nil
 }
 
 // oraiPIDs is this process and the Orai of every job under way: they open slots to wait
@@ -227,13 +229,16 @@ func idPID(id string) int {
 	return pid
 }
 
-// commands is each pid's command name, by ps.
-func commands(pids []int) map[int]string {
+// commands is each pid's command name, by ps; a pid that is gone has none.
+func commands(pids []int) (map[int]string, error) {
 	args := []string{"-o", "pid=,comm="}
 	for _, pid := range pids {
 		args = append(args, "-p", strconv.Itoa(pid))
 	}
-	out, _ := exec.Command("ps", args...).Output()
+	out, err := exec.Command("ps", args...).Output()
+	if err != nil && len(out) == 0 && !foundNone(out, err) {
+		return nil, toolError("ps", err)
+	}
 	names := map[int]string{}
 	for _, line := range strings.Split(string(out), "\n") {
 		pidText, name, ok := strings.Cut(strings.TrimSpace(line), " ")
@@ -241,13 +246,15 @@ func commands(pids []int) map[int]string {
 			names[pid] = filepath.Base(strings.TrimSpace(name))
 		}
 	}
-	return names
+	return names, nil
 }
 
 // SlotAdvice says what holds a slot that a job left behind and what to do about it.
 func SlotAdvice(p *project.Project, path, id string) string {
-	held := HeldBy(p, path)
-	if held == "" {
+	held, err := HeldBy(p, path)
+	if err != nil {
+		held = "a process Orai cannot name (" + err.Error() + "; find it with: lsof " + path + ")"
+	} else if held == "" {
 		held = "a process (find it with: lsof " + path + ")"
 	}
 	text := "held by " + held + "; if it must outlive the job, start it in the task with `orai job detach -- COMMAND`"

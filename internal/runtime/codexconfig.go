@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/providers"
+	"github.com/oXpace/orai/internal/state"
 )
 
 // codexConfigFiles is what a Codex role needs in which project config file: the hook in
@@ -50,8 +52,21 @@ func CodexConfigPaths(p *project.Project, role config.Role, cwd string) []string
 // WriteCodexConfig puts the role's Codex settings into Orai's blocks of its project
 // config files and keeps those files out of git (.git/info/exclude) unless git already
 // ignores them. A file the repository tracks is not changed: that is an error. It
-// returns notes on settings a file already sets itself.
+// returns notes on settings a file already sets itself. One role start at a time does it:
+// roles of a project share the main checkout's file (#197).
 func WriteCodexConfig(p *project.Project, role config.Role, cwd string) ([]string, error) {
+	if err := state.PrivateDirs(p.StateDir()); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(p.StateDir(), "codex-config.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return nil, err
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 	var notes []string
 	for _, path := range CodexConfigPaths(p, role, cwd) {
 		settings := codexConfigFiles(p, role, cwd)[path]
@@ -77,11 +92,7 @@ func WriteCodexConfig(p *project.Project, role config.Role, cwd string) ([]strin
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return notes, err
 		}
-		mode := os.FileMode(0o644)
-		if info, err := os.Stat(path); err == nil {
-			mode = info.Mode().Perm()
-		}
-		if err := os.WriteFile(path, []byte(merged), mode); err != nil {
+		if err := replaceFile(path, []byte(merged)); err != nil {
 			return notes, err
 		}
 		if err := keepOutOfGit(dir, ".codex/config.toml"); err != nil {
@@ -89,6 +100,19 @@ func WriteCodexConfig(p *project.Project, role config.Role, cwd string) ([]strin
 		}
 	}
 	return notes, nil
+}
+
+// replaceFile swaps in data at once, keeping the file's mode; a symlink stays and its
+// target is replaced.
+func replaceFile(path string, data []byte) error {
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+		if path, err = filepath.EvalSymlinks(path); err != nil {
+			return err
+		}
+	}
+	return state.WriteReplace(path, data, mode)
 }
 
 // tracked reports whether git tracks rel in the checkout at dir (false outside git).
@@ -113,7 +137,10 @@ func keepOutOfGit(dir, rel string) error {
 		common = filepath.Join(dir, common)
 	}
 	exclude := filepath.Join(common, "info", "exclude")
-	existing, _ := os.ReadFile(exclude)
+	existing, err := os.ReadFile(exclude)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	line := "/" + rel
 	for _, l := range strings.Split(string(existing), "\n") {
 		if strings.TrimSpace(l) == line {
@@ -123,15 +150,9 @@ func keepOutOfGit(dir, rel string) error {
 	if err := os.MkdirAll(filepath.Dir(exclude), 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(exclude, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
 	prefix := ""
 	if len(existing) > 0 && !strings.HasSuffix(string(existing), "\n") {
 		prefix = "\n"
 	}
-	_, err = f.WriteString(prefix + "# orai: Codex role settings (orai <role> writes them)\n" + line + "\n")
-	return err
+	return replaceFile(exclude, []byte(string(existing)+prefix+"# orai: Codex role settings (orai <role> writes them)\n"+line+"\n"))
 }

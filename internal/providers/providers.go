@@ -3,7 +3,9 @@
 package providers
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"sort"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/mail"
+	"github.com/oXpace/orai/internal/proc"
 	"github.com/oXpace/orai/internal/state"
 )
 
@@ -420,27 +423,23 @@ func Record(notified *map[string]float64, last *float64, pending map[string]bool
 	return changed
 }
 
+// queueLimit ends a stuck `codex queue`. With proc.WaitDelay it stays below the 22
+// seconds a closing role waits for its notifier.
+var queueLimit = 20 * time.Second
+
 // CodexQueue delivers through the installed Codex CLI.
 func CodexQueue(env []string) func(thread, message string) error {
 	return func(thread, message string) error {
-		cmd := exec.Command("codex", "queue", "--thread", thread, "--message", message)
-		cmd.Env = env
-		done := make(chan error, 1)
-		var out []byte
-		go func() {
-			var err error
-			out, err = cmd.CombinedOutput()
-			done <- err
-		}()
-		select {
-		case err := <-done:
-			if err != nil {
-				return fmt.Errorf("codex queue: %v: %s", err, strings.TrimSpace(string(out)))
-			}
-			return nil
-		case <-time.After(20 * time.Second):
-			_ = cmd.Process.Kill()
-			return fmt.Errorf("codex queue timed out")
+		var out bytes.Buffer
+		err := proc.Run(queueLimit, func(cmd *exec.Cmd) {
+			cmd.Env, cmd.Stdout, cmd.Stderr = env, &out, &out
+		}, "codex", "queue", "--thread", thread, "--message", message)
+		if errors.Is(err, proc.ErrTimeout) {
+			return errors.New("codex queue timed out")
 		}
+		if err != nil {
+			return fmt.Errorf("codex queue: %v: %s", err, strings.TrimSpace(out.String()))
+		}
+		return nil
 	}
 }

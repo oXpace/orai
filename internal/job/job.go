@@ -89,18 +89,20 @@ type Record struct {
 	CollectNote string   `json:"collect_note,omitempty"`
 	// Leftover are processes the task started that still ran when it ended, neither
 	// detached nor (when the slots were let go) holding a slot.
-	Leftover      []Process `json:"leftover,omitempty"`
-	Role          string    `json:"role,omitempty"`
-	Worktree      string    `json:"worktree"`
-	Cwd           string    `json:"cwd"`
-	Status        string    `json:"status"`
-	CreatedAt     string    `json:"created_at"`
-	StartedAt     string    `json:"started_at,omitempty"`
-	DeadlineAt    string    `json:"deadline_at,omitempty"`
-	EndedAt       string    `json:"ended_at,omitempty"`
-	TaskExitCode  *int      `json:"task_exit_code"`
-	Source        *Source   `json:"source"`
-	SourceChanged *bool     `json:"source_changed"`
+	Leftover []Process `json:"leftover,omitempty"`
+	// ProcessNote says that ps failed, so Leftover or a stop may be incomplete.
+	ProcessNote   string  `json:"process_note,omitempty"`
+	Role          string  `json:"role,omitempty"`
+	Worktree      string  `json:"worktree"`
+	Cwd           string  `json:"cwd"`
+	Status        string  `json:"status"`
+	CreatedAt     string  `json:"created_at"`
+	StartedAt     string  `json:"started_at,omitempty"`
+	DeadlineAt    string  `json:"deadline_at,omitempty"`
+	EndedAt       string  `json:"ended_at,omitempty"`
+	TaskExitCode  *int    `json:"task_exit_code"`
+	Source        *Source `json:"source"`
+	SourceChanged *bool   `json:"source_changed"`
 	// QueuedSource is the code when the job was asked for; ChangedWhileWaiting says
 	// whether Source (the code at the start) differs from it.
 	QueuedSource        *Source `json:"queued_source,omitempty"`
@@ -428,10 +430,12 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	}
 	fmt.Fprintf(out, "job %s: running %s in %s (limit %s)\n", r.ID, r.Task, where, Short(opt.Timeout))
 
+	patterns := p.Config.Jobs.Patterns()
 	onStart := func(pgid int) {
 		r.PGID = pgid
 		_ = write(p, r)
 	}
+	before := matching(p, r.Cwd, patterns)
 	res, err := execute(p, r.ID, cwd, opt, held, env, r.Log, signals, out, onStart)
 	if err != nil {
 		return fail(err)
@@ -466,8 +470,8 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	}
 	// What the task wrote is copied while the slots are still held, so the next job
 	// cannot overwrite it first (#172).
-	if patterns := p.Config.Jobs.Patterns(); len(patterns) > 0 {
-		r.FilesDir, r.Files, r.CollectNote = collect(p, r, patterns, started)
+	if len(patterns) > 0 {
+		r.FilesDir, r.Files, r.CollectNote = collect(p, r, patterns, before)
 		if r.CollectNote != "" {
 			fmt.Fprintln(out, "collect: "+r.CollectNote)
 		}
@@ -482,7 +486,19 @@ func Run(p *project.Project, cwd string, opt Options, out io.Writer) (*Record, e
 	// After a stop, what was signalled may still be on its way out: only a task that
 	// ended by itself is looked at.
 	if !res.cancelled && !res.interrupted && !res.timedOut {
-		r.Leftover = leftovers(p, r.ID, res.seen)
+		left, err := leftovers(p, r.ID, res.seen)
+		r.Leftover = left
+		if err == nil {
+			err = res.lookErr
+		}
+		if err != nil {
+			r.ProcessNote = "cannot tell what the task left running: " + err.Error()
+		}
+	} else if res.stopErr != nil {
+		r.ProcessNote = "cannot tell whether everything the task started was stopped: " + res.stopErr.Error()
+	}
+	if r.ProcessNote != "" {
+		fmt.Fprintln(out, "warning: "+r.ProcessNote)
 	}
 	if len(r.Leftover) > 0 {
 		var names []string
@@ -563,6 +579,8 @@ type outcome struct {
 	exit                             int // -1 when the task has none
 	interrupted, timedOut, cancelled bool
 	seen                             map[int]int // the task's processes seen while it ran: pid → group
+	lookErr                          error       // why none could be seen, when no look worked
+	stopErr                          error       // why a stop may have missed the task's own groups
 }
 
 // execute runs mise in its own process group with the slot inherited and output going
@@ -597,9 +615,14 @@ func execute(p *project.Project, id, cwd string, opt Options, slots []*os.File, 
 	// and those of everything under it, read before mise is gone and its children are
 	// handed to init. What the task detached (a session, so a group, of its own) stays.
 	groups := map[int]bool{}
+	looked := false
 	group := func(sig syscall.Signal) {
 		groups[pgid] = true
-		for _, g := range descendantGroups(pgid) {
+		under, err := descendantGroups(pgid)
+		if err != nil {
+			res.stopErr = err
+		}
+		for _, g := range under {
 			groups[g] = true
 		}
 		detached := detachedPIDs(p, id)
@@ -633,7 +656,11 @@ loop:
 			res.interrupted = true
 			stop()
 		case <-tick.C:
-			look(res.seen, pgid)
+			if err := look(res.seen, pgid); err != nil && !looked {
+				res.lookErr = err
+			} else if err == nil {
+				looked, res.lookErr = true, nil
+			}
 			if !res.cancelled && cancelled(p, id) {
 				res.cancelled = true // said after the log stops: out is the follower's until then
 				stop()
@@ -665,8 +692,11 @@ loop:
 }
 
 // look adds root and its descendants as they are now to seen (pid → process group).
-func look(seen map[int]int, root int) {
-	table := processes()
+func look(seen map[int]int, root int) error {
+	table, err := processes()
+	if err != nil {
+		return err
+	}
 	under := map[int]bool{root: true}
 	for changed := true; changed; {
 		changed = false
@@ -681,13 +711,14 @@ func look(seen map[int]int, root int) {
 			seen[pid] = pp[1]
 		}
 	}
+	return nil
 }
 
 // processes lists every process as pid → (ppid, pgid); tests replace it.
-var processes = func() map[int][2]int {
+var processes = func() (map[int][2]int, error) {
 	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=").Output()
 	if err != nil {
-		return nil
+		return nil, toolError("ps", err)
 	}
 	table := map[int][2]int{}
 	for _, line := range strings.Split(string(out), "\n") {
@@ -696,12 +727,31 @@ var processes = func() map[int][2]int {
 			table[pid] = [2]int{ppid, pgid}
 		}
 	}
-	return table
+	return table, nil
+}
+
+// toolError names the tool that failed, with what it said.
+func toolError(tool string, err error) error {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+		return fmt.Errorf("%s: %w: %s", tool, err, strings.TrimSpace(string(exit.Stderr)))
+	}
+	return fmt.Errorf("%s: %w", tool, err)
+}
+
+// foundNone reports whether err is how ps and lsof say that nothing matched: exit 1
+// without a word.
+func foundNone(out []byte, err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 1 && len(bytes.TrimSpace(out)) == 0 && len(exit.Stderr) == 0
 }
 
 // descendantGroups is the process groups of root's descendants other than its own.
-func descendantGroups(root int) []int {
-	table := processes()
+func descendantGroups(root int) ([]int, error) {
+	table, err := processes()
+	if err != nil {
+		return nil, err
+	}
 	under := map[int]bool{root: true}
 	for changed := true; changed; {
 		changed = false
@@ -719,17 +769,15 @@ func descendantGroups(root int) []int {
 			groups = append(groups, g)
 		}
 	}
-	return groups
+	return groups, nil
 }
 
-// lsofHolders lists the pids that have path open (lsof -t). ok is false when lsof could
-// not say: it is missing or failed with output of its own. lsof exits 1 with no output
-// when nothing has the file open.
-var lsofHolders = func(path string) (pids []int, ok bool) {
+// lsofHolders lists the pids that have path open (lsof -t). It fails when lsof could not
+// say: it is missing or failed with output of its own.
+var lsofHolders = func(path string) (pids []int, err error) {
 	out, err := exec.Command("lsof", "-t", path).Output()
-	var exit *exec.ExitError
-	if err != nil && !(errors.As(err, &exit) && len(strings.TrimSpace(string(out))) == 0 && len(exit.Stderr) == 0) {
-		return nil, false
+	if err != nil && !foundNone(out, err) {
+		return nil, toolError("lsof", err)
 	}
 	for _, field := range strings.Fields(string(out)) {
 		var pid int
@@ -737,17 +785,19 @@ var lsofHolders = func(path string) (pids []int, ok bool) {
 			pids = append(pids, pid)
 		}
 	}
-	return pids, true
+	return pids, nil
 }
 
 // others is the pids holding path that are not the Orai of a job under way (or in its
 // group): those open the slot only to wait on it.
-func others(p *project.Project, path string) (pids []int, table map[int][2]int, ok bool) {
-	all, ok := lsofHolders(path)
-	if !ok {
-		return nil, nil, false
+func others(p *project.Project, path string) (pids []int, table map[int][2]int, err error) {
+	all, err := lsofHolders(path)
+	if err != nil {
+		return nil, nil, err
 	}
-	table = processes()
+	if table, err = processes(); err != nil {
+		return nil, nil, err
+	}
 	skip := oraiPIDs(p)
 	for pid := range skip {
 		if g := table[pid][1]; g > 1 {
@@ -759,15 +809,15 @@ func others(p *project.Project, path string) (pids []int, table map[int][2]int, 
 			pids = append(pids, pid)
 		}
 	}
-	return pids, table, true
+	return pids, table, nil
 }
 
 // holders is the process groups of what holds the lock at path, by lsof where there is
 // one: a job's task outlives its Orai and mise, and only the slot it inherited leads
 // to it. The Orai of a job under way and its group are left alone: it opens the slot
 // only to wait on it.
-func holders(p *project.Project, path string) []int {
-	pids, table, _ := others(p, path)
+func holders(p *project.Project, path string) ([]int, error) {
+	pids, table, err := others(p, path)
 	seen := map[int]bool{}
 	var groups []int
 	for _, pid := range pids {
@@ -776,19 +826,19 @@ func holders(p *project.Project, path string) []int {
 			groups = append(groups, g)
 		}
 	}
-	return groups
+	return groups, err
 }
 
 // heldByOthers reports whether the slot at path is held by something other than the Orai
 // of a job under way. A waiting job takes the slot the moment its holder lets go and
 // writes its own ID only after, so "locked and still naming the old job" alone does not
-// mean the old job holds it. When lsof cannot say, the lock alone decides.
+// mean the old job holds it. When lsof or ps cannot say, the lock alone decides.
 func heldByOthers(p *project.Project, path string) bool {
 	if !held(path) {
 		return false
 	}
-	pids, _, ok := others(p, path)
-	return !ok || len(pids) > 0
+	pids, _, err := others(p, path)
+	return err != nil || len(pids) > 0
 }
 
 // summarize runs the project's summary task on a finished job, within SummaryTimeout.
@@ -1114,7 +1164,11 @@ func Cancel(p *project.Project, id string, out io.Writer) (View, error) {
 	holdersOf := func() []int {
 		var groups []int
 		for _, path := range paths {
-			groups = append(groups, holders(p, path)...)
+			found, err := holders(p, path)
+			if err != nil {
+				fmt.Fprintf(out, "warning: cannot tell which processes hold the slot (%v); only the recorded process group is ended\n", err)
+			}
+			groups = append(groups, found...)
 		}
 		return groups
 	}

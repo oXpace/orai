@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/oXpace/orai/internal/doctor"
+	"github.com/oXpace/orai/internal/proc"
 )
 
 // A context is one line saying what the documents under a folder are for. The engine
@@ -144,6 +145,9 @@ func applyContexts(s *Settings, qmd string, out io.Writer) error {
 	return nil
 }
 
+// cliLimit ends a qmd or claude command a check asks.
+var cliLimit = 20 * time.Second
+
 // listContexts asks the engine what contexts the index holds, quietly (doctor prints
 // nothing of its own). The server does not report them, so this runs the CLI. It is a
 // var so tests never spawn a real qmd.
@@ -153,31 +157,19 @@ var listContexts = func(s *Settings) (string, error) {
 		return "", err
 	}
 	argv := s.Argv(qmd, "context", "list")
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = s.Project.Root
-	cmd.Env = s.Env()
 	// Only stdout is the list: a warning on stderr must not be read as a context.
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	type result struct {
-		out []byte
-		err error
+	var stdout, stderr bytes.Buffer
+	err = proc.Run(cliLimit, func(cmd *exec.Cmd) {
+		cmd.Dir, cmd.Env = s.Project.Root, s.Env()
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	}, argv...)
+	if errors.Is(err, proc.ErrTimeout) {
+		return "", fmt.Errorf("`qmd context list` did not answer within %s", cliLimit)
 	}
-	done := make(chan result, 1)
-	go func() {
-		out, err := cmd.Output()
-		done <- result{out, err}
-	}()
-	select {
-	case r := <-done:
-		if r.err != nil {
-			return "", fmt.Errorf("%w: %s", r.err, strings.TrimSpace(stderr.String()))
-		}
-		return string(r.out), nil
-	case <-time.After(20 * time.Second):
-		_ = cmd.Process.Kill()
-		return "", errors.New("`qmd context list` did not answer within 20 seconds")
+	if err != nil {
+		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
+	return stdout.String(), nil
 }
 
 // contextCheck compares the declared contexts with the index. A project that declares

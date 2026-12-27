@@ -1,6 +1,7 @@
 package job
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -370,5 +371,62 @@ func TestLiteralRoot(t *testing.T) {
 		if got := literalRoot(pattern); got != filepath.FromSlash(want) {
 			t.Errorf("%s: %q", pattern, got)
 		}
+	}
+}
+
+// 시나리오(#199): 수정 시각이 1초 단위인 파일 / 이어 달린 두 job
+func TestCollectComparesWithTheFilesBeforeTheTask(t *testing.T) {
+	l := newLab(t, true)
+	lanes(l, &config.Jobs{Collect: []string{"out/*.xml"}})
+	os.WriteFile(filepath.Join(l.p.Root, ".gitignore"), []byte("/.orai/\n/out/\n"), 0o644)
+	git(t, l.p.Root, "commit", "-qam", "ignore out")
+	os.Mkdir(filepath.Join(l.p.Root, "out"), 0o755)
+	os.WriteFile(filepath.Join(l.p.Root, "out", "old.xml"), []byte("old"), 0o644)
+	// touch -t gives whole seconds, here long before the job started.
+	l.task(t, "write", "echo x > out/new.xml; touch -t 202001010000.00 out/new.xml")
+	l.task(t, "rewrite", "echo longer > out/new.xml; touch -t 202001010000.00 out/new.xml")
+	l.task(t, "quiet", "true")
+	for _, c := range []struct{ task, want string }{{"write", "out/new.xml"}, {"quiet", ""}, {"rewrite", "out/new.xml"}, {"quiet", ""}} {
+		r, out, err := l.run(t, c.task, Options{})
+		if err != nil || strings.Join(r.Files, ",") != c.want {
+			t.Fatalf("%s collected %v, want %q (%v %s)", c.task, r.Files, c.want, err, out)
+		}
+	}
+}
+
+// 시나리오(#199): ps 실패 / lsof 실패
+func TestAFailedPsOrLsofIsNotNothing(t *testing.T) {
+	l := newLab(t, true)
+	l.task(t, "slow", "sleep 0.3")
+	l.task(t, "stuck", "sleep 30")
+	oldPs, oldLsof := processes, lsofHolders
+	t.Cleanup(func() { processes, lsofHolders = oldPs, oldLsof })
+	processes = func() (map[int][2]int, error) { return nil, errors.New("ps: not permitted") }
+	r, out, err := l.run(t, "slow", Options{})
+	if err != nil || r.Status != Passed || !strings.Contains(r.ProcessNote, "ps: not permitted") || !strings.Contains(out, "warning: cannot tell what the task left running") {
+		t.Fatalf("%+v %v %q", r, err, out)
+	}
+	if r, out, err = l.run(t, "stuck", Options{Timeout: 100 * time.Millisecond}); err != nil || r.Status != Timeout ||
+		!strings.Contains(out, "cannot tell whether everything the task started was stopped") {
+		t.Fatalf("%+v %v %q", r, err, out)
+	}
+	lsofHolders = func(string) ([]int, error) { return nil, errors.New("lsof: not found") }
+	if text := SlotAdvice(l.p, runLock(l.p), ""); !strings.Contains(text, "cannot name (lsof: not found") {
+		t.Fatal(text)
+	}
+	processes, lsofHolders = oldPs, oldLsof
+	if r, _, _ = l.run(t, "slow", Options{}); r.ProcessNote != "" {
+		t.Fatalf("a working ps leaves no note: %q", r.ProcessNote)
+	}
+	// Nothing found is not a failure.
+	idle := filepath.Join(t.TempDir(), "idle")
+	os.WriteFile(idle, nil, 0o600)
+	if pids, err := lsofHolders(idle); err != nil || len(pids) != 0 {
+		t.Fatal(pids, err)
+	}
+	gone := exec.Command("true")
+	gone.Run()
+	if names, err := commands([]int{gone.Process.Pid}); err != nil || len(names) != 0 {
+		t.Fatal(names, err)
 	}
 }
