@@ -1,0 +1,22 @@
+name: macos
+
+# Apart from ci: GitHub cancels a macOS arm64 job that gets no runner within about
+# 15 minutes, and that says nothing about the code.
+on:
+  push:
+    branches: [trunk]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          cache: false
+      - run: mise run test

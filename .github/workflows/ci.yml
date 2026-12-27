@@ -4,28 +4,28 @@ on:
   push:
     branches: [trunk]
   pull_request:
-  schedule:
-    # Weekly with the latest tools (mise.toml pins nothing): breakage shows here first.
-    - cron: "17 3 * * 1"
 
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run before it. Trunk runs all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   check:
-    name: check (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS arm64 is the verified host; Linux covers the core (fcntl/POSIX, inotify).
-        os: [macos-15, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
+        with:
+          cache: false # "latest" in mise.toml must mean today's latest, not the cached one
       - name: Real AMQ for the mailbox interoperability test
-        if: runner.os == 'macOS'
-        run: brew install avivsinai/tap/amq
+        run: |
+          mise use -g go:github.com/avivsinai/agent-message-queue/cmd/amq
+          amq --version # the test skips itself when amq is not on PATH
       - run: mise run lint
       - run: mise run test
       - name: Cross-build the release targets
