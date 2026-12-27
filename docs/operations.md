@@ -49,6 +49,15 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise use github:oXpace/orai@<이전 번호>`와 `orai setup`. `mise upgrade`는 이전 버전을 24시간 남겨 두므로 바로 돌아간다. 문제가 풀리면 `mise use github:oXpace/orai`로 다시 latest를 따른다.
 
+### 0.16.0 → 0.17.0
+
+| 대상 | 해야 할 일 |
+|---|---|
+| 생성 스킬 | `orai upgrade`가 이어서 실행하는 `orai setup`이 갱신한다. 커밋하고 실행 중인 역할을 다시 연다 |
+| `orai todo list`를 읽는 스크립트 | 요청자가 정리·대체하거나 `--close`로 닫은 todo가 기본 목록에서 빠졌다. 닫힌 것까지 읽으려면 `--all` |
+| `[jobs] collect`를 쓰는 프로젝트 | task를 시작한 뒤 새로 생겼거나 달라진 파일만 모은다. 빌드 도구가 결과를 다시 쓰지 않고 건너뛰면 그 파일은 모이지 않는다 |
+| `orai upgrade --tools` | 알려진 설치 이름의 전역 도구만 올린다. 찾지 못했다고 알린 도구는 설치한 방법으로 직접 올린다 |
+
 ### 0.15.4 → 0.16.0
 
 | 대상 | 해야 할 일 |
