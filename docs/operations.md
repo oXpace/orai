@@ -523,12 +523,15 @@ orai todo accept|reject|block|done <받은-ID> [본문]   # 둘째 줄 상태: �
 orai todo list [--all] [--json]                      # 내 메일함의 열린 받은·보낸 todo와 마지막 상태 (--all은 닫힌 것까지)
 orai todo --batch <파일|-> [--json]                  # JSON 배열의 여러 todo를 한 번에 (아래)
 orai review <role|user> <change> [본문] [--again <판정-ID>]   # 첫 줄 change: <change> commit: <HEAD>
+orai review <role|user> <change> --commit <커밋>       # HEAD 대신 그 커밋. change가 그 커밋 안에 있어야 한다
+orai review <role|user> <change> --target <URL|경로> [--revision <판본>]   # 첫 줄 change: <change> target: <대상> rev: <판본>
+orai review <role|user> --name <짧은 이름> --target <URL|경로>   # change 없는 검토 (thread review/<이름>, 첫 줄 review: <이름> target: …)
 orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 승인|수정 요청 (changes는 본문 필수)
 # todo done, review 요청, approve|changes는 --job <ID>(여러 번)로 job 결과 줄을 덧붙인다
 ```
 
 - **여러 todo 한 번에** (`--batch`): 하루 계획을 여러 역할에 나눠 맡길 때 쓴다. 입력은 JSON 배열이고 항목마다 `to`, `change`(선택 `task`) 또는 `name`, `body` 또는 `file`을 적는다(모르는 키는 거부). 예: `[{"to":"engineer","change":"add-x","task":"1.1"},{"to":"reviewer","name":"check-a","body":"완료 조건"}]`. 보내기 전에 모든 항목(받는 사람, change 존재, 필드 조합)을 검사하고 하나라도 틀리면 항목 번호와 이유를 알리고 아무것도 보내지 않는다(종료 코드 2). 각 항목은 단건 `orai todo`와 같은 kind·thread·첫 줄로 간다. 내가 이미 보낸 todo 가운데 받는 사람·thread·첫 줄이 같은 것이 있으면 `skipped`와 그 ID를 내므로, 일부가 실패한 목록을 그대로 다시 실행하면 실패분만 간다(같은 과제를 일부러 다시 보내려면 단건 `orai todo`). 배달 실패는 `failed`로 적고 다음 항목을 보낸다(하나라도 실패하면 종료 코드 1).
-- change는 호출한 worktree의 `openspec/changes/<change>`에 있어야 한다. 검토 요청은 커밋하지 않은 변경(추적 밖 파일 포함)이 있으면 거부한다.
+- change는 호출한 worktree의 `openspec/changes/<change>`에 있어야 한다. 검토 요청은 커밋하지 않은 변경(추적 밖 파일 포함)이 있으면 거부한다. `--commit`과 `--target`은 지금 worktree의 상태와 무관하다. 다음 작업으로 넘어간 뒤 앞 커밋을 검토받거나(`--commit 1a2b3c4`), 이슈의 계획(`--target https://github.com/…/issues/7`)이나 빌드(`--target dist/app.zip --revision 42`)를 검토받을 때 쓴다. 없는 커밋이나 잘못 섞은 옵션은 HEAD로 대신하지 않고 종료 코드 2로 거부한다. `--target`이 실제로 열리는지는 확인하지 않는다.
 - 회신은 자기가 받은 메시지에만 할 수 있고, kind가 맞아야 한다(todo에는 `todo`, 검토 요청에는 `review`). 회신해도 원본은 받음 처리되지 않는다.
 - `orai todo <내 역할> --name <이름> '조건'`은 자기 대기 목록이다. 자기에게 보낸 메시지는 받은 것으로 들어가 알림이 오지 않는다.
 - `todo`와 `review`는 첫 줄을 제목으로 보내므로 답장 제목이 `Re: change: ...`가 된다.

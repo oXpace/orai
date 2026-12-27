@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,7 +159,7 @@ func TestReviewPinsTheCommitAndNeedsACleanWorktree(t *testing.T) {
 	root := newRoot(t)
 	dir := repo(t)
 	head, _ := git(dir, "rev-parse", "HEAD")
-	req, err := RequestReview(root, "engineer", "manager", dir, "add-x", "", "설계와 실패하는 테스트")
+	req, err := RequestReview(root, "engineer", "manager", dir, Subject{Change: "add-x"}, "", "설계와 실패하는 테스트")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +169,7 @@ func TestReviewPinsTheCommitAndNeedsACleanWorktree(t *testing.T) {
 		t.Fatalf("got %+v %q", msg.Header, msg.Body)
 	}
 	os.WriteFile(filepath.Join(dir, "draft.go"), []byte("package x"), 0o644)
-	if _, err := RequestReview(root, "engineer", "manager", dir, "add-x", "", ""); !isUsage(err) {
+	if _, err := RequestReview(root, "engineer", "manager", dir, Subject{Change: "add-x"}, "", ""); !isUsage(err) {
 		t.Fatalf("uncommitted change: %v", err)
 	}
 	os.Remove(filepath.Join(dir, "draft.go"))
@@ -184,14 +185,14 @@ func TestReviewPinsTheCommitAndNeedsACleanWorktree(t *testing.T) {
 	if v.Header.Kind != "review_response" || !strings.HasPrefix(v.Body, "change: add-x commit: "+head+"\n판정: 수정 요청\n") {
 		t.Fatalf("got %+v %q", v.Header, v.Body)
 	}
-	again, err := RequestReview(root, "engineer", "manager", dir, "add-x", verdict.ID, "")
+	again, err := RequestReview(root, "engineer", "manager", dir, Subject{Change: "add-x"}, verdict.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r := received(t, root, "manager", again.ID); len(r.Header.Refs) != 1 || r.Header.Refs[0] != verdict.ID {
 		t.Fatalf("re-review refs: %+v", r.Header)
 	}
-	if _, err := RequestReview(root, "engineer", "manager", dir, "add-x", req.ID, ""); !isUsage(err) {
+	if _, err := RequestReview(root, "engineer", "manager", dir, Subject{Change: "add-x"}, req.ID, ""); !isUsage(err) {
 		t.Fatalf("--again must name a received verdict: %v", err)
 	}
 	if _, err := Judge(root, "engineer", verdict.ID, "approve", ""); !isUsage(err) {
@@ -509,5 +510,93 @@ func TestUndeliveredRecipientsDoNotKeepARequestOpen(t *testing.T) {
 	index, err := SentTodos(root, "manager", undelivered)
 	if err != nil || index[TodoKey("engineer", "todo/ops", "todo: ops")] != todo.ID || len(index) != 1 {
 		t.Fatalf("index %v %v", index, err)
+	}
+}
+
+// Issue #192: a review of another commit or of something outside the worktree does not
+// depend on what the worktree holds now, and never falls back to HEAD.
+func TestReviewOfAnotherCommitOrTarget(t *testing.T) {
+	root := newRoot(t)
+	dir := repo(t)
+	head, _ := git(dir, "rev-parse", "HEAD")
+	// Moved on: the change is gone from this branch and the worktree is dirty.
+	for _, args := range [][]string{{"rm", "-rq", "openspec"},
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "next"}} {
+		if out, err := git(dir, args...); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	os.WriteFile(filepath.Join(dir, "draft.go"), []byte("package x"), 0o644)
+	ask := func(of Subject, again string) (mail.Message, error) {
+		t.Helper()
+		sent, err := RequestReview(root, "engineer", "manager", dir, of, again, "봐 주세요")
+		if err != nil {
+			return mail.Message{}, err
+		}
+		return received(t, root, "manager", sent.ID), nil
+	}
+	url := "https://example.com/issues/7?a=b#c"
+	for _, c := range []struct {
+		of           Subject
+		first, where string
+	}{
+		{Subject{Change: "add-x", Commit: head[:8]}, "change: add-x commit: " + head, "change/add-x"},
+		{Subject{Change: "add-x", Commit: "HEAD~1"}, "change: add-x commit: " + head, "change/add-x"},
+		{Subject{Change: "add-x", Target: url}, "change: add-x target: " + url, "change/add-x"},
+		{Subject{Name: "plan", Target: url, Revision: "v2"}, "review: plan target: " + url + " rev: v2", "review/plan"},
+	} {
+		msg, err := ask(c.of, "")
+		if err != nil {
+			t.Fatalf("%+v: %v", c.of, err)
+		}
+		if firstLine(msg.Body) != c.first || msg.Header.Thread != c.where || msg.Header.Subject != c.first {
+			t.Errorf("%+v: %q in %s", c.of, firstLine(msg.Body), msg.Header.Thread)
+		}
+	}
+	for _, of := range []Subject{
+		{Change: "add-x", Commit: "HEAD"},    // the change is not in that commit
+		{Change: "add-x", Commit: "nowhere"}, // no such commit
+		{Change: "add-x", Commit: "--all"},   // not an option for git
+		{Change: "add-x", Commit: head, Target: url},
+		{Change: "add-x", Revision: "v2"},
+		{Name: "plan"},
+		{Name: "plan", Commit: head},
+		{Change: "add-x", Target: "a b"},
+		{Change: "add-x", Target: url, Revision: "v\n2"},
+	} {
+		if _, err := ask(of, ""); !isUsage(err) {
+			t.Errorf("%+v was not refused: %v", of, err)
+		}
+	}
+
+	// A round on a target is open until its verdict, and the next one names a new revision.
+	first, _ := ask(Subject{Name: "build", Target: "dist/app.zip", Revision: "1"}, "")
+	id := first.Header.ID
+	isOpen := func(id string) bool {
+		open, err := Open(root, "engineer", true, Marks{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(open, func(r Request) bool { return r.ID == id })
+	}
+	if _, err := root.Reply("manager", id, "보는 중", "review_response"); err != nil {
+		t.Fatal(err)
+	}
+	if !isOpen(id) {
+		t.Fatal("closed without a verdict line")
+	}
+	verdict, err := Judge(root, "manager", id, "changes", "고칠 것")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if isOpen(id) {
+		t.Fatal("open after its verdict")
+	}
+	next, err := ask(Subject{Name: "build", Target: "dist/app.zip", Revision: "2"}, verdict.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstLine(next.Body) != "review: build target: dist/app.zip rev: 2" || !slices.Equal(next.Header.Refs, []string{verdict.ID}) || !isOpen(next.Header.ID) {
+		t.Fatalf("next round: %+v %q", next.Header, next.Body)
 	}
 }

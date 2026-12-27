@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/state"
@@ -51,7 +52,7 @@ var (
 	// todoLine and reviewLine are the first lines the commands write; messages without
 	// them (mail from before 0.8, free-form todos) are not tracked as open requests.
 	todoLine      = regexp.MustCompile(`^(change: [a-z0-9][a-z0-9-]*( task: [0-9.]+)?|todo: [a-z0-9][a-z0-9-]*)$`)
-	reviewLine    = regexp.MustCompile(`^change: [a-z0-9][a-z0-9-]* commit: [0-9a-f]{7,64}$`)
+	reviewLine    = regexp.MustCompile(`^(change: [a-z0-9][a-z0-9-]* commit: [0-9a-f]{7,64}|(change|review): [a-z0-9][a-z0-9-]* target: \S+( rev: \S+)?)$`)
 	changePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	taskPattern   = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
 	namePattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -203,22 +204,81 @@ func git(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// RequestReview sends a review request for the committed HEAD of worktree. again names
-// the verdict this request answers (a re-review).
-func RequestReview(root mail.Root, me, to, worktree, change, again, body string, cites ...string) (mail.SendResult, error) {
-	if err := CheckChange(worktree, change); err != nil {
-		return mail.SendResult{}, err
+// Subject is what a review is of: a change at a commit (the worktree's HEAD unless
+// Commit names another), or a target outside the worktree with, optionally, its revision.
+// Only a target may go without a change, under a short name.
+type Subject struct {
+	Change, Name     string
+	Commit           string
+	Target, Revision string
+}
+
+func (s Subject) check() error {
+	switch {
+	case s.Commit != "" && s.Target != "":
+		return usagef("--commit and --target name different things to review; give one")
+	case s.Revision != "" && s.Target == "":
+		return usagef("--revision is the revision of a --target")
+	case s.Name != "" && s.Target == "":
+		return usagef("--name is for a --target without a change; a commit is reviewed as a change")
+	case strings.ContainsFunc(s.Target+s.Revision, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }):
+		return usagef("--target and --revision take no spaces (write a space in a URL as %%20)")
+	}
+	return nil
+}
+
+// firstLine resolves the subject in worktree and writes the first line. What it names
+// must exist as named: nothing falls back to HEAD.
+func (s Subject) firstLine(worktree string) (string, error) {
+	if s.Target != "" {
+		first := "change: " + s.Change
+		if s.Name != "" {
+			first = "review: " + s.Name
+		}
+		first += " target: " + s.Target
+		if s.Revision != "" {
+			first += " rev: " + s.Revision
+		}
+		return first, nil
+	}
+	if s.Commit != "" {
+		// Another commit: the worktree may have moved on, so the change is looked up there.
+		sha, err := git(worktree, "rev-parse", "--verify", "-q", "--end-of-options", s.Commit+"^{commit}")
+		if err != nil || sha == "" {
+			return "", usagef("no commit %s in %s", s.Commit, worktree)
+		}
+		folder := "openspec/changes/" + s.Change
+		if kind, err := git(worktree, "cat-file", "-t", sha+":./"+folder); err != nil || kind != "tree" {
+			return "", usagef("no change %s in commit %s (%s)", s.Change, sha, folder)
+		}
+		return "change: " + s.Change + " commit: " + sha, nil
+	}
+	if err := CheckChange(worktree, s.Change); err != nil {
+		return "", err
 	}
 	head, err := git(worktree, "rev-parse", "--verify", "-q", "HEAD^{commit}")
 	if err != nil || head == "" {
-		return mail.SendResult{}, usagef("a review names a commit; %s has none", worktree)
+		return "", usagef("a review names a commit; %s has none", worktree)
 	}
 	status, err := git(worktree, "status", "--porcelain")
 	if err != nil {
-		return mail.SendResult{}, fmt.Errorf("git status in %s: %v", worktree, err)
+		return "", fmt.Errorf("git status in %s: %v", worktree, err)
 	}
 	if status != "" {
-		return mail.SendResult{}, usagef("%s has uncommitted changes; commit them so the reviewer reads what you mean:\n%s", worktree, status)
+		return "", usagef("%s has uncommitted changes; commit them so the reviewer reads what you mean, or name an earlier commit with --commit:\n%s", worktree, status)
+	}
+	return "change: " + s.Change + " commit: " + head, nil
+}
+
+// RequestReview sends a review request for of, looked up in worktree. again names the
+// verdict this request answers (a re-review).
+func RequestReview(root mail.Root, me, to, worktree string, of Subject, again, body string, cites ...string) (mail.SendResult, error) {
+	if err := of.check(); err != nil {
+		return mail.SendResult{}, err
+	}
+	first, err := of.firstLine(worktree)
+	if err != nil {
+		return mail.SendResult{}, err
 	}
 	var refs []string
 	if again != "" {
@@ -227,9 +287,12 @@ func RequestReview(root mail.Root, me, to, worktree, change, again, body string,
 		}
 		refs = []string{again}
 	}
-	first := "change: " + change + " commit: " + head
+	thread := "change/" + of.Change
+	if of.Name != "" {
+		thread = "review/" + of.Name
+	}
 	return root.Send(me, []string{to}, compose(first, "", body, cites...),
-		mail.SendOptions{Kind: "review_request", Thread: "change/" + change, Refs: refs, Subject: first})
+		mail.SendOptions{Kind: "review_request", Thread: thread, Refs: refs, Subject: first})
 }
 
 // Judge replies to a received review request with its first line and a verdict line.

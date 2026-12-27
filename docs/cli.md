@@ -34,7 +34,9 @@ what agents use (inside role sessions or not):
   todo list [--all] [--json]
   todo --batch <file|-> [--json]
                         Hand work over; Orai writes the message format
-  review <role|user> <change> [BODY | --body TEXT | --file PATH] [--again <ID>] [--follow-up D]
+  review <role|user> <change> [BODY | --body TEXT | --file PATH] [--commit REV] [--again <ID>] [--follow-up D]
+  review <role|user> <change> --target <URL|path> [--revision R] [BODY ...] [--again <ID>] [--follow-up D]
+  review <role|user> --name <short name> --target <URL|path> [--revision R] [BODY ...] [--again <ID>]
   review approve|changes <ID> [BODY | --body TEXT | --file PATH]
                         Ask for a review and give the verdict
   job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--require-same-source] [--json] [-- ARGS...]
@@ -305,14 +307,26 @@ reach a role named like an action here (list, accept, reject, block, done).
 ## orai review
 
 ```text
-usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--again <ID>] [--follow-up D]
+usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--commit REV] [--again <ID>] [--follow-up D]
+       orai review <role|user> <change> --target <URL|path> [--revision R] [BODY ...] [--again <ID>] [--follow-up D]
+       orai review <role|user> --name <short name> --target <URL|path> [--revision R] [BODY ...] [--again <ID>]
        orai review approve|changes <ID> [BODY | --body TEXT | --file PATH]
 
-Ask for a review of committed work and give the verdict; Orai writes the format.
+Ask for a review of committed work, or of something outside this worktree, and give the
+verdict; Orai writes the format.
 
   <role> <change>       ask for a review of this worktree's HEAD (named in the first
                         line, change: <change> commit: <SHA>). Refused while the worktree
                         has uncommitted changes
+  --commit REV          review that commit instead of HEAD (a SHA, branch or tag, written as
+                        its SHA). The change must be in that commit; uncommitted changes
+                        here do not matter
+  --target T            review something else: an issue, a design, a build (a URL or a
+                        path, without spaces; first line change: <change> target: <T>).
+                        Not checked. The reviewer must be able to open it
+  --revision R          the target's revision (rev: <R>), so a later round is told apart
+  --name N              a --target without a change (thread review/N, first line
+                        review: <N> target: <T>)
   --again <ID>          a new round: names the verdict you received and addressed
   --follow-up D         if no verdict came after D (3d, 12h, 30m), a notice wakes you once
   approve <ID>          approve a received review request (body optional)

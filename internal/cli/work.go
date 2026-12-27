@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,14 +66,26 @@ is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still 
 reach a role named like an action here (list, accept, reject, block, done).
 `
 
-const reviewHelp = `usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--again <ID>] [--follow-up D]
+const reviewHelp = `usage: orai review <role|user> <change> [BODY | --body TEXT | --file PATH] [--commit REV] [--again <ID>] [--follow-up D]
+       orai review <role|user> <change> --target <URL|path> [--revision R] [BODY ...] [--again <ID>] [--follow-up D]
+       orai review <role|user> --name <short name> --target <URL|path> [--revision R] [BODY ...] [--again <ID>]
        orai review approve|changes <ID> [BODY | --body TEXT | --file PATH]
 
-Ask for a review of committed work and give the verdict; Orai writes the format.
+Ask for a review of committed work, or of something outside this worktree, and give the
+verdict; Orai writes the format.
 
   <role> <change>       ask for a review of this worktree's HEAD (named in the first
                         line, change: <change> commit: <SHA>). Refused while the worktree
                         has uncommitted changes
+  --commit REV          review that commit instead of HEAD (a SHA, branch or tag, written as
+                        its SHA). The change must be in that commit; uncommitted changes
+                        here do not matter
+  --target T            review something else: an issue, a design, a build (a URL or a
+                        path, without spaces; first line change: <change> target: <T>).
+                        Not checked. The reviewer must be able to open it
+  --revision R          the target's revision (rev: <R>), so a later round is told apart
+  --name N              a --target without a change (thread review/N, first line
+                        review: <N> target: <T>)
   --again <ID>          a new round: names the verdict you received and addressed
   --follow-up D         if no verdict came after D (3d, 12h, 30m), a notice wakes you once
   approve <ID>          approve a received review request (body optional)
@@ -517,7 +530,8 @@ func runTodoBatch(o options, stdin io.Reader, stdout io.Writer) (int, error) {
 }
 
 func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
-	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "again": true, "job": true, "follow-up": true})
+	o, err := parse(argv, map[string]bool{"project": true, "as": true, "json": false, "body": true, "file": true, "again": true, "job": true, "follow-up": true,
+		"commit": true, "target": true, "revision": true, "name": true})
 	if err != nil {
 		return exitUsage, err
 	}
@@ -532,7 +546,7 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	root := mail.Root(p.MailRoot())
 	action := o.args[0]
 	if reviewVerdicts[action] {
-		if len(o.args) < 2 || o.has("again") || o.has("follow-up") {
+		if len(o.args) < 2 || slices.ContainsFunc([]string{"again", "follow-up", "commit", "target", "revision", "name"}, o.has) {
 			return exitUsage, usagef("usage: orai review %s <ID> [BODY | --body TEXT | --file PATH]", action)
 		}
 		body, err := workBody(o, 2, stdin, work.NeedsBody(action))
@@ -555,18 +569,36 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if err := knownHandle(p, action); err != nil {
 		return exitUsage, err
 	}
-	if len(o.args) < 2 {
-		return exitUsage, usagef("usage: orai review <role|user> <change> [BODY] [--again <ID>]")
+	for _, name := range []string{"commit", "target", "revision", "name"} {
+		if o.has(name) && strings.TrimSpace(o.get(name)) == "" {
+			return exitUsage, usagef("--%s is empty", name) // never read as HEAD
+		}
 	}
-	ref, err := work.ParseRef(o.args[1])
-	if err != nil || ref.Task != "" {
-		return exitUsage, usagef("usage: orai review <role|user> <change> (a change name, without a task)")
+	of := work.Subject{Commit: o.get("commit"), Target: o.get("target"), Revision: o.get("revision")}
+	lead := 2
+	if o.has("name") {
+		ref, err := work.NameRef(o.get("name"))
+		if err != nil {
+			return workErr(p, err)
+		}
+		of.Name, lead = ref.Name, 1
+	} else {
+		if len(o.args) < 2 {
+			return exitUsage, usagef("usage: orai review <role|user> <change> [BODY] [--commit <rev> | --target <URL or path> [--revision <rev>]] [--again <ID>]\n(without a change: --target ... --name <short name>)")
+		}
+		ref, err := work.ParseRef(o.args[1])
+		if err != nil || ref.Task != "" {
+			return exitUsage, usagef("usage: orai review <role|user> <change> (a change name, without a task)")
+		}
+		of.Change = ref.Change
 	}
-	worktree, err := callerWorktree(p)
-	if err != nil {
-		return exitUsage, err
+	worktree := ""
+	if of.Target == "" {
+		if worktree, err = callerWorktree(p); err != nil {
+			return exitUsage, err
+		}
 	}
-	body, err := workBody(o, 2, stdin, false)
+	body, err := workBody(o, lead, stdin, false)
 	if err != nil {
 		return workErr(p, err)
 	}
@@ -578,7 +610,7 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if err != nil {
 		return exitUsage, err
 	}
-	result, err := work.RequestReview(root, me, action, worktree, ref.Change, o.get("again"), body, cites...)
+	result, err := work.RequestReview(root, me, action, worktree, of, o.get("again"), body, cites...)
 	if err != nil {
 		return workErr(p, err)
 	}
