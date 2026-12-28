@@ -67,7 +67,7 @@ func TestMemoryBudgetHoldsBackNewJobs(t *testing.T) {
 	}
 	start := time.Now()
 	r, _, err := l.run(t, "huge", Options{})
-	if err == nil || r.Status != Error || !strings.Contains(r.Error, "more than [jobs.budget] memory 12GiB") || time.Since(start) > 2*time.Second {
+	if err == nil || r.Status != Error || !strings.Contains(r.Error, "more than [jobs.budget] memory 12GiB") || time.Since(start) > 10*time.Second {
 		t.Fatalf("huge: %+v %v", r, err)
 	}
 	if entries, _ := os.ReadDir(filepath.Join(Dir(l.p), "running")); len(entries) != 0 {

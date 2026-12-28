@@ -138,8 +138,14 @@ func HeldSlot(p *project.Project, r *Record) string {
 // heldInName reports whether a slot of r still names r and is held by something other
 // than the Orai of a job under way.
 func heldInName(p *project.Project, r *Record) bool {
+	names := func(path string) bool {
+		data, err := os.ReadFile(path)
+		return err == nil && strings.TrimSpace(string(data)) == r.ID
+	}
 	for _, path := range SlotPaths(p, r) {
-		if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == r.ID && heldByOthers(p, path) {
+		// Named again after the look: the next job may have taken the slot and started
+		// its task meanwhile, and the holder found is that task.
+		if names(path) && heldByOthers(p, path) && names(path) {
 			return true
 		}
 	}
