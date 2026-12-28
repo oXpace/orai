@@ -144,6 +144,7 @@ Orai 명령의 실행법이다. 역할 권한, 완료 기준, 보고·승인 절
 - 기다림이 길면 `waiting:` 줄이 슬롯을 쥔 쪽을 알린다. 끝난 job이 쥐고 있으면 그 ID로 `orai job cancel <ID>`.
 - 왜 기다리는지는 `orai job show <ID>`의 `waiting:` 줄(레인·자원, 쥔 job과 pid). `yield`는 더 오래 기다린 job에게 자원을 양보하는 중, `budget`·`pressure`는 메모리가 빌 때까지 기다리는 중이다.
 - 명령은 task가 끝나야 끝난다(기본 제한 60분, `--timeout`). 호출 도구의 제한보다 길면 백그라운드로 돌린다.
+- 로그 문구를 기다리는 반복문을 만들지 않는다. `job run`을 백그라운드로 돌리거나 `orai job wait <ID>`를 쓴다(기본 상한 60분, `--timeout`). 종료 코드 124는 job이 아직 끝나지 않았다는 뜻이다.
 - `passed`만 성공이다. `changed`는 실행 중 코드가 바뀌어 결과를 믿을 수 없다는 뜻이다. 기다리는 사이 바뀌었으면 결과에 "changed while it waited"가 붙는다.
 - 결과를 알릴 때 job ID를 적는다(`orai todo done … --job <ID>`). 받은 쪽은 `orai job show <ID>`.
 - 파일을 고치는 task(포맷, 생성)는 `mise run`으로 직접 돌린다.

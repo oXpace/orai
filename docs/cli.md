@@ -42,6 +42,7 @@ what agents use (inside role sessions or not):
   job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--require-same-source] [--json] [-- ARGS...]
   job list [--json]
   job show <ID> [--json]
+  job wait <ID> [--timeout DURATION] [--json]
   job cancel <ID> [--json]
   job detach [--log FILE] [--json] -- COMMAND [ARGS...]
                         Run a mise task as a job, one at a time per lane, and keep its result
@@ -347,6 +348,7 @@ line is 판정: 승인|수정 요청. A role named approve or changes is reached
 usage: orai job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--require-same-source] [--json] [-- ARGS...]
        orai job list [--json]
        orai job show <ID> [--json]
+       orai job wait <ID> [--timeout DURATION] [--json]
        orai job cancel <ID> [--json]
        orai job detach [--log FILE] [--json] -- COMMAND [ARGS...]
 
@@ -361,7 +363,8 @@ it.
                         as long as it is alive or within its limit
   -- ARGS...            pass everything after -- to the task unchanged (mise run <task>
                         -- ARGS); the job records them
-  --timeout D           limit of the run itself (default 60m), e.g. 10m
+  --timeout D           limit of the run itself (default 60m), e.g. 10m; with wait, of
+                        the waiting
   --wait-timeout D      give up waiting for the slot after D (default: no limit)
   --require-same-source
                         end without running the task when the code at the start is
@@ -375,6 +378,12 @@ it.
                         and while it waits, why: waiting_reason lane, worktree,
                         resource, yield or stale, and waiting_on (the lane or
                         resource, the job and pid holding it)
+  wait <ID>             wait until a job someone already started ends, whatever its
+                        result; one that has ended returns at once. Prints the result
+                        line and exits as run does. After --timeout D (default 60m) it
+                        stops waiting with exit 124, says where the job stands and
+                        leaves it running. Use this, not a loop that looks for words in
+                        the output
   cancel <ID>           end a waiting or running job: the task's whole process group
                         gets TERM, then KILL after 10s. Waits for the job to end
   detach -- COMMAND     inside a job's task only: start COMMAND without the job's slot,

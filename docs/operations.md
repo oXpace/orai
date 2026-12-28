@@ -584,6 +584,7 @@ orai role remove old                      # .orai/archive/old-<시각>/로 옮�
 orai job run <task> [--timeout 60m] [--wait-timeout D] [--require-same-source] [-- ARGS]   # 현재 폴더의 mise task 하나, -- 뒤는 task 인자
 orai job list
 orai job show <job-ID>
+orai job wait <job-ID> [--timeout 60m]                     # 이미 띄운 job이 끝날 때까지 기다린다
 orai job cancel <job-ID>
 orai job detach [--log FILE] -- <명령…>                    # task 안에서만: job 뒤에도 살 프로세스를 실행 자리 없이 띄움
 ```
@@ -593,6 +594,7 @@ orai job detach [--log FILE] -- <명령…>                    # task 안에서�
 - 기다림: 앞 job의 Orai가 살아 있거나 실행 기한 안이면 끝날 때까지 기다린다. 앞 job이 이미 끝났거나 Orai 없이 기한을 넘겼는데 자리가 1분 넘게 잡혀 있으면 `wait_timeout`으로 끝난다. 기다리기 시작할 때와 끝날 때 자리를 쥔 프로세스의 pid·명령 이름(`lsof`·`ps`, 기다리는 다른 Orai는 빼고)과, job 뒤에도 살아야 하면 `orai job detach`로 띄우고 끝내려면 `orai job cancel <ID>`라고 알린다. Orai는 그 프로세스를 스스로 죽이지 않는다.
 - detach: task의 자식은 실행 자리와 자원 자리(`ORAI_JOB_SLOT`에 `:`로 나열한 잠금 파일)를 물려받아, 살아 있는 동안 다음 job이 기다린다. 빌드 자식이 남으면 직렬화되는 것이 의도다. 에뮬레이터·서버처럼 job 뒤에도 재사용할 것은 task에서 `orai job detach [--log FILE] -- <명령…>`으로 띄운다. 자리 파일을 연 fd를 번호가 아니라 파일(dev/inode)로 찾아 넘기지 않고, 새 세션·표준 입력 없음·`ORAI_JOB*` 환경 없이 띄운 뒤 pid를 출력하고 바로 끝난다. 출력은 `--log` 또는 `.orai/jobs/<ID>/detached.log`, 기록은 `.orai/jobs/<ID>/detached.json`이고 `orai job show`가 pid·명령·생존을 보인다. 취소·실행 제한은 detach한 프로세스를 끝내지 않으므로 필요 없어지면 직접 끝낸다. job 밖에서는 종료 코드 2.
 - 결과: `passed`(0), `failed`, `changed`(실행 중 HEAD나 무시되지 않는 파일이 바뀜), `timeout`, `wait_timeout`, `interrupted`, `cancelled`, `source_mismatch`, `error`(1). 다시 실행하지 않는다. `list`와 `show`는 지금 그 worktree가 같은 코드인지 함께 보여 준다.
+- 이미 띄운 job 기다리기: `orai job wait <ID>`는 job이 어떤 결과로든 끝나면 `run`과 같은 결과 줄과 종료 코드(`passed`만 0, 나머지 1)로 끝난다. 이미 끝난 job이면 바로 끝난다. 끝났는지는 로그가 아니라 기록과 그 job의 Orai가 살아 있는지로 보므로 요약 task까지 끝난 뒤 돌아오고, Orai가 죽은 job은 `interrupted`다. 상한(`--timeout`, 기본 60분)에 닿으면 job을 그대로 두고 지금 상태와 기다리는 이유를 보인 뒤 종료 코드 124로 끝난다. 기다리는 쪽을 끊어도 job은 계속 돈다. 출력에서 결과 낱말을 찾는 반복문은 `timeout` 같은 결과를 빠뜨려 끝나지 않을 수 있다.
 - 기다리는 사이의 코드 변경: 요청할 때와 시작할 때의 HEAD·내용 해시를 모두 기록한다(`queued_source`, `source`, `changed_while_waiting`). 다르면 시작할 때 알리고 결과에 "the code changed while it waited"를 붙인다. `--require-same-source`를 주면 task를 돌리지 않고 `source_mismatch`와 원인(HEAD 이동, 같은 HEAD에서 파일 변경)을 남긴다. Git 밖에서는 이 옵션을 거부한다(종료 코드 2).
 - 취소: `orai job cancel <ID>`는 기다리는 job을 바로 끝내고, 실행 중인 job은 task의 프로세스 그룹 전체에 TERM, 10초 뒤 KILL을 보낸 뒤 `cancelled`로 남긴다. mise는 task마다 프로세스 그룹을 따로 만들므로, Orai는 mise의 그룹과 그 아래 모든 프로세스의 그룹에 신호를 보낸다. 중단 신호·실행 제한도 같다. job의 Orai가 이미 없고 task만 자리를 잡고 있으면 자리 파일을 쥔 프로세스(`lsof`, 없으면 기록된 그룹만)의 그룹을 끝내고(그 자리를 기다리는 다른 Orai와 그 그룹은 빼고) `cancelled`로 기록한다. 끝난 job이 남긴 자식이 자리를 쥐고 있을 때도 `orai job cancel <ID>`가 그 그룹을 끝낸다. detach한 프로세스는 어느 경우에도 끝내지 않는다. 실제 mise 2026.12.6에서 TERM을 무시하는 자식까지 끝나는 것을 확인했다. 정상 종료한 task가 남긴 프로세스(빌드 데몬 등)는 건드리지 않는다.
 - 요약: `[jobs] summary`에 mise task를 적으면 job이 끝난 뒤 그 task를 30초 제한으로 돌리고(`ORAI_JOB_ID`, `ORAI_JOB_TASK`, `ORAI_JOB_STATUS`, `ORAI_JOB_LOG`, `ORAI_JOB_FILES`(모은 파일 폴더, 없으면 빈 값), `ORAI_JOB_RECORD`(job.json), `ORAI_JOB_CWD`, `ORAI_JOB_STARTED_AT`) 첫 30줄을 결과의 요약으로 남긴다. `run`의 출력과 `show`에 보인다. 요약 task의 실패는 알리기만 하고 결과를 바꾸지 않는다. 테스트 수·실패 항목처럼 도구마다 다른 출력은 프로젝트의 요약 task가 읽는다.
