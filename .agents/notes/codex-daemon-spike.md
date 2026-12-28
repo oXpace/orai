@@ -94,7 +94,7 @@
 
 ### 실험 5. 3자 비교와 결론 (Go / No-Go)
 
-실험 1~4의 결과를 같은 표로 채운다. 기준선의 아는 값은 `docs/history.md` 0.15.4 절에서 가져온다(Codex 0.179.0, mock 모델).
+실험 1~4의 결과를 같은 표로 채운다(실험 1~3의 값은 [결과](codex-daemon-spike-results.md)의 "비교" 표에 있다). 기준선의 아는 값은 `docs/history.md` 0.15.4 절에서 가져온다(Codex 0.179.0, mock 모델).
 
 | 비교 항목 | 축 A (공용 daemon + 대화 ID) | 축 B (전용 서버 + `--remote`) | 기준선 (`--no-daemon` + `queue`) |
 |---|---|---|---|
