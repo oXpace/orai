@@ -54,6 +54,7 @@ git add -A && git commit -m "Update Orai"
 | 대상 | 해야 할 일 |
 |---|---|
 | Codex 역할 | `orai upgrade` 뒤 `orai <역할>`로 다시 열면 Codex가 `/hooks`에서 새 hook 둘(Interrupt, Stop)을 검토하라고 한 번 더 묻는다. 신뢰하면 끊긴 턴이 `orai status`와 `orai board`에 보인다. 신뢰하지 않아도 대화 기록과 알림은 그대로 된다 |
+| 역할의 커밋 | 다시 연 역할부터 커밋 이름이 `<이름> (<역할>)`로 남는다. 작성자 이름을 검사하는 hook이나 CI가 있으면 맞추거나 `mise.<역할>.toml`에 이름을 정한다 |
 | 생성 스킬 | `orai upgrade`가 이어서 실행하는 `orai setup`이 갱신한다. 커밋하고 실행 중인 역할을 다시 연다 |
 
 ### 0.16.0 → 0.17.0
@@ -339,6 +340,7 @@ setup의 반대다. Orai 스킬과 Claude 링크, AGENTS.md·`.gitignore`·`.git
 - **역할 세션**: `orai <역할>`은 `MISE_ENV`를 호출 셸의 목록(역할 이름은 뺀다)과 역할 이름으로 다시 쓰고, 작업 폴더에서 `mise env --json`의 값을 provider 환경에 넣는다. Claude 역할은 SessionStart hook이 `$CLAUDE_ENV_FILE`에 `eval "$(mise hook-env -s bash)"`를 적어 Bash 도구가 cd를 따라 같은 값을 받는다. Codex는 provider 환경을 셸 명령에 넘긴다.
 - **프로젝트 폴더를 쓰는 역할**(`worktree = "."`)은 선택 파일을 두지 않는다(main의 모든 셸이 역할 값을 받게 되므로). 역할 세션에서만 받는다.
 - **신원 변수**: `ORAI_*`·`AM_*`·`AMQ_*`는 Orai가 실행마다 넣는다. 역할 환경 파일에 두면 doctor가 알리고, Orai 값이 이긴다.
+- **git 이름**: 역할 세션의 커밋은 작성자와 커미터 이름이 `<이름> (<역할>)`로 남는다. email은 그대로라 GitHub 계정 연결이 유지된다. 다른 이름을 쓰려면 `mise.<역할>.toml`에 `GIT_AUTHOR_NAME`·`GIT_COMMITTER_NAME`을 둔다. 커밋이나 태그를 항상 GPG로 서명하면서 `user.signingkey`가 없으면 git이 커미터 이름으로 키를 찾으므로 작성자 이름만 바꾼다. `git commit -S`로만 서명한다면 `user.signingkey`를 정해 둔다.
 - **신뢰**: main checkout에서 `mise trust` 한 번이면 같은 저장소의 worktree도 신뢰된다. 신뢰가 없거나 `MISE_PARANOID`면 mise가 멈추므로, 역할은 경고와 함께 시작하고 `orai doctor`의 `role.<역할>.env`가 고칠 명령을 보인다. Orai가 부르는 mise에는 `MISE_YES`를 넘기지 않는다(대신 신뢰하지 않는다).
 - **겹침**: 같은 이름의 환경은 사용자 설정(`~/.config/mise/config.<역할>.toml`), 시스템 설정, 프로젝트 위 폴더의 `mise.<역할>.toml`에서도 읽힌다. 역할 이름이 플랫폼 이름(`macos`, `linux-arm64` 등)이면 mise의 플랫폼 파일과 섞인다. doctor는 막지 않고 알리기만 한다.
 - **이름 바꾸기·지우기**: `orai role rename`은 `mise.<옛 이름>.toml`·`.local.toml`을 새 이름으로 옮기고, `orai role remove`는 보관한다. 선택 파일은 다음 `orai setup`이 맞춘다.

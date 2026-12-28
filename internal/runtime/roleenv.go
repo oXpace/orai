@@ -58,6 +58,12 @@ func childEnv(p *project.Project, role config.Role, nonce string) []string {
 	return append(env, extra...)
 }
 
+// sessionEnv is the whole environment of a role session, with a warning when its mise
+// environment could not be read.
+func sessionEnv(p *project.Project, role config.Role, cwd, nonce string) ([]string, string) {
+	return roleEnv(p, role, cwd, gitNames(role.Name, cwd, childEnv(p, role, nonce)))
+}
+
 // roleEnv gives a role session its mise environment: MISE_ENV names the user's own
 // environments and then the role, and the values `mise env --json` gives in the role's
 // worktree are laid over env. Orai's identity variables stay as childEnv set them. A

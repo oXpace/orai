@@ -235,7 +235,7 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	if err := state.WriteJSON(files.State(), next); err != nil {
 		return 1, err
 	}
-	env, envWarning := roleEnv(p, role, cwd, childEnv(p, role, nonce))
+	env, envWarning := sessionEnv(p, role, cwd, nonce)
 	screen := newView(notices, quiet)
 	pending, _ := pendingCount(root, role.Name)
 	screen.started(p, role, savedID, pending, added)
