@@ -105,7 +105,7 @@ func TestWriteCodexConfigFromManyRolesAtOnce(t *testing.T) {
 	wg.Wait()
 	data, _ := os.ReadFile(link)
 	text := string(data)
-	if strings.Count(text, "exec orai _capture") != 1 || strings.Count(text, "model_reasoning_effort") != 1 || !strings.Contains(text, "approval_policy") {
+	if strings.Count(text, "exec orai _capture") != 3 || strings.Count(text, "model_reasoning_effort") != 1 || !strings.Contains(text, "approval_policy") {
 		t.Fatalf("config:\n%s", text)
 	}
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {

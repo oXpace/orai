@@ -73,7 +73,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   roles/<role>.channel.standby.json             잠금을 기다리는 같은 역할의 다른 채널 (pid/nonce별 항목)
   roles/<role>.notified.jsonl (+ .1)            알린 기록: 알린 ID마다 한 줄(시각, provider, pid, nonce). 256 KiB에서 회전본 하나
   roles/<role>.hook.json                        마지막 SessionStart hook 캡처 시각과 처리한 orai 버전, 그 뒤 거부한 시각·까닭 (실행·--fresh에 지우지 않음)
-  roles/<role>.turn.json                        Claude 역할의 마지막 턴 끊김(Interrupt·StopFailure hook 값, 세션 ID). 같은 세션의 Stop hook이 지운다
+  roles/<role>.turn.json                        역할의 마지막 턴 끊김(Interrupt·StopFailure hook 값, 세션 ID). 같은 세션의 Stop hook이 지운다
   roles/user.notice.lock, user.notice.json      user 메일함 데스크톱 알림의 패스 잠금과 이미 알린 받지 않은 ID
   codex-config.lock         Codex 역할의 `.codex/config.toml`과 `.git/info/exclude`를 고치는 짧은 잠금 (동시에 시작한 역할)
   history/                  --fresh나 /clear로 교체된 이전 상태
@@ -121,7 +121,7 @@ orai run <role>
   │           바꾸고 작업 폴더의 `mise env --json` 값을 넣는다(역할 mise 환경, 신원 변수는 Orai 값이 이긴다)
   │     전역 설정은 바꾸지 않는다. Claude는 프로세스 인자, Codex는 프로젝트 설정 파일의 Orai 블록
   │       - SessionStart hook: command -v orai … || exit 0; exec orai _capture
-  │                 (Claude는 같은 명령을 Interrupt·StopFailure·Stop hook으로도 받는다: 끊긴 턴 기록)
+  │                 (같은 명령을 Interrupt·Stop, Claude는 StopFailure hook으로도 받는다: 끊긴 턴 기록)
   │                 (Claude는 $CLAUDE_ENV_FILE에 mise hook-env 줄을 한 번 적어 Bash 도구가 역할 환경을 받게 한다)
   │       - Codex:  resume <UUID> | 새 대화와 --add-dir, --no-daemon, --model. 재개에는 --add-dir를 넘기지 않는다(Codex 0.178.0+가
   │                 저장한 작업 폴더를 되살리고, 확인 못 한 --add-dir는 거부). hook은 main checkout의 .codex/config.toml,
@@ -131,7 +131,7 @@ orai run <role>
   └─ 종료: status=stopped, lock 해제
 ```
 
-**Codex 설정 파일.** Codex의 `-c`는 deprecated이고, 하나라도 있으면 TUI가 공유 app-server 대신 내장 서버로 돈다(Codex 0.177.4 `tui/src/daemon_startup.rs`). 그래서 0.12.0부터 Codex 역할의 설정은 Codex가 신뢰된 프로젝트에서 읽는 `.codex/config.toml`에 쓴다. Codex는 linked worktree의 hook을 main checkout의 같은 자리 `.codex/config.toml`에서 읽고 worktree 파일의 `hooks`는 버린다(`config/src/loader/local.rs`). 그래서 SessionStart hook(이름 `Orai session context`)은 main checkout의 파일에, 추론 강도와 MCP 서버는 역할 작업 폴더의 파일에 둔다. Orai는 표식(`# orai:begin …`~`# orai:end`) 안만 다시 쓰고 나머지 줄은 바꾸지 않는다. 파일이 이미 같은 키(`model_reasoning_effort`, 같은 이름의 `mcp_servers`)를 정하면 그쪽을 두고 경고한다. 저장소가 그 파일을 추적하면 쓰지 않고 실행을 멈춘다. 추적하지 않는 파일은 git이 무시하지 않으면 `.git/info/exclude`에 넣는다. 프로젝트를 Codex에서 신뢰하지 않으면 Codex가 이 파일을 읽지 않는다. 같은 폴더를 쓰는 Codex 역할이 여럿이면 마지막에 실행한 역할의 추론 강도·MCP가 남는다. 격리한 `CODEX_HOME`에서 확인한 결과(#115): 이 방식으로 hook·MCP·추론 강도·`codex queue` 알림이 모두 동작한다.
+**Codex 설정 파일.** Codex의 `-c`는 deprecated이고, 하나라도 있으면 TUI가 공유 app-server 대신 내장 서버로 돈다(Codex 0.177.4 `tui/src/daemon_startup.rs`). 그래서 0.12.0부터 Codex 역할의 설정은 Codex가 신뢰된 프로젝트에서 읽는 `.codex/config.toml`에 쓴다. Codex는 linked worktree의 hook을 main checkout의 같은 자리 `.codex/config.toml`에서 읽고 worktree 파일의 `hooks`는 버린다(`config/src/loader/local.rs`). 그래서 hook(SessionStart는 이름 `Orai session context`, Interrupt·Stop은 `Orai turn record`)은 main checkout의 파일에, 추론 강도와 MCP 서버는 역할 작업 폴더의 파일에 둔다. Orai는 표식(`# orai:begin …`~`# orai:end`) 안만 다시 쓰고 나머지 줄은 바꾸지 않는다. 파일이 이미 같은 키(`model_reasoning_effort`, 같은 이름의 `mcp_servers`)를 정하면 그쪽을 두고 경고한다. 저장소가 그 파일을 추적하면 쓰지 않고 실행을 멈춘다. 추적하지 않는 파일은 git이 무시하지 않으면 `.git/info/exclude`에 넣는다. 프로젝트를 Codex에서 신뢰하지 않으면 Codex가 이 파일을 읽지 않는다. 같은 폴더를 쓰는 Codex 역할이 여럿이면 마지막에 실행한 역할의 추론 강도·MCP가 남는다. 격리한 `CODEX_HOME`에서 확인한 결과(#115): 이 방식으로 hook·MCP·추론 강도·`codex queue` 알림이 모두 동작한다.
 
 **Codex 공유 daemon을 쓰지 않는다.** Codex TUI는 기본으로 공유 app-server daemon에 붙고, hook과 셸 명령은 그 서버 프로세스에서 서버를 처음 띄운 실행의 환경변수로 돈다. daemon은 그 실행이 끝나도 남는다(#141). 그대로 쓰면 나중에 연 역할의 SessionStart hook이 옛 run nonce로 돌아 신원 기록을 거부당하고(`stale launch hook`), 다른 역할·프로젝트의 명령이 처음 띄운 역할의 `ORAI_*` 신원으로 돈다. 그래서 0.15.4부터 Codex 역할은 새 대화와 재개 모두 `--no-daemon`으로 실행한다. 역할의 서버는 그 실행의 환경으로 돌고 역할과 함께 끝난다. `codex queue --thread`는 daemon 없는 TUI에도, 공용 daemon이 떠 있을 때도 들어간다(Codex 0.179.0 실측). 공용 daemon 지원(대화 ID로 신원 정하기, 원격 제어로 데스크톱과 잇기)은 0.16.0에 넣지 않았고 다음 버전에서 다룬다.
 
@@ -187,7 +187,7 @@ orai run <role>
 
 **알린 기록.** 소유자 채널과 Codex notifier는 상태 파일에 `notified`(받지 않은 ID → 처음 알린 Unix 초)와 `last_notified_at`을 쓰고, `inbox/new`에서 사라진 ID는 지운다. 채널은 알린 직후와 목록이 줄었을 때만 쓴다. 이 기록은 Orai가 그 연결로 알림을 보냈다는 것까지만 뜻하고, provider가 대화에 보였는지나 처리했는지는 알 수 없다. `orai status`는 실행 중인 역할의 알림 항목에 "알렸지만 받지 않음 N건 (가장 오래된 것 M분 전)"과 살아 있는 대기 채널(pid의 명령줄에 `_channel`이 있는 것만)을 덧붙이고, JSON에 `notified_pending`, `oldest_notified_at`, `standby_channels`를 더한다. 대기 채널이 살아 있으면 알림이 사람이 보는 대화로 간다고 보장할 수 없으므로 `delivery_ready`는 false다. `orai doctor`는 대기 채널이 있거나, 알린 지 10분(AMQ 대화상자 hook의 주의 기준)이 지나도록 받지 않은 메시지가 있으면 `role.<역할>`을 degraded로 알린다. 받지 않은 메시지를 주기적으로 다시 알리지는 않는다.
 
-**끊긴 턴 (Claude).** Claude 역할은 SessionStart와 같은 hook 명령을 `Interrupt`(사람·다른 세션·시스템이 턴을 끊음, Claude Code 2.1.335부터), `StopFailure`(API 오류로 턴이 끝남), `Stop`(턴이 정상으로 끝남)으로도 받는다. `_capture`는 지금 실행(nonce)의 기록된 세션에서 온 것만 받아, 앞의 둘은 hook 값(`source`·`reason`·`via`·`error`)을 가공하지 않고 `roles/<역할>.turn.json`에 쓰고 `Stop`은 지운다. 다른 실행·서브에이전트·세션의 hook은 오류 없이 무시한다(오류를 내면 Claude가 턴마다 hook 오류를 보인다). `orai status`는 실행 중인 역할의 기록이 지금 세션의 것이면 알림 항목에 "마지막 턴 끊김 (user, stop, terminal · 3m 전)" 또는 "마지막 턴 실패 (server_error · …)"를 붙이고 JSON에 `turn_cut`을 더한다. 끊겨도 다시 깨우지 않는다(사람의 Esc는 의도다). Codex에는 같은 hook이 없다. 2026-12-15 Claude Code 2.1.347에서 Esc는 `source:"user", reason:"stop", via:"terminal"`, SDK 중단은 `via:"client"`, API 연결 실패는 `StopFailure`의 `error:"server_error"`로 오는 것을 확인했다.
+**끊긴 턴.** 역할은 SessionStart와 같은 hook 명령을 `Interrupt`(사람·다른 세션·시스템이 턴을 끊음, Claude Code 2.1.335부터), `StopFailure`(API 오류로 턴이 끝남, Claude만), `Stop`(턴이 정상으로 끝남)으로도 받는다. `_capture`는 지금 실행(nonce)의 기록된 세션에서 온 것만 받아, 앞의 둘은 hook 값(`source`·`reason`·`via`·`error`)을 가공하지 않고 `roles/<역할>.turn.json`에 쓰고 `Stop`은 지운다. 다른 실행·서브에이전트·세션의 hook은 오류 없이 무시한다(오류를 내면 Claude가 턴마다 hook 오류를 보인다). `orai status`는 실행 중인 역할의 기록이 지금 세션의 것이면 알림 항목에 "마지막 턴 끊김 (user, stop, terminal · 3m 전)" 또는 "마지막 턴 실패 (server_error · …)"를 붙이고 JSON에 `turn_cut`을 더한다. 끊겨도 다시 깨우지 않는다(사람의 Esc는 의도다). Codex는 `Interrupt`에 `source`·`reason`·`via`를 주지 않아 경과 시간만 보인다. 모델 요청이 오류로 끝난 Codex 턴에는 아무 hook도 돌지 않아 알 수 없다. 끊김 표시가 없다고 정상으로 끝났다는 뜻은 아니다. Codex는 서브에이전트의 끝을 `SubagentStop`으로 따로 보내고 서브에이전트의 끊김에는 hook을 돌리지 않는다(0.180.0 소스 `core/src/hook_runtime.rs`). 2026-12-28 Codex 0.180.0에서 Esc의 `Interrupt`, 다음 턴의 `Stop`, `/clear` 뒤 새 대화의 `Interrupt`를 확인했다. 2026-12-15 Claude Code 2.1.347에서 Esc는 `source:"user", reason:"stop", via:"terminal"`, SDK 중단은 `via:"client"`, API 연결 실패는 `StopFailure`의 `error:"server_error"`로 오는 것을 확인했다.
 
 **알린 기록과 trace.** 위 기록은 받으면 지워져 지난 메시지가 어느 대화로 알려졌는지 남지 않는다(#82). 그래서 소유자 채널과 Codex notifier는 알릴 때마다 `<역할>.notified.jsonl`에 ID마다 한 줄(UTC 시각, provider, pid, 실행 nonce)을 덧붙인다. 알림이 성공한 뒤 쓰고 실패를 무시한다. `orai trace <ID>`는 이 기록과 메일함 헤더(보낸 편지함 사본, 수신자마다 `inbox/new`·`cur`·`dlq`, drained 영수증, refs로 이어진 회신)만 잇는 읽기 전용 명령이다(AMQ `amq trace`). 근거가 없는 단계를 성공으로 추정하지 않고, 다른 메일함의 본문은 읽지 않는다. 배달 위치는 파일이 있는지로 정하므로 헤더를 읽지 못한 사본(dlq 포함)도 그 자리에 보이고 이유는 적재 단계에 적힌다. 역할 이름 바꾸기·지우기는 알린 기록과 hook 기록을 다른 상태 파일처럼 옮기거나 보관한다.
 
@@ -237,7 +237,7 @@ orai run <role>
 
 **문서 낡음(`docs.stale`).** 절차서가 기능 변경을 따라가는지는 프로젝트가 정한 대응표로 본다. `orai.toml`의 `[docs.owners]`가 경로 패턴마다 그것을 설명하는 문서를 적고, doctor는 문서의 마지막 커밋 이후 그 경로를 건드린 커밋(`git rev-list <문서 커밋>..HEAD -- ':(glob)<패턴>'`)과 커밋하지 않은 변경을 센다. 시각이 아니라 커밋 조상 관계로 비교하므로 rebase로 날짜가 바뀌어도 맞다. 문서를 고치는 중(커밋하지 않은 수정)이면 알리지 않는다. 내용이 맞는지는 판단하지 않으므로 healthy와 Optional 안내로만 보이고, 비교할 수 없으면(저장소 아님, 얕은 clone, 커밋되지 않은 문서) not-checked다. OpenSpec 쪽에서는 lifecycle 동작 `orai-docs`가 보관 직전에 이 항목을 읽게 한다. Orai는 문서를 고치지 않는다.
 
-**Codex hook 신뢰(`hook.codex`).** Orai hook 명령은 모든 역할·프로젝트가 같으므로 한 번만 묻는다. 이 컴퓨터에서 상태 파일이 있는 Codex 역할이 있으면, 그 작업 폴더에서 역할 Codex와 같은 hook 덮어쓰기로 `codex app-server`(read-only, 승인 없음, 5초 제한)를 띄워 `hooks/list`를 묻고, Orai hook 명령과 같은 항목의 `trustStatus`만 본다(AMQ `coop_exec_codex_hooks.go`). trusted·managed는 healthy, untrusted·modified는 degraded와 `/hooks` 안내다. 묻지 못하거나 Orai hook이 목록에 없으면 unknown(not-checked)과 `<역할>.hook.json`에 기록된 마지막 hook 실행 시각을 보인다.
+**Codex hook 신뢰(`hook.codex`).** Orai hook 명령은 모든 역할·프로젝트가 같으므로 한 번만 묻는다. 이 컴퓨터에서 상태 파일이 있는 Codex 역할이 있으면, 그 작업 폴더에서 역할 Codex와 같은 hook 덮어쓰기로 `codex app-server`(read-only, 승인 없음, 5초 제한)를 띄워 `hooks/list`를 묻고, Orai hook 명령과 같은 항목의 `trustStatus`만 본다(AMQ `coop_exec_codex_hooks.go`). SessionStart·Interrupt·Stop이 모두 trusted·managed면 healthy, 하나라도 untrusted·modified면 degraded와 `/hooks` 안내다. 신뢰는 hook마다 따로 저장되므로 Interrupt·Stop을 신뢰하지 않아도 대화 기록과 알림은 된다. 설정 파일에 Interrupt·Stop이 아직 없으면(올린 뒤 Codex 역할을 열지 않음) degraded와 다시 열라는 안내다. 묻지 못하거나 Orai hook이 목록에 없으면 unknown(not-checked)과 `<역할>.hook.json`에 기록된 마지막 hook 실행 시각을 보인다.
 
 종료 코드: 0 healthy / 1 degraded(또는 코어가 not-configured) / 2 사용법·설정 오류 / 3 코어 blocked. 메시지 명령은 성공 0, 실패 1, 사용법 오류 2다. `orai trace`는 메시지를 찾지 못하면 결과를 모두 보인 뒤 3으로 끝난다(AMQ와 같다).
 

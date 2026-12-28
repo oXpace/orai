@@ -194,7 +194,7 @@ func recordTurn(files state.RoleFiles, nonce string, event map[string]any) {
 	_ = state.WriteJSON(files.Turn(), cut)
 }
 
-// TurnCut is the role's last cut Claude turn, with the hook's values as given.
+// TurnCut is the role's last cut turn, with the hook's values as given.
 type TurnCut struct {
 	Event  string    `json:"event"`
 	At     time.Time `json:"at"`

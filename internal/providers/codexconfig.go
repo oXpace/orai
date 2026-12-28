@@ -9,7 +9,7 @@ import (
 )
 
 // Codex reads a role's settings from project config files (.codex/config.toml): its
-// session hook from the main checkout's (Codex takes a linked worktree's hooks from
+// hooks from the main checkout's (Codex takes a linked worktree's hooks from
 // there), its reasoning effort and MCP servers from the role's working folder. Orai
 // writes them inside its own marked blocks and leaves every other line as it is, so no
 // deprecated -c override is needed (#115).
@@ -17,6 +17,14 @@ import (
 // HookName is what Codex's /hooks shows for Orai's hook (statusMessage; AMQ names its
 // hooks the same way, #1876).
 const HookName = "Orai session context"
+
+// TurnHookName is the same for the hooks that record how a turn ended.
+const TurnHookName = "Orai turn record"
+
+// codexTurnHooks are the Codex events for a turn someone stopped and one that ended
+// normally. Codex runs none when a model request fails, and gives subagents events of
+// their own (SubagentStop).
+var codexTurnHooks = []string{"Interrupt", "Stop"}
 
 const (
 	blockTop    = "# orai:begin settings (`orai <role>` writes this block; edit orai.toml instead)"
@@ -28,7 +36,7 @@ const (
 // nothing: the main checkout of a role in a worktree gets only the hook.
 type CodexSettings struct {
 	Effort  string
-	Hook    string // the SessionStart hook command ("" for none)
+	Hook    string // the command of the SessionStart and turn hooks ("" for none)
 	Servers map[string]map[string]any
 }
 
@@ -55,6 +63,11 @@ func MergeCodexConfig(existing string, s CodexSettings) (string, []string, error
 		tables = append(tables, "[[hooks.SessionStart]]", `matcher = "startup|resume|compact|clear"`,
 			"[[hooks.SessionStart.hooks]]", `type = "command"`, "command = "+jsonString(s.Hook), "timeout = 10",
 			"statusMessage = "+jsonString(HookName))
+		for _, event := range codexTurnHooks {
+			tables = append(tables, "", "[[hooks."+event+"]]",
+				"[[hooks."+event+".hooks]]", `type = "command"`, "command = "+jsonString(s.Hook), "timeout = 10",
+				"statusMessage = "+jsonString(TurnHookName))
+		}
 	}
 	userServers, _ := user["mcp_servers"].(map[string]any)
 	names := make([]string, 0, len(s.Servers))

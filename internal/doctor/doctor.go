@@ -320,7 +320,7 @@ func ToolChecks(providers map[string]bool) []Check {
 			{[]string{"codex", "queue", "--help"}, []string{"--thread", "--message"}},
 			{[]string{"codex", "resume", "--help"}, []string{"SESSION_ID"}},
 			{[]string{"codex", "--help"}, []string{"--add-dir", "--no-daemon"}},
-		}, InstallCodex, "SessionStart hook trust is confirmed by Codex at launch (/hooks).")
+		}, InstallCodex, "Trust in Orai's hooks is confirmed by Codex at launch (/hooks).")
 		if codex.Status != Healthy && !strings.Contains(codex.Reason, "not on PATH") {
 			codex.NextAction += "; `codex doctor` checks Codex's own install, login and config"
 		}

@@ -65,13 +65,14 @@ func age(d time.Duration) string {
 const hookProbeTimeout = 5 * time.Second
 
 // CodexHookTrust asks Codex's app-server, started as a role's Codex starts its own (the
-// same hook override, read-only, no approvals), for hooks/list in dir and returns the
-// trustStatus of Orai's hook: trusted, managed, untrusted or modified. An error, a late
-// answer or a list without Orai's hook proves nothing. Tests replace it.
-var CodexHookTrust = func(dir string) (string, error) {
+// same config files, read-only, no approvals), for hooks/list in dir and returns the
+// trustStatus of Orai's hooks: trusted, managed, untrusted or modified. An error, a late
+// answer or a list without Orai's hooks proves nothing. Tests replace it.
+var CodexHookTrust = func(dir string) (HookTrust, error) {
+	var none HookTrust
 	binary, err := exec.LookPath("codex")
 	if err != nil {
-		return "", errors.New("codex is not on PATH")
+		return none, errors.New("codex is not on PATH")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), hookProbeTimeout)
 	defer cancel()
@@ -82,14 +83,14 @@ var CodexHookTrust = func(dir string) (string, error) {
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	if err := cmd.Start(); err != nil {
-		return "", err
+		return none, err
 	}
 	defer func() {
 		stdin.Close()
@@ -104,7 +105,7 @@ var CodexHookTrust = func(dir string) (string, error) {
 	} {
 		line, _ := json.Marshal(request)
 		if _, err := stdin.Write(append(line, '\n')); err != nil {
-			return "", fmt.Errorf("codex app-server: %w", err)
+			return none, fmt.Errorf("codex app-server: %w", err)
 		}
 	}
 	scanner := bufio.NewScanner(stdout)
@@ -119,22 +120,30 @@ var CodexHookTrust = func(dir string) (string, error) {
 			continue
 		}
 		if reply.Error != nil {
-			return "", fmt.Errorf("codex app-server: request %d: %s", *reply.ID, reply.Error)
+			return none, fmt.Errorf("codex app-server: request %d: %s", *reply.ID, reply.Error)
 		}
 		if *reply.ID == 2 {
 			return oraiHookStatus(reply.Result, dir)
 		}
 	}
 	if ctx.Err() != nil {
-		return "", fmt.Errorf("codex app-server did not answer within %s", hookProbeTimeout)
+		return none, fmt.Errorf("codex app-server did not answer within %s", hookProbeTimeout)
 	}
-	return "", errors.New("codex app-server did not answer hooks/list")
+	return none, errors.New("codex app-server did not answer hooks/list")
 }
 
-// oraiHookStatus reads Orai's hook out of a hooks/list result: the entry for dir, or the
-// only entry, and in it the SessionStart hook whose command is Orai's. Other hooks do
-// not change the answer.
-func oraiHookStatus(result []byte, dir string) (string, error) {
+// HookTrust is Codex's trustStatus of Orai's hooks. Turn is the worse of the Interrupt and
+// Stop hooks', "" when the config file does not hold both yet: a Codex role writes them
+// when it starts.
+type HookTrust struct{ Session, Turn string }
+
+func trusted(status string) bool { return status == "trusted" || status == "managed" }
+
+// oraiHookStatus reads Orai's hooks out of a hooks/list result: the entry for dir, or the
+// only entry, and in it the hooks whose command is Orai's. Other hooks do not change the
+// answer.
+func oraiHookStatus(result []byte, dir string) (HookTrust, error) {
+	var none HookTrust
 	var list struct {
 		Data []struct {
 			Cwd   string `json:"cwd"`
@@ -146,7 +155,7 @@ func oraiHookStatus(result []byte, dir string) (string, error) {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(result, &list); err != nil {
-		return "", fmt.Errorf("cannot read the hooks/list result: %w", err)
+		return none, fmt.Errorf("cannot read the hooks/list result: %w", err)
 	}
 	at := -1
 	for i, entry := range list.Data {
@@ -158,21 +167,31 @@ func oraiHookStatus(result []byte, dir string) (string, error) {
 		at = 0
 	}
 	if at < 0 {
-		return "", errors.New("hooks/list has no entry for this folder")
+		return none, errors.New("hooks/list has no entry for this folder")
 	}
+	found := map[string]string{}
 	for _, hook := range list.Data[at].Hooks {
-		if hook.EventName == "sessionStart" && hook.Command == hookCommand {
-			switch hook.TrustStatus {
-			case "trusted", "managed", "untrusted", "modified":
-				return hook.TrustStatus, nil
-			}
-			return "", fmt.Errorf("unknown trustStatus %q", hook.TrustStatus)
+		if hook.Command != hookCommand {
+			continue
+		}
+		switch hook.TrustStatus {
+		case "trusted", "managed", "untrusted", "modified":
+			found[hook.EventName] = hook.TrustStatus
+		default:
+			return none, fmt.Errorf("unknown trustStatus %q", hook.TrustStatus)
 		}
 	}
-	return "", errors.New("hooks/list does not list Orai's hook (has a Codex role run since 0.12.0, which writes it to .codex/config.toml? is the project trusted in Codex?)")
+	if session := found["sessionStart"]; session != "" {
+		turn := found["interrupt"]
+		if trusted(turn) {
+			turn = found["stop"]
+		}
+		return HookTrust{Session: session, Turn: turn}, nil
+	}
+	return none, errors.New("hooks/list does not list Orai's hook (has a Codex role run since 0.12.0, which writes it to .codex/config.toml? is the project trusted in Codex?)")
 }
 
-// hookTrustCheck is doctor's view of Codex's trust in Orai's hook. The hook command is
+// hookTrustCheck is doctor's view of Codex's trust in Orai's hooks. The hook command is
 // the same for every role and project, so one probe answers for all Codex roles. Only a
 // Codex role that ran on this computer is probed (the app-server starts as that role's
 // Codex would); the last recorded hook run is shown either way.
@@ -209,7 +228,7 @@ func hookTrustCheck(p *project.Project) (doctor.Check, bool) {
 	if ran.Valid {
 		detail["last_hook_run"] = map[string]any{"role": ran.Role, "at": ran.At.UTC().Format(time.RFC3339), "orai": ran.Orai}
 	}
-	const next = "Next time you open a Codex role, trust Orai's SessionStart hook in /hooks"
+	const next = "Next time you open a Codex role, trust Orai's hooks (SessionStart, Interrupt, Stop) in /hooks"
 	if probeDir == "" {
 		return doctor.New("hook.codex", doctor.NotChecked,
 			"Codex hook trust not checked: no Codex role has run on this computer ("+ran.text(now)+")", "").WithDetail(detail), true
@@ -217,8 +236,12 @@ func hookTrustCheck(p *project.Project) (doctor.Check, bool) {
 	if dir, err := resolvedDir(probeDir); err == nil {
 		probeDir = dir
 	}
-	status, err := CodexHookTrust(probeDir)
+	trust, err := CodexHookTrust(probeDir)
+	status := trust.Session
 	detail["trust_status"] = status
+	if trust.Turn != "" {
+		detail["turn_trust_status"] = trust.Turn
+	}
 	switch {
 	case err != nil:
 		detail["trust_status"] = "unknown"
@@ -229,9 +252,17 @@ func hookTrustCheck(p *project.Project) (doctor.Check, bool) {
 		return doctor.New("hook.codex", doctor.Degraded,
 			"Codex does not trust Orai's SessionStart hook ("+status+"): until it does, Codex roles record no conversation and get no notifications ("+ran.text(now)+")",
 			next).WithDetail(detail), true
+	case trust.Turn == "":
+		return doctor.New("hook.codex", doctor.Degraded,
+			"Codex trusts Orai's SessionStart hook, but .codex/config.toml does not hold its turn hooks yet: orai status cannot show a Codex turn someone stopped ("+ran.text(now)+")",
+			"Open a Codex role again, then trust Orai's Interrupt and Stop hooks in /hooks").WithDetail(detail), true
+	case !trusted(trust.Turn):
+		return doctor.New("hook.codex", doctor.Degraded,
+			"Codex does not trust Orai's Interrupt and Stop hooks ("+trust.Turn+"): orai status cannot show a Codex turn someone stopped ("+ran.text(now)+")",
+			"Next time you open a Codex role, trust Orai's Interrupt and Stop hooks in /hooks").WithDetail(detail), true
 	}
 	return doctor.New("hook.codex", doctor.Healthy,
-		"Codex trusts Orai's SessionStart hook ("+status+"; "+ran.text(now)+")", "").WithDetail(detail), true
+		"Codex trusts Orai's SessionStart, Interrupt and Stop hooks ("+status+"; "+ran.text(now)+")", "").WithDetail(detail), true
 }
 
 // resolvedDir is dir with symbolic links resolved, as Codex reports a cwd.

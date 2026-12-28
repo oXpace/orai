@@ -14,6 +14,6 @@ import (
 // ~/.codex.
 func TestMain(m *testing.M) {
 	desktop.Notifier = func() func(title, body string) error { return nil }
-	runtime.CodexHookTrust = func(string) (string, error) { return "", errors.New("not probed in tests") }
+	runtime.CodexHookTrust = func(string) (runtime.HookTrust, error) { return runtime.HookTrust{}, errors.New("not probed in tests") }
 	os.Exit(m.Run())
 }

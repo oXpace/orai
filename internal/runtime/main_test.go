@@ -12,6 +12,6 @@ import (
 // ~/.codex: a test that wants an answer sets CodexHookTrust itself.
 func TestMain(m *testing.M) {
 	desktop.Notifier = func() func(title, body string) error { return nil }
-	CodexHookTrust = func(string) (string, error) { return "", errors.New("not probed in tests") }
+	CodexHookTrust = func(string) (HookTrust, error) { return HookTrust{}, errors.New("not probed in tests") }
 	os.Exit(m.Run())
 }
