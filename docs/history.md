@@ -361,6 +361,28 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
 - #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
 
+## 0.18.0: 끝을 알 수 있는 역할과 job (개발 중, 2026-12-28)
+
+- 큰 파일 분할(#204): `job.go`, `runtime.go`, `cli.go`를 같은 패키지 안에서 책임별로 나눴다. `scaffold.go`, `config.go`, `cli/work.go`는 남겼다.
+- `orai job wait`(#212): 다른 세션이 시작한 job을 기다리고 그 결과와 종료 코드를 받는다. 기본 상한 60분, 넘으면 124(사용자 결정). change `add-job-wait`.
+- job 테스트의 간헐 실패(#206): 테스트를 여덟 묶음으로 동시에 돌려 맥에서 재현했다. 취소가 자리의 ID를 읽은 뒤 `lsof`로 쥔 프로세스를 찾는 사이 다음 job이 자리를 잡으면, 다음 job의 task를 취소한 job의 것으로 보았다. 찾은 뒤 ID를 다시 읽는다. 바쁜 컴퓨터에서 넘던 테스트의 시간 단언도 늘렸다. 고친 뒤 같은 부하로 1,260회(63개 × 20) 실패 없음. Linux에서는 반복하지 않았다.
+- Codex 역할의 끊긴 턴: Codex 0.180.0은 `Esc`에 `Interrupt`, 정상 종료에 `Stop` hook을 돌린다. 모델 요청 오류(HTTP 400)에는 아무 hook도 돌리지 않아 알 수 없다. change `show-cut-codex-turns`.
+- 역할별 git 이름: 이름에만 역할을 붙이고 email은 둔다(사용자 결정). `user.signingkey` 없이 항상 GPG로 서명하면 git이 커미터 이름으로 키를 찾으므로 그때는 작성자 이름만 바꾼다. change `name-roles-in-git`.
+- 테스트 보강(#203): `backup`, `roleenv`, `desktop`의 실패 경로를 채웠다. 그러다 찾아 고친 것: `orai setup --restore`가 중간에 실패하면 그때까지 되돌린 것의 기록이 남지 않아 다시 살릴 수 없었고, setup이 실패한 단계를 되돌리면 파일 권한이 0600이 됐다.
+- 알려진 취약점(#204): `mise run vuln`(govulncheck)을 Release 게시 전 검사에 넣었다. CI에는 넣지 않는다. 변경과 무관하게 PR이 막힐 수 있다.
+
+**Codex 공용 daemon 실험** (2026-12-27, Codex 0.180.0, 클라우드 Linux, 격리 `CODEX_HOME`, 가짜 모델, 스크래치 프로젝트). 자세한 표는 [실험 결과](../.agents/notes/codex-daemon-spike-results.md)에 있다.
+
+| | 공용 daemon + 대화 ID | 역할별 서버 + `--remote` | `--no-daemon` (지금) |
+|---|---|---|---|
+| hook이 받는 환경 | daemon을 띄운 실행의 값 | 그 역할의 값 | 그 역할의 값 |
+| `/clear` 뒤 역할의 mise 환경 | 사라짐 | 맞음 | 맞음 |
+| TUI가 끝난 뒤 | daemon이 남음 | 서버가 남아 Orai가 끝내야 함 | 남지 않음 (0.179.0) |
+| 휴대폰·데스크톱 연결 | 미확인 | 미확인 | 없음 |
+
+- 결정(사용자, 2026-12-28): 0.18.0은 `--no-daemon`을 유지한다. 원격 제어 실험은 따로 한다. 역할별 서버에 휴대폰이나 데스크톱이 붙으면 다음 버전에서 역할별 서버를 구현하고, 붙지 않으면 `--no-daemon`을 정식 구조로 확정한다.
+- 보지 않은 것: 서브에이전트, 실제 계정, 원격 제어, 맥에서의 역할별 서버.
+
 ## 0.17.0: 안정성과 멈춘 일로 돌아가기 (2026-12-27)
 
 - 런타임 결함 6건(#196~#201): 제한 시간이 있는 외부 명령을 `internal/proc.Run`으로 모으고, `.codex/config.toml`과 `.git/info/exclude`를 잠금 아래에서 원자적으로 바꾼다. 결과 모으기는 시작 직전 상태와 비교하고, `ps`·`lsof` 실패를 "없음"과 구분한다. `upgrade --tools`는 알려진 설치 이름만 올린다. `signal.Stop`은 함수 끝에 뒀다. 앞당기면 정리 중에 온 종료 신호가 `stopped`를 기록하기 전에 Orai를 끝낸다. change `fix-runtime-safety-and-tools`.
@@ -386,7 +408,7 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 변환: Codex 역할을 `--no-daemon`으로 실행한다. doctor `tool.codex`가 `--no-daemon`을 요구한다. change `run-codex-roles-without-daemon`.
 - 실험(Codex 0.179.0, 격리 `CODEX_HOME`, mock 모델, 스크래치 프로젝트): `codex --no-daemon`과 `codex resume <ID> --no-daemon` 모두 SessionStart hook이 TUI의 자식으로 그 실행의 환경변수를 받아 돌았다(`startup`, `resume`). 실행 중 `codex queue --thread <ID> --message`는 두 경우 모두 다음 모델 요청에 들어갔다. 끝난 뒤 남은 codex 프로세스는 없었다. 재개에 `--add-dir`를 붙이면 `--no-daemon`에서도 0.15.2의 오류가 그대로 났다. 같은 `CODEX_HOME`에 공용 daemon이 떠 있을 때도 `--no-daemon` TUI의 스레드로 보낸 `codex queue`는 그 TUI의 다음 모델 요청에 들어갔다(요청의 `prompt_cache_key`가 그 스레드). 공용 daemon에서는 두 번째 프로젝트의 hook과 셸 명령이 daemon을 띄운 실행의 환경을 받았고, 셸 명령의 `CODEX_THREAD_ID`·`CODEX_SESSION_ID`만 그 대화 것이었다. hook 입력에는 이전 대화 ID(`/clear`)와 시작 프롬프트가 없다.
 - 데스크톱: ChatGPT 앱의 Codex는 자기 app-server(stdio)를 띄워 쓰고, 12-14 이후 Codex 로그에서 공용 daemon 소켓에 붙은 클라이언트는 `codex-tui`뿐이었다. 공용 daemon을 써도 데스크톱이 역할 대화를 실시간으로 보지 못한다(#115의 목적은 이 연결이었지만 확인한 기록이 없다).
-- 공용 daemon 지원은 다음 버전에서 다룬다(0.16.0은 `orai board`만 담기로 했다. 사용자 결정, 2026-12-24): 신원·환경을 env 대신 대화 ID(`CODEX_SESSION_ID`, hook 입력의 `session_id`)나 소켓 이벤트로 정하고, 원격 제어로 데스크톱과 잇는다. 근거(Codex 소스 조사): daemon은 클라이언트별로 환경을 나누지 않고, 소켓은 JSON-RPC로 스레드 이벤트를 내며, 원격 제어(`codex remote-control`, `--remote`)로 다른 클라이언트가 붙을 수 있다. 중간안은 역할마다 `codex app-server --listen`을 띄우고 TUI를 `--remote`로 붙이는 것이다.
+- 공용 daemon 지원은 다음 버전에서 다룬다(결과는 [0.18.0 절](#0180-끝을-알-수-있는-역할과-job-개발-중-2026-12-28). 0.16.0은 `orai board`만 담기로 했다. 사용자 결정, 2026-12-24): 신원·환경을 env 대신 대화 ID(`CODEX_SESSION_ID`, hook 입력의 `session_id`)나 소켓 이벤트로 정하고, 원격 제어로 데스크톱과 잇는다. 근거(Codex 소스 조사): daemon은 클라이언트별로 환경을 나누지 않고, 소켓은 JSON-RPC로 스레드 이벤트를 내며, 원격 제어(`codex remote-control`, `--remote`)로 다른 클라이언트가 붙을 수 있다. 중간안은 역할마다 `codex app-server --listen`을 띄우고 TUI를 `--remote`로 붙이는 것이다.
 
 ## 0.15.3 핫픽스 (2026-12-19)
 
