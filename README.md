@@ -138,6 +138,7 @@ orai reply <ID> --as user '결정: 선택지 B로 간다'
 | 문서·지난 메시지·코드에서 근거 찾기 | `orai search '<질문>'` → 결과의 `open:` 줄대로 `orai read` |
 | 역할 없이 한 역할에 일 맡기기 | `orai todo <역할> --name <이름> --as user '완료 조건'` |
 | 테스트·빌드를 겹치지 않게 돌리고 결과 나누기 | `orai job run <mise task>`, 받은 쪽은 `orai job show <job-ID>` |
+| 이미 띄운 job이 끝나기를 기다리기 | `orai job wait <job-ID>` (상한 60분, 넘으면 종료 코드 124) |
 | 지금 누가 무엇을 기다리고 무엇이 멈췄는지 | `orai board` (답할 요청, 멈춘 것, change 진행, job) |
 | 내가 받고 보낸 todo의 상태 | `orai todo list` |
 | 다른 커밋이나 이슈·디자인·빌드를 검토받기 | `orai review <역할> <change> --commit <커밋>`, `orai review <역할> --name <이름> --target <URL이나 경로>` |

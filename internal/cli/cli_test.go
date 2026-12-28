@@ -9,8 +9,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
+	"github.com/oXpace/orai/internal/job"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/work"
@@ -282,6 +284,11 @@ func TestJobUsageErrorsExitTwo(t *testing.T) {
 		{[]string{"job", "run", "a", "--timeout", "soon", "--project", p.Root}, "--timeout"},
 		{[]string{"job", "show", "../../orai.toml", "--project", p.Root}, "not a job ID"},
 		{[]string{"job", "list", "--wait-timeout", "1m", "--project", p.Root}, "orai job run"},
+		{[]string{"job", "wait", "--project", p.Root}, "job wait <ID>"},
+		{[]string{"job", "wait", "x", "--project", p.Root}, "not a job ID"},
+		{[]string{"job", "wait", "x", "--timeout", "0s", "--project", p.Root}, "--timeout"},
+		{[]string{"job", "wait", "x", "--wait-timeout", "1m", "--project", p.Root}, "orai job run"},
+		{[]string{"job", "show", "x", "--timeout", "1m", "--project", p.Root}, "orai job wait"},
 		{[]string{"job", "stop", "--project", p.Root}, "run|list|show"},
 	} {
 		if r := run("", tc.argv...); r.code != 2 || !strings.Contains(r.errOut, tc.want) {
@@ -290,6 +297,56 @@ func TestJobUsageErrorsExitTwo(t *testing.T) {
 	}
 	if r := run("", "job", "list", "--project", p.Root); r.code != 0 || !strings.Contains(r.out, "no jobs yet") {
 		t.Fatalf("empty list: %+v", r)
+	}
+}
+
+func TestJobWaitExitsAsTheJobEnded(t *testing.T) {
+	clearEnv(t)
+	p := newProject(t, t.TempDir())
+	id := "2026-12-28T00-00-00.000Z_pid1_0123abcd"
+	dir := filepath.Join(job.Dir(p), id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record := func(status string) {
+		data := `{"schema":1,"id":"` + id + `","task":"check","status":"` + status + `","cwd":"` + p.Root + `","worktree":"` + p.Root + `"}`
+		if err := os.WriteFile(filepath.Join(dir, "job.json"), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, status := range []string{job.Passed, job.Failed, job.Changed, job.Timeout, job.WaitTimeout, job.Interrupted, job.Cancelled, job.SourceMismatch, job.Error} {
+		record(status)
+		code := 1
+		if status == job.Passed {
+			code = 0
+		}
+		if r := run("", "job", "wait", id, "--project", p.Root); r.code != code || !strings.HasPrefix(r.out, "job "+id+": "+status) {
+			t.Fatalf("%s: %+v", status, r)
+		}
+	}
+	// Nothing holds its lock: the Orai of this job is gone.
+	record(job.Running)
+	if r := run("", "job", "wait", id, "--project", p.Root); r.code != 1 || !strings.Contains(r.out, job.Interrupted) {
+		t.Fatalf("a job without its Orai: %+v", r)
+	}
+	if r := run("", "job", "wait", strings.Replace(id, "0123", "9999", 1), "--project", p.Root); r.code != 1 || !strings.Contains(r.errOut, "no job") {
+		t.Fatalf("an unknown job: %+v", r)
+	}
+	// Its Orai lives: the limit ends the wait, not the job.
+	record(job.Running)
+	alive, err := os.Create(filepath.Join(dir, "alive.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer alive.Close()
+	if err := syscall.Flock(int(alive.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	if r := run("", "job", "wait", id, "--timeout", "10ms", "--project", p.Root); r.code != 124 || !strings.Contains(r.out, "still running") {
+		t.Fatalf("the limit: %+v", r)
+	}
+	if r := run("", "job", "wait", id, "--timeout", "10ms", "--json", "--project", p.Root); r.code != 124 || !strings.Contains(r.out, `"status": "running"`) {
+		t.Fatalf("the limit as JSON: %+v", r)
 	}
 }
 

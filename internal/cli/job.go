@@ -18,6 +18,7 @@ import (
 const jobHelp = `usage: orai job run <task> [--timeout DURATION] [--wait-timeout DURATION] [--require-same-source] [--json] [-- ARGS...]
        orai job list [--json]
        orai job show <ID> [--json]
+       orai job wait <ID> [--timeout DURATION] [--json]
        orai job cancel <ID> [--json]
        orai job detach [--log FILE] [--json] -- COMMAND [ARGS...]
 
@@ -32,7 +33,8 @@ it.
                         as long as it is alive or within its limit
   -- ARGS...            pass everything after -- to the task unchanged (mise run <task>
                         -- ARGS); the job records them
-  --timeout D           limit of the run itself (default 60m), e.g. 10m
+  --timeout D           limit of the run itself (default 60m), e.g. 10m; with wait, of
+                        the waiting
   --wait-timeout D      give up waiting for the slot after D (default: no limit)
   --require-same-source
                         end without running the task when the code at the start is
@@ -46,6 +48,12 @@ it.
                         and while it waits, why: waiting_reason lane, worktree,
                         resource, yield or stale, and waiting_on (the lane or
                         resource, the job and pid holding it)
+  wait <ID>             wait until a job someone already started ends, whatever its
+                        result; one that has ended returns at once. Prints the result
+                        line and exits as run does. After --timeout D (default 60m) it
+                        stops waiting with exit 124, says where the job stands and
+                        leaves it running. Use this, not a loop that looks for words in
+                        the output
   cancel <ID>           end a waiting or running job: the task's whole process group
                         gets TERM, then KILL after 10s. Waits for the job to end
   detach -- COMMAND     inside a job's task only: start COMMAND without the job's slot,
@@ -123,8 +131,11 @@ func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
 		if o.dash > 0 {
 			o.dash-- // still counts the positionals before --
 		}
-		if action != "run" && (o.has("timeout") || o.has("wait-timeout") || o.flag("require-same-source")) {
-			return exitUsage, usagef("--timeout, --wait-timeout and --require-same-source go with `orai job run`")
+		if action != "run" && (o.has("wait-timeout") || o.flag("require-same-source")) {
+			return exitUsage, usagef("--wait-timeout and --require-same-source go with `orai job run`")
+		}
+		if action != "run" && action != "wait" && o.has("timeout") {
+			return exitUsage, usagef("--timeout goes with `orai job run` and `orai job wait`")
 		}
 		switch action {
 		case "run":
@@ -165,6 +176,8 @@ func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
 			}
 			printJobView(stdout, p, v)
 			return 0, nil
+		case "wait":
+			return jobWait(p, o, stdout)
 		case "cancel":
 			if len(o.args) != 1 {
 				return exitUsage, usagef("usage: orai job cancel <ID> [--json]")
@@ -187,7 +200,7 @@ func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
 			}
 			return 0, nil
 		}
-		return exitUsage, usagef("usage: orai job run|list|show|cancel|detach ... (`orai job --help`)")
+		return exitUsage, usagef("usage: orai job run|list|show|wait|cancel|detach ... (`orai job --help`)")
 	})
 }
 
@@ -227,14 +240,9 @@ func jobRun(p *project.Project, o options, stdout, stderr io.Writer) (int, error
 	}
 	opt := job.Options{Task: named[0], Args: taskArgs, RequireSameSource: o.flag("require-same-source")}
 	for name, target := range map[string]*time.Duration{"timeout": &opt.Timeout, "wait-timeout": &opt.WaitTimeout} {
-		if !o.has(name) {
-			continue
+		if err := durationOption(o, name, target); err != nil {
+			return exitUsage, err
 		}
-		d, err := time.ParseDuration(o.get(name))
-		if err != nil || d <= 0 {
-			return exitUsage, usagef("--%s expects a positive duration such as 10m, got %q", name, o.get(name))
-		}
-		*target = d
 	}
 	role, err := runtime.RoleIdentity()
 	if err != nil {
@@ -269,8 +277,7 @@ func jobRun(p *project.Project, o options, stdout, stderr io.Writer) (int, error
 			return 1, printErr
 		}
 	} else {
-		fmt.Fprintf(stdout, "job %s: %s%s\n", r.ID, r.Status, jobDetail(r))
-		fmt.Fprintf(stdout, "details: orai job show %s\n", r.ID)
+		printJobResult(stdout, r)
 	}
 	if err != nil {
 		return 1, err
@@ -279,6 +286,69 @@ func jobRun(p *project.Project, o options, stdout, stderr io.Writer) (int, error
 		return 1, nil
 	}
 	return 0, nil
+}
+
+// exitWaitLimit is timeout(1)'s code: the wait ended, not the job.
+const exitWaitLimit = 124
+
+func jobWait(p *project.Project, o options, stdout io.Writer) (int, error) {
+	if len(o.args) != 1 {
+		return exitUsage, usagef("usage: orai job wait <ID> [--timeout DURATION] [--json]")
+	}
+	limit := job.DefaultWait
+	if err := durationOption(o, "timeout", &limit); err != nil {
+		return exitUsage, err
+	}
+	v, ended, err := job.Wait(p, o.args[0], limit)
+	if err != nil {
+		var usage *job.UsageError
+		if errors.As(err, &usage) {
+			return exitUsage, usagef("%s", usage.Error())
+		}
+		return 1, err
+	}
+	switch {
+	case o.flag("json"):
+		if err := printJSON(stdout, v); err != nil {
+			return 1, err
+		}
+	case ended:
+		printJobResult(stdout, &v.Record)
+	default:
+		fmt.Fprintf(stdout, "job %s: still %s (waited %s; the job goes on)\n", v.ID, v.Status, job.Short(limit))
+		if w := waitingText(v); w != "" {
+			fmt.Fprintf(stdout, "waiting: %s\n", w)
+		}
+		if v.DeadlineAt != "" {
+			fmt.Fprintf(stdout, "its limit: %s\n", v.DeadlineAt)
+		}
+		fmt.Fprintf(stdout, "wait again: orai job wait %s\n", v.ID)
+	}
+	switch {
+	case !ended:
+		return exitWaitLimit, nil
+	case v.Status != job.Passed:
+		return 1, nil
+	}
+	return 0, nil
+}
+
+// durationOption sets target from --name when it was given.
+func durationOption(o options, name string, target *time.Duration) error {
+	if !o.has(name) {
+		return nil
+	}
+	d, err := time.ParseDuration(o.get(name))
+	if err != nil || d <= 0 {
+		return usagef("--%s expects a positive duration such as 10m, got %q", name, o.get(name))
+	}
+	*target = d
+	return nil
+}
+
+func printJobResult(out io.Writer, r *job.Record) {
+	fmt.Fprintf(out, "job %s: %s%s\n", r.ID, r.Status, jobDetail(r))
+	fmt.Fprintf(out, "details: orai job show %s\n", r.ID)
 }
 
 func jobDetail(r *job.Record) string {

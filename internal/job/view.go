@@ -71,7 +71,13 @@ func (s snapshots) of(dir string) *Source {
 func view(p *project.Project, r *Record, now snapshots) View {
 	v := View{Record: *r}
 	if !Terminal(r.Status) && !held(aliveLock(p, r.ID)) {
-		v.Status = Interrupted
+		// It may have ended between the two looks: read it once more.
+		if again, err := Load(p, r.ID); err == nil {
+			r, v.Record = again, *again
+		}
+		if !Terminal(r.Status) {
+			v.Status = Interrupted
+		}
 	}
 	for _, path := range SlotPaths(p, r) {
 		if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == r.ID && held(path) {
