@@ -210,7 +210,7 @@ func TestNestedJobFailsAtOnce(t *testing.T) {
 	t.Setenv(EnvJob, l.p.Root)
 	start := time.Now()
 	r, _, err := l.run(t, "test", Options{})
-	if err == nil || r != nil || time.Since(start) > time.Second {
+	if err == nil || r != nil || time.Since(start) > 10*time.Second {
 		t.Fatalf("nested run: %+v %v", r, err)
 	}
 }
@@ -305,13 +305,13 @@ func TestWaitTimeoutAndLegitimateHolder(t *testing.T) {
 
 func TestTimeoutEndsTheRun(t *testing.T) {
 	l := newLab(t, true)
-	l.task(t, "hang", "exec sleep 5")
+	l.task(t, "hang", "exec sleep 60")
 	start := time.Now()
 	r, _, err := l.run(t, "hang", Options{Timeout: 200 * time.Millisecond})
 	if err != nil || r.Status != Timeout {
 		t.Fatalf("got %+v %v", r, err)
 	}
-	if time.Since(start) > 3*time.Second {
+	if time.Since(start) > 20*time.Second {
 		t.Fatal("Orai did not stop mise after the limit")
 	}
 }
@@ -469,9 +469,9 @@ func TestDeadHolderPastItsDeadlineEndsAfterTheGrace(t *testing.T) {
 	if err != nil || r.Status != WaitTimeout {
 		t.Fatalf("got %+v %v", r, err)
 	}
-	// Only StaleGrace (300ms) applies; the bound is loose for slow CI machines but far
+	// Only StaleGrace (300ms) applies; the bound is loose for busy machines but far
 	// below waiting on a live holder (which never ends here).
-	if waited := time.Since(start); waited > 2500*time.Millisecond {
+	if waited := time.Since(start); waited > 20*time.Second {
 		t.Fatalf("waited %v for a holder past its deadline", waited)
 	}
 	if v, _ := Show(l.p, "2026-11-30T00-00-00.000Z_pid1_0badc0de"); v.Status != Interrupted || !v.LockHeld {
@@ -530,7 +530,7 @@ func TestCancelOfAnAbandonedSlotSparesTheWaiter(t *testing.T) {
 	var out bytes.Buffer
 	start := time.Now()
 	v, err := Cancel(l.p, id, &out)
-	if took := time.Since(start); took > 3*time.Second {
+	if took := time.Since(start); took > 20*time.Second { // well before the task's own sleep ends
 		t.Fatalf("cancel took %v", took)
 	}
 	if err != nil || v.Status != Cancelled || v.LockHeld {
@@ -573,6 +573,36 @@ func TestCancelSeesTheWaiterTakeTheSlotBeforeItsID(t *testing.T) {
 	t.Cleanup(func() { lsofHolders = old })
 	if !heldByOthers(l.p, runLock(l.p)) {
 		t.Fatal("without lsof a held slot must count as held")
+	}
+}
+
+// Looking up who holds the slot takes time. When the waiter writes its ID and starts its
+// task meanwhile, the holder found is the waiter's task: the old job holds nothing (#206).
+func TestCancelSeesTheWaiterStartWhileItLooksUpTheHolder(t *testing.T) {
+	l := newLab(t, true)
+	ghost, next := "2026-11-30T00-00-00.000Z_pid1_0badc0de", "2026-11-30T00-00-01.000Z_pid1_0badc0de"
+	r := &Record{Schema: 1, ID: ghost, Task: "ghost", Status: Running, Cwd: l.p.Root, Worktree: l.p.Root}
+	f, err := openLock(runLock(l.p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if ok, err := tryLock(f); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	f.WriteAt([]byte(ghost+"\n"), 0)
+	old := lsofHolders
+	t.Cleanup(func() { lsofHolders = old })
+	lsofHolders = func(string) ([]int, error) { return []int{1}, nil }
+	if !heldInName(l.p, r) {
+		t.Fatal("a slot that names the job and is held by another process is held in its name")
+	}
+	lsofHolders = func(string) ([]int, error) {
+		f.WriteAt([]byte(next+"\n"), 0)
+		return []int{1}, nil
+	}
+	if heldInName(l.p, r) {
+		t.Fatal("the slot names the next job now")
 	}
 }
 

@@ -79,8 +79,10 @@ func Cancel(p *project.Project, id string, out io.Writer) (View, error) {
 		if v.LockHeld {
 			groups = append(groups, holdersOf()...)
 			signal(syscall.SIGKILL)
-			time.Sleep(Poll)
-			v = stuck()
+			// Killed processes let go of the slot when the system gets to them.
+			for wait := Now().Add(KillGrace); v.LockHeld && Now().Before(wait); v = stuck() {
+				time.Sleep(Poll)
+			}
 		}
 	}
 	if r.Status == Running || r.Status == Waiting {
