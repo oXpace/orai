@@ -119,6 +119,7 @@ orai run <role>
   │     환경: 호출 셸의 AM_*·AMQ_GLOBAL_ROOT·ORAI_* 제거 후 ORAI_ROLE/PROJECT/SESSION/RUN_NONCE/MAIL_ROOT,
   │           AMQ 호환을 위한 AM_ROOT/AM_ME/AM_SESSION 설정. mise가 있으면 MISE_ENV=<사용자 목록>,<역할>로
   │           바꾸고 작업 폴더의 `mise env --json` 값을 넣는다(역할 mise 환경, 신원 변수는 Orai 값이 이긴다)
+  │           git 작성자·커미터 이름에는 역할을 붙인다(`GIT_AUTHOR_NAME`·`GIT_COMMITTER_NAME`, 역할 mise 환경의 값이 이긴다)
   │     전역 설정은 바꾸지 않는다. Claude는 프로세스 인자, Codex는 프로젝트 설정 파일의 Orai 블록
   │       - SessionStart hook: command -v orai … || exit 0; exec orai _capture
   │                 (같은 명령을 Interrupt·Stop, Claude는 StopFailure hook으로도 받는다: 끊긴 턴 기록)

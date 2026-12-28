@@ -258,3 +258,8 @@ func TestOpenSpecConfigGetsTheLifecycleBlock(t *testing.T) {
 		t.Fatalf("notes: %v", notes)
 	}
 }
+
+// 시나리오: 스킬의 서명 안내
+func TestSkillSignsIssuesAndPRsWithTheRole(t *testing.T) {
+	mustContain(t, "보내기", section(t, "skill.md", "보내기"), "이슈·PR·댓글", "`— <역할> (Orai)`")
+}
