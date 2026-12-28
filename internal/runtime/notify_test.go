@@ -268,6 +268,36 @@ func TestStatusShowsACutClaudeTurnUntilTheNextTurnEnds(t *testing.T) {
 	}
 }
 
+// Scenario: Codex 역할을 Esc로 끊었다 (the input as Codex 0.180.0 sends it: no source, reason or via)
+func TestStatusShowsACutCodexTurn(t *testing.T) {
+	f := newFixture(t)
+	f.state(t, map[string]any{"status": "running", "session_id": sid, "captured_at": 1.0})
+	lock, err := state.RoleLock(f.files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	hook := func(name, session string) {
+		t.Helper()
+		if out, err := f.capture(t, f.event(map[string]string{"hook_event_name": name, "session_id": session, "turn_id": "t1"}), "run-one", "lead"); err != nil || out != "" {
+			t.Fatalf("%s: %q %v", name, out, err)
+		}
+	}
+	shown := func() *TurnCut { return roleStatus(f.p, f.p.Config.Roles["lead"], false).TurnCut }
+	hook("Interrupt", otherSID)
+	if cut := shown(); cut != nil {
+		t.Fatalf("another conversation's: %+v", cut)
+	}
+	hook("Interrupt", sid)
+	if cut := shown(); cut == nil || cut.Event != "Interrupt" || cut.Source != "" {
+		t.Fatalf("cut: %+v", cut)
+	}
+	hook("Stop", sid)
+	if cut := shown(); cut != nil {
+		t.Fatalf("the next turn ended normally: %+v", cut)
+	}
+}
+
 // Scenario: 다른 세션의 기록 (and hooks of other runs, subagents and sessions change nothing)
 func TestCutTurnsOfOtherSessionsAreIgnored(t *testing.T) {
 	f := newFixture(t)

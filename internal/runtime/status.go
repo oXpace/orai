@@ -51,8 +51,8 @@ type RoleStatus struct {
 	NotifiedPending  int         `json:"notified_pending,omitempty"`
 	OldestNotifiedAt float64     `json:"oldest_notified_at,omitempty"`
 	StandbyChannels  []int       `json:"standby_channels,omitempty"`
-	// TurnCut is how the current session's last turn was cut (Claude roles; absent once a
-	// later turn ends normally).
+	// TurnCut is how the current session's last turn was cut (absent once a later turn
+	// ends normally). A Codex turn a failed model request ended leaves none.
 	TurnCut *TurnCut `json:"turn_cut,omitempty"`
 
 	// Unreceived are the unread messages NotifiedPending counts, by ID, with when each was
@@ -135,8 +135,10 @@ func roleStatus(p *project.Project, role config.Role, guide bool) RoleStatus {
 			item.Suspended, item.DeliveryReady = true, false
 		}
 	}
-	if active && role.Provider == "claude" {
+	if active {
 		item.TurnCut = turnCut(files, current["session_id"])
+	}
+	if active && role.Provider == "claude" {
 		item.StandbyChannels = standbyChannels(files)
 		if len(item.StandbyChannels) > 0 {
 			item.DeliveryReady = false

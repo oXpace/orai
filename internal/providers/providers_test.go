@@ -178,7 +178,8 @@ func TestMergeCodexConfigKeepsTheUsersLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"model_reasoning_effort = \"high\"", "[[hooks.SessionStart]]", `matcher = "startup|resume|compact|clear"`,
-		`command = "hook cmd"`, `statusMessage = "Orai session context"`, "[mcp_servers.codegraph]", `args = ["serve", "--mcp"]`} {
+		`command = "hook cmd"`, `statusMessage = "Orai session context"`,
+		"[[hooks.Interrupt]]", "[[hooks.Stop]]", `statusMessage = "Orai turn record"`, "[mcp_servers.codegraph]", `args = ["serve", "--mcp"]`} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}

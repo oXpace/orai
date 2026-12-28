@@ -139,7 +139,7 @@ func (f RoleFiles) Notified() string { return filepath.Join(f.Dir, f.Role+".noti
 // Hook records the role's last SessionStart hook capture; it outlives launches and --fresh.
 func (f RoleFiles) Hook() string { return filepath.Join(f.Dir, f.Role+".hook.json") }
 
-// Turn records how the role's last Claude turn was cut (Interrupt, StopFailure) until a
+// Turn records how the role's last turn was cut (Interrupt, StopFailure) until a
 // later turn of the same session ends normally (Stop).
 func (f RoleFiles) Turn() string { return filepath.Join(f.Dir, f.Role+".turn.json") }
 
