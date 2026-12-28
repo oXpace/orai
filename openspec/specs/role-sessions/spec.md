@@ -352,7 +352,7 @@ SessionStart hook이 역할을 캡처하면 그 시각과 처리한 orai 버전�
 - **THEN** hook은 실패로 끝나고, 거부한 시각과 까닭이 역할별 hook 기록에 남는다
 
 ### Requirement: Codex hook 신뢰 상태를 진단한다
-`orai doctor`는 이 컴퓨터에서 실행한 Codex 역할이 있으면 Codex app-server의 `hooks/list`로 Orai SessionStart hook의 신뢰 상태를 물어 `hook.codex`로 보여야 한다(SHALL). 판정은 Orai hook 명령과 같은 항목만 본다. trusted·managed는 healthy, untrusted·modified는 degraded와 "다음에 Codex 역할을 열 때 `/hooks`에서 신뢰"를 다음 단계로 보인다. 묻지 못하거나 답을 읽지 못하면 신뢰됨으로 보이지 않고 알 수 없다고(unknown) 기록된 마지막 hook 실행 시각을 보여야 한다(MUST).
+`orai doctor`는 이 컴퓨터에서 실행한 Codex 역할이 있으면 Codex app-server의 `hooks/list`로 Orai hook(SessionStart, Interrupt, Stop)의 신뢰 상태를 물어 `hook.codex`로 보여야 한다(SHALL). 판정은 Orai hook 명령과 같은 항목만 본다. 모두 trusted·managed면 healthy, 하나라도 untrusted·modified면 degraded와 "다음에 Codex 역할을 열 때 `/hooks`에서 신뢰"를 다음 단계로 보인다. SessionStart와 Interrupt·Stop은 영향이 다르므로 어느 쪽인지 알려야 한다(SHALL). 묻지 못하거나 답을 읽지 못하면 신뢰됨으로 보이지 않고 알 수 없다고(unknown) 기록된 마지막 hook 실행 시각을 보여야 한다(MUST).
 
 #### Scenario: 신뢰가 필요하다
 - **GIVEN** Codex가 Orai hook을 modified로 답한다
@@ -373,6 +373,16 @@ SessionStart hook이 역할을 캡처하면 그 시각과 처리한 orai 버전�
 - **GIVEN** 같은 폴더에 신뢰하지 않은 사람의 SessionStart hook이 있고 Orai hook은 trusted다
 - **WHEN** 신뢰 상태를 판정한다
 - **THEN** 결과는 trusted다
+
+#### Scenario: 끊긴 턴 hook만 신뢰하지 않았다
+- **GIVEN** SessionStart는 trusted이고 Interrupt나 Stop은 untrusted다
+- **WHEN** `orai doctor`
+- **THEN** `hook.codex`는 degraded이고 끊긴 Codex 턴을 보일 수 없다는 것과 `/hooks`를 알린다
+
+#### Scenario: 아직 쓰지 않은 hook
+- **GIVEN** Orai를 올린 뒤 Codex 역할을 열지 않아 설정 파일에 Interrupt·Stop이 없다
+- **WHEN** `orai doctor`
+- **THEN** `hook.codex`는 degraded이고 Codex 역할을 다시 열라고 안내한다
 
 ### Requirement: 역할 지침 사본이 추적 브랜치와 다르면 알린다
 `orai doctor`는 역할 지침 파일을 추적 브랜치(`@{u}`)의 같은 경로와 마지막 fetch 기준으로 비교해, 추적 브랜치가 바뀐 경우(뒤처짐), 작업 파일이 HEAD와 다른 경우(커밋하지 않은 수정), HEAD가 공통 조상과 다른 경우(올리지 않은 커밋)를 구분해 보이고 각각 `git pull`, `git commit`, `git push`를 안내해야 한다(SHALL). 커밋하지 않은 차이가 Orai 블록 안뿐이면 healthy로 두고 커밋할 파일만 안내해야 한다(MUST). 그 밖에 뒤처지거나 수정이 있으면 `orai status`의 `지침` 칸과 SessionStart 안내(재개·clear 문맥)에 한 줄을 보인다. fetch·pull은 하지 않는다. 비교할 수 없으면(저장소 아님, 추적 브랜치 없음, git이 추적하지 않는 파일) 최신으로 보이지 않아야 한다(MUST): doctor는 비교하지 못했다고 보이고, status와 세션 안내에는 아무것도 붙이지 않는다.
@@ -416,7 +426,7 @@ SessionStart hook이 역할을 캡처하면 그 시각과 처리한 orai 버전�
 - **THEN** `orai handoff --show --work save`는 끝난 인계라고 알리고, 새 세션 문맥에 그 인계가 나오지 않는다
 
 ### Requirement: Codex 역할 설정은 프로젝트 설정 파일로 넣는다
-Codex 역할을 실행할 때 Orai는 deprecated 옵션(`-c`, `--config`)을 쓰지 않아야 한다(MUST). SessionStart hook은 main checkout의 `.codex/config.toml`에 이름 `Orai session context`(`statusMessage`)로, 역할의 추론 강도와 주입하는 MCP 서버는 역할 작업 폴더의 `.codex/config.toml`에 Orai 표식 블록으로 써야 한다(SHALL). 블록 밖의 줄은 바꾸지 않아야 하고(MUST), 파일이 이미 정한 같은 키는 그대로 두고 경고한다. 저장소가 추적하는 파일이나 합치면 TOML로 읽히지 않는 파일은 쓰지 않고 실행을 멈춘다. 추적하지 않는 파일은 git 상태에 나타나지 않게 한다. `--dry-run`은 파일을 쓰지 않는다.
+Codex 역할을 실행할 때 Orai는 deprecated 옵션(`-c`, `--config`)을 쓰지 않아야 한다(MUST). SessionStart hook은 main checkout의 `.codex/config.toml`에 이름 `Orai session context`(`statusMessage`)로, Interrupt·Stop hook은 `Orai turn record`로, 역할의 추론 강도와 주입하는 MCP 서버는 역할 작업 폴더의 `.codex/config.toml`에 Orai 표식 블록으로 써야 한다(SHALL). 블록 밖의 줄은 바꾸지 않아야 하고(MUST), 파일이 이미 정한 같은 키는 그대로 두고 경고한다. 저장소가 추적하는 파일이나 합치면 TOML로 읽히지 않는 파일은 쓰지 않고 실행을 멈춘다. 추적하지 않는 파일은 git 상태에 나타나지 않게 한다. `--dry-run`은 파일을 쓰지 않는다.
 
 #### Scenario: worktree의 Codex 역할
 - **GIVEN** Codex 역할의 작업 폴더가 linked worktree이고 추론 강도와 codegraph MCP가 있다
@@ -516,8 +526,8 @@ Codex 역할을 실행할 때 Orai는 deprecated 옵션(`-c`, `--config`)을 쓰
 - **WHEN** 다른 터미널에서 `orai pm`
 - **THEN** "already running"과 orai pid 4242, 그 터미널이 없으면 그 프로세스를 끝내라는 안내가 나온다
 
-### Requirement: Claude 역할의 끊긴 턴을 보인다
-Claude 역할 세션은 `Interrupt`, `StopFailure`, `Stop` hook으로 Orai의 hook 명령을 실행해야 한다(SHALL). `Interrupt`와 `StopFailure`는 그 세션의 마지막 턴 끊김(시각, hook 이름, hook이 준 `source`·`reason`·`via`·`error` 값 그대로, 세션 ID)을 기록해야 하고, 같은 세션의 `Stop`은 그 기록을 지워야 한다(SHALL). 다른 실행·subagent·다른 세션의 hook은 기록을 바꾸지 않고 오류도 내지 않아야 한다(MUST). `orai status`는 실행 중인 역할의 기록이 지금 세션의 것일 때만 알림 항목에 끊김과 그 값, 경과 시간을 보이고 `--json`의 `turn_cut`으로 실어야 한다(SHALL). 끊김으로 역할을 다시 깨우거나 다시 알리지 않는다(MUST NOT).
+### Requirement: 역할의 끊긴 턴을 보인다
+Claude 역할 세션은 `Interrupt`, `StopFailure`, `Stop` hook으로, Codex 역할 세션은 `Interrupt`, `Stop` hook으로 Orai의 hook 명령을 실행해야 한다(SHALL). `Interrupt`와 `StopFailure`는 그 세션의 마지막 턴 끊김(시각, hook 이름, hook이 준 `source`·`reason`·`via`·`error` 값 그대로, 세션 ID)을 기록해야 하고, 같은 세션의 `Stop`은 그 기록을 지워야 한다(SHALL). 다른 실행·subagent·다른 세션의 hook은 기록을 바꾸지 않고 오류도 내지 않아야 한다(MUST). `orai status`는 실행 중인 역할의 기록이 지금 세션의 것일 때만 알림 항목에 끊김과 그 값, 경과 시간을 보이고 `--json`의 `turn_cut`으로 실어야 한다(SHALL). 끊김으로 역할을 다시 깨우거나 다시 알리지 않는다(MUST NOT).
 
 #### Scenario: 사람이 Esc로 끊었다
 - **GIVEN** 실행 중인 Claude 역할 dev
@@ -538,6 +548,15 @@ Claude 역할 세션은 `Interrupt`, `StopFailure`, `Stop` hook으로 Orai의 ho
 - **GIVEN** 지난 세션의 끊김 기록이 있고 dev가 `/clear`로 새 세션이 됐다
 - **WHEN** `orai status dev`를 실행한다
 - **THEN** 끊김이 보이지 않는다
+
+#### Scenario: Codex 역할을 Esc로 끊었다
+- **GIVEN** 실행 중인 Codex 역할 lead가 Orai의 hook을 신뢰한다
+- **WHEN** lead 세션의 턴을 `Esc`로 끊는다
+- **THEN** `orai status lead`의 알림 항목에 `마지막 턴 끊김`과 경과 시간이 있고, 다음 턴이 정상으로 끝나면 사라진다
+
+#### Scenario: Codex의 모델 요청 오류
+- **WHEN** Codex 역할의 턴이 모델 요청 오류로 끝난다
+- **THEN** Codex가 hook을 돌리지 않으므로 기록은 바뀌지 않고, 운영 안내는 이 경우를 알 수 없다고 적는다
 
 ### Requirement: Codex 역할은 공유 daemon 없이 실행한다
 Codex 역할은 새 대화와 재개 모두 `--no-daemon`으로 실행해야 한다(MUST). hook과 셸 명령이 다른 실행이 띄운 공유 app-server의 환경(옛 run nonce, 다른 역할·프로젝트의 신원)으로 돌지 않고, 역할의 서버가 역할과 함께 끝나야 한다.
@@ -564,3 +583,28 @@ Codex 역할은 새 대화와 재개 모두 `--no-daemon`으로 실행해야 한
 - **GIVEN** 연 지 1분이 지나지 않은, 알림이 준비되지 않은 역할
 - **WHEN** `orai doctor`를 실행한다
 - **THEN** 알림이 준비되지 않았다는 이유로 degraded가 되지 않는다
+
+### Requirement: 역할의 커밋은 역할 이름을 담는다
+`orai <역할>`은 provider 환경의 `GIT_AUTHOR_NAME`과 `GIT_COMMITTER_NAME`을 git이 쓸 이름 뒤에 ` (<역할>)`을 붙인 값으로 두어야 한다(SHALL). email은 바꾸지 않아야 하고(MUST NOT), 역할 mise 환경이 정한 값이 이겨야 한다(MUST). git이나 이름이 없으면 두지 않는다. GPG가 커미터 이름으로 서명 키를 찾는 설정이면 커미터 이름은 바꾸지 않아야 한다(MUST NOT).
+
+#### Scenario: 역할이 만든 커밋
+- **GIVEN** `user.name`이 Kim Min, `user.email`이 kim@example.com이다
+- **WHEN** 역할 dev의 세션에서 커밋한다
+- **THEN** 작성자와 커미터는 `Kim Min (dev)`, email은 kim@example.com이다
+
+#### Scenario: 역할 mise 환경이 정한 이름
+- **GIVEN** `mise.dev.toml`이 `GIT_AUTHOR_NAME`을 Bot으로 정한다
+- **WHEN** dev 세션의 환경을 만든다
+- **THEN** 작성자 이름은 Bot이다
+
+#### Scenario: 이름으로 찾는 GPG 키
+- **GIVEN** `commit.gpgsign`이 켜져 있고 `user.signingkey`가 없다
+- **WHEN** dev 세션의 환경을 만든다
+- **THEN** 작성자 이름에만 역할이 붙는다
+
+### Requirement: 역할이 쓰는 이슈와 PR에 역할을 적는다
+생성된 `SKILL.md`는 역할 세션에서 이슈·PR·댓글을 쓸 때 본문 끝에 `— <역할> (Orai)`를 적으라고 안내해야 한다(SHALL).
+
+#### Scenario: 스킬의 서명 안내
+- **WHEN** 생성된 `SKILL.md`의 "보내기" 절을 읽는다
+- **THEN** 이슈·PR·댓글 끝의 서명 형식이 있다

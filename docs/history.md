@@ -361,7 +361,7 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
 - #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
 
-## 0.18.0: 끝을 알 수 있는 역할과 job (개발 중, 2026-12-28)
+## 0.18.0: 끝을 알 수 있는 역할과 job (2026-12-29)
 
 - 큰 파일 분할(#204): `job.go`, `runtime.go`, `cli.go`를 같은 패키지 안에서 책임별로 나눴다. `scaffold.go`, `config.go`, `cli/work.go`는 남겼다.
 - `orai job wait`(#212): 다른 세션이 시작한 job을 기다리고 그 결과와 종료 코드를 받는다. 기본 상한 60분, 넘으면 124(사용자 결정). change `add-job-wait`.
@@ -408,7 +408,7 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 변환: Codex 역할을 `--no-daemon`으로 실행한다. doctor `tool.codex`가 `--no-daemon`을 요구한다. change `run-codex-roles-without-daemon`.
 - 실험(Codex 0.179.0, 격리 `CODEX_HOME`, mock 모델, 스크래치 프로젝트): `codex --no-daemon`과 `codex resume <ID> --no-daemon` 모두 SessionStart hook이 TUI의 자식으로 그 실행의 환경변수를 받아 돌았다(`startup`, `resume`). 실행 중 `codex queue --thread <ID> --message`는 두 경우 모두 다음 모델 요청에 들어갔다. 끝난 뒤 남은 codex 프로세스는 없었다. 재개에 `--add-dir`를 붙이면 `--no-daemon`에서도 0.15.2의 오류가 그대로 났다. 같은 `CODEX_HOME`에 공용 daemon이 떠 있을 때도 `--no-daemon` TUI의 스레드로 보낸 `codex queue`는 그 TUI의 다음 모델 요청에 들어갔다(요청의 `prompt_cache_key`가 그 스레드). 공용 daemon에서는 두 번째 프로젝트의 hook과 셸 명령이 daemon을 띄운 실행의 환경을 받았고, 셸 명령의 `CODEX_THREAD_ID`·`CODEX_SESSION_ID`만 그 대화 것이었다. hook 입력에는 이전 대화 ID(`/clear`)와 시작 프롬프트가 없다.
 - 데스크톱: ChatGPT 앱의 Codex는 자기 app-server(stdio)를 띄워 쓰고, 12-14 이후 Codex 로그에서 공용 daemon 소켓에 붙은 클라이언트는 `codex-tui`뿐이었다. 공용 daemon을 써도 데스크톱이 역할 대화를 실시간으로 보지 못한다(#115의 목적은 이 연결이었지만 확인한 기록이 없다).
-- 공용 daemon 지원은 다음 버전에서 다룬다(결과는 [0.18.0 절](#0180-끝을-알-수-있는-역할과-job-개발-중-2026-12-28). 0.16.0은 `orai board`만 담기로 했다. 사용자 결정, 2026-12-24): 신원·환경을 env 대신 대화 ID(`CODEX_SESSION_ID`, hook 입력의 `session_id`)나 소켓 이벤트로 정하고, 원격 제어로 데스크톱과 잇는다. 근거(Codex 소스 조사): daemon은 클라이언트별로 환경을 나누지 않고, 소켓은 JSON-RPC로 스레드 이벤트를 내며, 원격 제어(`codex remote-control`, `--remote`)로 다른 클라이언트가 붙을 수 있다. 중간안은 역할마다 `codex app-server --listen`을 띄우고 TUI를 `--remote`로 붙이는 것이다.
+- 공용 daemon 지원은 다음 버전에서 다룬다(결과는 [0.18.0 절](#0180-끝을-알-수-있는-역할과-job-2026-12-29). 0.16.0은 `orai board`만 담기로 했다. 사용자 결정, 2026-12-24): 신원·환경을 env 대신 대화 ID(`CODEX_SESSION_ID`, hook 입력의 `session_id`)나 소켓 이벤트로 정하고, 원격 제어로 데스크톱과 잇는다. 근거(Codex 소스 조사): daemon은 클라이언트별로 환경을 나누지 않고, 소켓은 JSON-RPC로 스레드 이벤트를 내며, 원격 제어(`codex remote-control`, `--remote`)로 다른 클라이언트가 붙을 수 있다. 중간안은 역할마다 `codex app-server --listen`을 띄우고 TUI를 `--remote`로 붙이는 것이다.
 
 ## 0.15.3 핫픽스 (2026-12-19)
 
@@ -427,6 +427,20 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 인자 없는 `orai inbox`(#180): 20건을 본문과 함께 읽음 처리해, 긴 보고 뒤의 짧은 승인 회신을 확인 전에 놓쳤다. 이제 `--headers`와 같은 목록만 보이고 읽음 처리는 `orai inbox <ID>`로 연 것만 한다. 예전 일괄 받기는 `--all`. 스킬은 알림 ID를 `요청` 줄부터 한 건씩 열게 바꿨다. change `list-inbox-and-read-dash-body`.
 
 ## 검증 기록
+
+### 2026-12-29, 0.18.0 (macOS)
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| lint, 전체 `go test -race` | fake·fixture | 통과 |
+| `mise run compat` | 실제 AMQ 최신판 | 통과 |
+| `mise run vuln` | macOS와 `GOOS=linux` | 걸린 취약점 없음 |
+| `orai job wait` | 임시 프로젝트, 빌드한 바이너리, 실제 mise | 상한에 닿으면 124이고 job은 계속 돈다. 통과한 job은 0, 실패한 job은 1 |
+| Codex 끊긴 턴 hook, 셸 명령의 git 이름 | 격리 `CODEX_HOME`, 가짜 모델, 실제 Codex 0.180.0 | `Esc`에 `Interrupt`, 정상 종료에 `Stop`. `GIT_AUTHOR_NAME`·`GIT_COMMITTER_NAME`이 셸 명령에 전달된다 |
+| GPG 서명 때의 커미터 이름 | 실제 git, 가짜 gpg | `user.signingkey`가 없으면 git이 커미터 이름과 email로 키를 찾는다 |
+| 중간에 실패한 `orai setup --restore` | 임시 프로젝트, 빌드한 바이너리 | 새 실행의 시각을 알리고, 그 시각으로 되돌리면 파일이 돌아온다 |
+
+미검증: 실제 Codex·Claude 역할 세션의 `job wait`·끊긴 턴 표시·커밋 이름, GitHub 웹에 보이는 이름, 실제 GPG 키 서명(#178), 원격 제어, Linux에서 빌드한 바이너리.
 
 ### 2026-12-27, 0.17.0 (macOS)
 
