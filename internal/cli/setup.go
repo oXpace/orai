@@ -365,6 +365,9 @@ func runBackups(o options, stdout io.Writer) (int, error) {
 	}
 	if err != nil {
 		backup.Print(stdout, steps, dry)
+		if stamp != "" {
+			fmt.Fprintf(stdout, "Stopped halfway. What was there before is kept as %s (orai setup --restore %s undoes this).\n", stamp, stamp)
+		}
 		return 1, err
 	}
 	backup.Print(stdout, steps, dry)

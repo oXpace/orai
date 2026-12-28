@@ -303,7 +303,7 @@ orai setup --help                 # 옵션과 예시
 
 **엔진 바꾸기.** 대화형 setup의 엔진 질문에서 바꾸고 "이 컴퓨터만"(`orai.local.toml`, 기본) 또는 "프로젝트 전체"(`orai.toml`)를 고른다. 고른 파일의 `[integrations.shelf]`에 `engine` 한 줄만 쓴다. QMD로 바꾸면 같은 실행의 shelf 단계가 색인과 서버를 준비하고, 내장 검색으로 바꾸면 이 프로젝트의 QMD 서버를 멈춘다. 색인(`.orai/shelf`)은 남겨 두며, 쓰지 않는 색인은 다음 setup이 흔적으로 묻는다.
 
-**되돌리기.** setup이 무언가를 바꾼 실행은 모두 `.orai/backups/<시각>/`에 원본과 `manifest.json`을 남긴다. `orai setup --backups`가 실행 목록(시각, 바뀐 경로, 되돌릴 수 있는지)을, `orai setup --restore <시각>`이 그 실행을 거꾸로 되돌린다(`--dry-run`이면 계획만). 되돌리기 직전 상태도 새 실행으로 남아 되돌리기를 다시 되돌릴 수 있다. setup 뒤에 고친 파일과 자리가 바뀐 항목은 건너뛰고 알리며 종료 코드 1이다. 서버 정지 같은 명령은 되돌리지 않는다. Orai 고정을 되돌린 뒤에는 `mise install`이 필요할 수 있다. 0.9 이전 백업 폴더는 기록이 없어 목록에 "not restorable"과 폴더 경로로 나오고, 손으로 복사해 되돌린다. 사용자 폴더 항목의 백업도 이 프로젝트의 `.orai/backups/`에 있으므로 그 프로젝트를 지우면 되돌릴 수 없다. 오래된 백업은 자동으로 지우지 않는다.
+**되돌리기.** setup이 무언가를 바꾼 실행은 모두 `.orai/backups/<시각>/`에 원본과 `manifest.json`을 남긴다. `orai setup --backups`가 실행 목록(시각, 바뀐 경로, 되돌릴 수 있는지)을, `orai setup --restore <시각>`이 그 실행을 거꾸로 되돌린다(`--dry-run`이면 계획만). 되돌리기 직전 상태도 새 실행으로 남아 되돌리기를 다시 되돌릴 수 있다. 중간에 실패하면 그때까지 되돌린 것도 같은 방식으로 남고, 출력에 그 시각이 나온다. setup 뒤에 고친 파일과 자리가 바뀐 항목은 건너뛰고 알리며 종료 코드 1이다. 서버 정지 같은 명령은 되돌리지 않는다. Orai 고정을 되돌린 뒤에는 `mise install`이 필요할 수 있다. 0.9 이전 백업 폴더는 기록이 없어 목록에 "not restorable"과 폴더 경로로 나오고, 손으로 복사해 되돌린다. 사용자 폴더 항목의 백업도 이 프로젝트의 `.orai/backups/`에 있으므로 그 프로젝트를 지우면 되돌릴 수 없다. 오래된 백업은 자동으로 지우지 않는다.
 
 **역할 정하기.** `--role 이름=provider[:작업폴더]`를 역할마다 붙인다. provider는 `codex` 또는 `claude`다.
 
@@ -340,7 +340,7 @@ setup의 반대다. Orai 스킬과 Claude 링크, AGENTS.md·`.gitignore`·`.git
 - **역할 세션**: `orai <역할>`은 `MISE_ENV`를 호출 셸의 목록(역할 이름은 뺀다)과 역할 이름으로 다시 쓰고, 작업 폴더에서 `mise env --json`의 값을 provider 환경에 넣는다. Claude 역할은 SessionStart hook이 `$CLAUDE_ENV_FILE`에 `eval "$(mise hook-env -s bash)"`를 적어 Bash 도구가 cd를 따라 같은 값을 받는다. Codex는 provider 환경을 셸 명령에 넘긴다.
 - **프로젝트 폴더를 쓰는 역할**(`worktree = "."`)은 선택 파일을 두지 않는다(main의 모든 셸이 역할 값을 받게 되므로). 역할 세션에서만 받는다.
 - **신원 변수**: `ORAI_*`·`AM_*`·`AMQ_*`는 Orai가 실행마다 넣는다. 역할 환경 파일에 두면 doctor가 알리고, Orai 값이 이긴다.
-- **git 이름**: 역할 세션의 커밋은 작성자와 커미터 이름이 `<이름> (<역할>)`로 남는다. email은 그대로라 GitHub 계정 연결이 유지된다. 다른 이름을 쓰려면 `mise.<역할>.toml`에 `GIT_AUTHOR_NAME`·`GIT_COMMITTER_NAME`을 둔다. 커밋이나 태그를 항상 GPG로 서명하면서 `user.signingkey`가 없으면 git이 커미터 이름으로 키를 찾으므로 작성자 이름만 바꾼다. `git commit -S`로만 서명한다면 `user.signingkey`를 정해 둔다.
+- **git 이름**: 역할 세션의 커밋은 작성자와 커미터 이름이 `<이름> (<역할>)`로 남는다. email은 그대로라 GitHub 계정 연결이 유지된다. 다른 이름을 쓰려면 `mise.<역할>.toml`에 `GIT_AUTHOR_NAME`·`GIT_COMMITTER_NAME`을 둔다. 프로젝트의 `mise.toml`이나 사용자 mise 설정이 이 변수를 정해도 그 값이 이기므로 역할이 붙지 않는다. 커밋이나 태그를 항상 GPG로 서명하면서 `user.signingkey`가 없으면 git이 커미터 이름으로 키를 찾으므로 작성자 이름만 바꾼다. `git commit -S`로만 서명한다면 `user.signingkey`를 정해 둔다.
 - **신뢰**: main checkout에서 `mise trust` 한 번이면 같은 저장소의 worktree도 신뢰된다. 신뢰가 없거나 `MISE_PARANOID`면 mise가 멈추므로, 역할은 경고와 함께 시작하고 `orai doctor`의 `role.<역할>.env`가 고칠 명령을 보인다. Orai가 부르는 mise에는 `MISE_YES`를 넘기지 않는다(대신 신뢰하지 않는다).
 - **겹침**: 같은 이름의 환경은 사용자 설정(`~/.config/mise/config.<역할>.toml`), 시스템 설정, 프로젝트 위 폴더의 `mise.<역할>.toml`에서도 읽힌다. 역할 이름이 플랫폼 이름(`macos`, `linux-arm64` 등)이면 mise의 플랫폼 파일과 섞인다. doctor는 막지 않고 알리기만 한다.
 - **이름 바꾸기·지우기**: `orai role rename`은 `mise.<옛 이름>.toml`·`.local.toml`을 새 이름으로 옮기고, `orai role remove`는 보관한다. 선택 파일은 다음 `orai setup`이 맞춘다.
@@ -994,6 +994,7 @@ mise run check           # gofmt + go vet + test
 mise run test            # race 검사기, 빌드한 바이너리를 checkout 밖에서 실행하는 종단 테스트 포함
                          # (AMQ가 설치돼 있으면 메일함 양방향 호환 테스트도 실행)
 mise run compat          # 호환성 검증: 실제 AMQ 최신판과 메일함 양방향 호환 (internal/mail을 바꾸면 PR 전에)
+mise run vuln            # 알려진 취약점 검사 (govulncheck, Release 게시 전에 자동으로 돈다)
 mise run dist 0.0.0-ci   # 릴리스 압축 3개와 SHA256SUMS (CI는 check와 이것을 실행)
 ```
 

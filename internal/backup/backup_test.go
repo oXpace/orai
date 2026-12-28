@@ -183,3 +183,154 @@ func TestListShowsOldBackupsAsNotRestorable(t *testing.T) {
 		t.Fatal("restored a run without a record")
 	}
 }
+
+// A restore that stops halfway keeps the record of what it had already undone, so that
+// part can be brought back.
+func TestARestoreThatFailsHalfwayCanBeUndone(t *testing.T) {
+	root := t.TempDir()
+	stamp := change(t, root)
+	// The original of kept.md became a folder: it is undone after new.md, and fails.
+	original := filepath.Join(Dir(root), stamp, "kept.md")
+	if err := os.Remove(original); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(original, "x"), "")
+	steps, next, err := Restore(root, stamp, "test", false)
+	if err == nil || next == "" || len(steps) != 2 || !steps[1].Done {
+		t.Fatalf("steps %+v kept %q err %v", steps, next, err)
+	}
+	if read(t, filepath.Join(root, "kept.md")) != "by setup\n" {
+		t.Fatal("the file whose restore failed was changed")
+	}
+	if _, err := os.Stat(filepath.Join(root, "new.md")); !os.IsNotExist(err) {
+		t.Fatal("new.md was not undone before the failure")
+	}
+	if _, _, err := Restore(root, next, "test", false); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, filepath.Join(root, "new.md")) != "made\n" {
+		t.Fatal("new.md did not come back")
+	}
+	// Now new.md is there again but edited, so nothing is undone before the failure.
+	write(t, filepath.Join(root, "new.md"), "edited by hand\n")
+	before, _ := List(root)
+	if _, next, err := Restore(root, stamp, "test", false); err == nil || next != "" {
+		t.Fatalf("kept %q err %v", next, err)
+	}
+	if after, _ := List(root); len(after) != len(before) {
+		t.Fatalf("a restore that undid nothing left a backup: %+v", after)
+	}
+}
+
+// Scenario: 그 뒤에 고친 파일 (만든 파일, 옮긴 파일의 자리, 지워진 백업)
+func TestRestoreLeavesWhatItCannotUndoSafely(t *testing.T) {
+	root := t.TempDir()
+	moved, made, gone := filepath.Join(root, "moved.md"), filepath.Join(root, "made.md"), filepath.Join(root, "gone.md")
+	write(t, moved, "mine\n")
+	write(t, gone, "mine\n")
+	run := New(root, "test")
+	for _, path := range []string{moved, gone} {
+		if err := run.Move(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, made, "made\n")
+	if err := run.Created(made, []byte("made\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Close(); err != nil {
+		t.Fatal(err)
+	}
+	write(t, made, "edited by hand\n")
+	write(t, moved, "a new one\n")
+	if err := os.Remove(filepath.Join(run.Folder, "gone.md")); err != nil {
+		t.Fatal(err)
+	}
+	steps, next, err := Restore(root, run.Stamp, "test", false)
+	if err != nil || next != "" || !Skipped(steps) {
+		t.Fatalf("%+v %q %v", steps, next, err)
+	}
+	for i, want := range []string{"changed since setup left it", "the moved item is no longer in the backup", "something else is in its place"} {
+		if steps[i].Done || steps[i].Reason != want {
+			t.Errorf("step %d: %+v, want %q", i, steps[i], want)
+		}
+	}
+	if read(t, made) != "edited by hand\n" || read(t, moved) != "a new one\n" {
+		t.Fatal("a skipped file was changed")
+	}
+	if runs, _ := List(root); len(runs) != 1 {
+		t.Fatalf("a restore that changed nothing left a backup: %+v", runs)
+	}
+}
+
+func TestUndoPutsBackAStepThatFailedHalfway(t *testing.T) {
+	root := t.TempDir()
+	before, script, moved := filepath.Join(root, "before.md"), filepath.Join(root, "run.sh"), filepath.Join(root, "moved.md")
+	write(t, script, "original\n")
+	if err := os.Chmod(script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, moved, "mine\n")
+	run := New(root, "test")
+	write(t, before, "earlier step\n")
+	if err := run.Created(before, []byte("earlier step\n")); err != nil {
+		t.Fatal(err)
+	}
+	mark := run.Mark()
+	saved, err := run.Save(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, script, "half done\n")
+	if err := run.Changed(script, OpEdit, saved, []byte("half done\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Move(moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Undo(mark); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, script) != "original\n" || read(t, moved) != "mine\n" || read(t, before) != "earlier step\n" || run.Mark() != mark {
+		t.Fatalf("undo left %+v", run.Manifest.Entries)
+	}
+	if info, err := os.Stat(script); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("mode %v %v", info.Mode(), err)
+	}
+}
+
+func TestRestoreRemovesOnlyACleanWorktree(t *testing.T) {
+	root := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := gitOut(root, append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...); err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "first")
+	run := New(root, "test")
+	for _, name := range []string{"clean", "dirty"} {
+		path := filepath.Join(root, ".worktrees", name)
+		git("worktree", "add", "-q", "-b", name, path)
+		if err := run.Worktree(path, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := run.Close(); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(root, ".worktrees", "dirty", "work.md")
+	write(t, work, "not committed\n")
+	steps, _, err := Restore(root, run.Stamp, "test", false)
+	if err != nil || len(steps) != 2 || steps[0].Done || !steps[1].Done {
+		t.Fatalf("%+v %v", steps, err)
+	}
+	if read(t, work) != "not committed\n" {
+		t.Fatal("work was lost")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".worktrees", "clean")); !os.IsNotExist(err) {
+		t.Fatal("the clean worktree is still there")
+	}
+	git("rev-parse", "--verify", "-q", "refs/heads/clean") // the branch stays
+}

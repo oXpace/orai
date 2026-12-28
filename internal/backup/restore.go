@@ -29,8 +29,8 @@ type Step struct {
 // kept as a new run (restore_of: stamp), so a restore can itself be restored. An entry
 // whose item changed since setup left it, or whose place is taken, is skipped; a command
 // is never undone. dry reports the plan and changes nothing. The new run's stamp is ""
-// when nothing changed.
-func Restore(root, stamp, version string, dry bool) ([]Step, string, error) {
+// when nothing changed; with an error it holds what was undone before the failure.
+func Restore(root, stamp, version string, dry bool) (steps []Step, kept string, err error) {
 	folder := filepath.Join(Dir(root), stamp)
 	if info, err := os.Stat(folder); stamp == "" || filepath.Base(stamp) != stamp || err != nil || !info.IsDir() {
 		return nil, "", &UnknownRun{stamp}
@@ -44,7 +44,11 @@ func Restore(root, stamp, version string, dry bool) ([]Step, string, error) {
 	}
 	next := New(root, version)
 	next.Manifest.RestoreOf = stamp
-	var steps []Step
+	defer func() {
+		if err != nil && next.Close() == nil && len(next.Manifest.Entries) > 0 {
+			kept = next.Stamp
+		}
+	}()
 	for i := len(m.Entries) - 1; i >= 0; i-- {
 		e := m.Entries[i]
 		step := Step{Entry: e}
@@ -112,6 +116,7 @@ func Restore(root, stamp, version string, dry bool) ([]Step, string, error) {
 					return steps, "", err
 				}
 				if err := copyItem(original, path); err != nil {
+					os.RemoveAll(path) // nothing was here before
 					return steps, "", err
 				}
 				sum, err := Tree(path)

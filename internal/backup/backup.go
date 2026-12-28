@@ -411,8 +411,13 @@ func (r *Run) Undo(mark int) error {
 			keep(os.RemoveAll(path))
 		case OpUpdate, OpEdit:
 			if e.Backup != "" {
+				before, _ := os.Lstat(path)
 				os.Remove(path)
 				keep(copyItem(filepath.Join(r.Folder, filepath.FromSlash(e.Backup)), path))
+				// The kept copy is private (0600); the file keeps the mode it has.
+				if after, _ := os.Lstat(path); before != nil && after != nil && before.Mode().IsRegular() && after.Mode().IsRegular() {
+					keep(os.Chmod(path, before.Mode().Perm()))
+				}
 			}
 		case OpMove:
 			keep(moveItem(filepath.Join(r.Folder, filepath.FromSlash(e.Backup)), path))

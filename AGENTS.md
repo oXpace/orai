@@ -22,6 +22,7 @@
 | 테스트 | `mise run test` (race 검사기, 빌드한 바이너리의 종단 테스트 포함) |
 | 정적 검사와 테스트 | `mise run check` |
 | 호환성 검증 | `mise run compat` (지금은 실제 AMQ와의 메일함 호환을 확인한다. `amq`는 mise가 이 task에만 설치한다) |
+| 알려진 취약점 | `mise run vuln` (govulncheck. Orai가 부르는 코드에 걸린 것만 실패한다. Release 게시 전에 돌고 CI에는 없다) |
 | 빌드 | `mise run build` → `dist/orai` |
 | 릴리스 압축 빌드 | `mise run dist X.Y.Z` → `dist/*.tar.gz`, `dist/SHA256SUMS` (CI는 `check`와 이것을 실행한다) |
 | 생성 문서 | `mise run gen` (명령 표 → `docs/cli.md`) |
