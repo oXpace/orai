@@ -120,8 +120,8 @@
 
 | 항목 | 날짜 / Codex 버전 | 결과 요약 | 비고 |
 |---|---|---|---|
-| 실험 1 (축 A: 공용 daemon + 대화 ID) | 미실행 | | |
-| 실험 2 (축 B: 전용 `app-server --listen` + `--remote`) | 미실행 | | |
-| 실험 3 (JSON-RPC 이벤트·주입) | 미실행 | | |
+| 실험 1 (축 A: 공용 daemon + 대화 ID) | 2026-12-27 / Codex 0.180.0 | 탈락. `/clear` 뒤 역할 환경이 사라진다 | 클라우드 Linux, 가짜 모델. [결과](codex-daemon-spike-results.md) |
+| 실험 2 (축 B: 전용 `app-server --listen` + `--remote`) | 2026-12-27 / Codex 0.180.0 | 통과. 서브에이전트는 보지 않았다 | 클라우드 Linux, 가짜 모델. [결과](codex-daemon-spike-results.md) |
+| 실험 3 (JSON-RPC 이벤트·주입) | 2026-12-27 / Codex 0.180.0 | 일부 확인. 스레드 시작·`/clear` 이벤트는 확인, 중단 이벤트·주입은 보지 않았다 | [결과](codex-daemon-spike-results.md) |
 | 실험 4 (`remote-control`·writer lock) | 미실행 | | |
-| 실험 5 (3자 비교, Go / No-Go 최종 판정) | 미실행 | | |
+| 실험 5 (3자 비교, Go / No-Go 최종 판정) | 2026-12-28 (사용자 결정) | 0.18.0은 `--no-daemon`을 유지한다. 원격 제어 실험(실험 4) 뒤 다음 버전에서 정한다 | [결과](codex-daemon-spike-results.md) |
