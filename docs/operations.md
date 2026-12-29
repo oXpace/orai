@@ -910,7 +910,7 @@ openspec list                                # 진행 중인 변경
 openspec validate --specs                    # 본 스펙 검증 (`orai doctor --deep`도 실행한다)
 ```
 
-- **규칙 두는 곳**: 프로젝트 규칙은 `openspec/config.yaml`의 `context`, `rules`(산출물별), `operations`(apply·archive 안내)에 둔다.
+- **규칙 두는 곳**: 프로젝트 규칙은 `openspec/config.yaml`의 `context`, `rules`(산출물별), `operations`(apply·archive 안내)에 둔다. 새 프로젝트의 시작값에는 proposal(하는 것과 하지 않는 것), design(있던 동작을 바꿀 때 쓰는 곳과 유지·변경·제거), tasks(따로 판정할 수 있는 항목) 규칙이 들어 있다. `orai setup`은 이미 있는 규칙을 바꾸지 않으므로 필요하면 직접 옮긴다.
 - **lifecycle**: `orai setup`은 `config.yaml`의 `# orai:begin`~`# orai:end` 블록에 동작 두 개를 둔다. OpenSpec이 이 블록 안에 쓴 설정(`skillsScope`, `githubCopilot` 등)은 setup과 `setup --uninstall`이 블록 뒤로 옮겨 남긴다. `orai-report`는 구현이 끝나면(`change.apply.completed`, `auto`) Orai 역할 세션일 때만 받은 todo에 완료를 보고하게 한다. `orai-docs`는 보관하기 전에(`change.archive.before`, `auto`) `orai doctor`의 `docs.stale`이 이름 댄 문서를 이 change에서 고치게 한다(아래 "문서 낡음"). OpenSpec은 최상위 `lifecycle:`을 하나만 읽으므로, 파일에 자기 `lifecycle:`이 있으면 Orai는 블록을 더하지 않는다. 그때는 아래를 그 `actions`·`triggers`에 옮겨 적는다(`openspec lifecycle actions`로 확인).
 
 ```yaml
