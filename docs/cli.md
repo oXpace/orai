@@ -596,7 +596,9 @@ documents that describe code (orai.toml only):
   Each key is a git path pattern from the project folder, each value the documents
   that describe what it matches. `orai doctor` (docs.stale) names a document whose
   paths changed, in commits or uncommitted, since the document last did. It is advice
-  only and clears once the document is committed again.
+  only. It clears once the document is committed again, or once a commit message ends
+  with a line that says it was read and needs no correction:
+      git commit --trailer 'Docs-Checked: docs/operations.md'
 
 examples:
   orai setup --role lead=codex --role dev=claude --role reviewer=claude
@@ -739,8 +741,11 @@ openspec.schema and openspec.lifecycle appear when openspec/config.yaml names a 
 of its own or links presets: a schema OpenSpec cannot find, presets it cannot read,
 and changes that Orai's lifecycle actions do not reach. --deep also validates
 openspec/schemas.
-docs.stale names documents whose [docs.owners] paths changed after they did (git
-history and uncommitted changes); it never changes the exit code.
+docs.stale names documents whose [docs.owners] paths changed after they were last
+updated or checked (git history and uncommitted changes), patterns that match no file,
+and documents it cannot compare; it never changes the exit code. A document that needs
+no correction is recorded as checked by a `Docs-Checked: <document>` line in the last
+paragraph of a commit message.
 
 What --deep verifies is set in orai.toml:
   [integrations.shelf.smoke]      lex / vec: two queries; expect: the document

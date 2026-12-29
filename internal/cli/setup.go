@@ -143,7 +143,9 @@ documents that describe code (orai.toml only):
   Each key is a git path pattern from the project folder, each value the documents
   that describe what it matches. ` + "`orai doctor`" + ` (docs.stale) names a document whose
   paths changed, in commits or uncommitted, since the document last did. It is advice
-  only and clears once the document is committed again.
+  only. It clears once the document is committed again, or once a commit message ends
+  with a line that says it was read and needs no correction:
+      git commit --trailer 'Docs-Checked: docs/operations.md'
 
 examples:
   orai setup --role lead=codex --role dev=claude --role reviewer=claude
