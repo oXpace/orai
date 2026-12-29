@@ -11,8 +11,10 @@ lifecycle:
       title: 소유 문서 갱신 확인
       description: 보관하기 전에 바뀐 경로를 설명하는 문서가 따라 갱신됐는지 본다
       instructions: |
-        `orai doctor --json`에서 component가 `docs.stale`인 항목을 본다. 없거나 `detail.stale`이 비었으면 넘어간다.
-        나온 문서마다 이 change가 바꾼 동작을 설명하는 문장을 찾아 이 change에서 고친다. 고칠 문장이 없으면 그대로 둔다. 사용자에게 묻지 않는다.
+        `orai doctor --json`에서 component가 `docs.stale`인 항목의 `detail`을 본다. 항목이나 `detail`이 없으면 넘어간다.
+        `stale`: 문서마다 이 change가 바꾼 동작을 설명하는 문장을 찾아 이 change에서 고친다.
+        고칠 문장이 없으면 커밋 메시지의 마지막 문단에 `Docs-Checked: <문서>`를 남긴다(`git commit --trailer`, 문서마다 한 줄).
+        `unmatched`·`unchecked`: `orai.toml`의 `[docs.owners]`에서 틀린 경로를 고친다. 사용자에게 묻지 않는다.
   triggers:
     - on: change.apply.completed
       action: orai-report

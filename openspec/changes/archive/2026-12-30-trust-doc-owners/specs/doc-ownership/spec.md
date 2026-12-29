@@ -1,0 +1,73 @@
+## MODIFIED Requirements
+
+### Requirement: 경로를 설명하는 문서가 낡았을 수 있음을 알린다
+`orai.toml`의 `[docs.owners]`가 경로 패턴마다 문서를 적으면, doctor는 `docs.stale`로 문서의 마지막 커밋이나 확인 기록 이후 그 경로를 바꾼 커밋이나 커밋하지 않은 변경이 있는 문서를 알려야 한다(SHALL). 비교는 커밋 조상 관계로 하고, 브랜치를 합친 merge 커밋은 문서 갱신으로도 경로 변경으로도 세지 않으며, 문서 자신에 커밋하지 않은 수정이 있으면 알리지 않는다. 이 항목은 종료 코드를 바꾸지 않아야 한다(MUST). 문서를 고치지 않는다.
+
+#### Scenario: 경로가 문서보다 나중에 바뀌었다
+- **GIVEN** `"src/cli/**" = ["docs/cli.md"]`이고 문서를 커밋한 뒤 `src/cli/`를 바꾼 커밋이 둘 있다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** `docs.stale`이 healthy로 `docs/cli.md`와 커밋 2개를 알리고 종료 코드는 그대로다
+
+#### Scenario: 한 커밋이 경로와 문서를 함께 바꿨다
+- **GIVEN** 마지막 커밋이 `src/cli/`와 `docs/cli.md`를 함께 바꿨다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** 낡은 문서가 없다
+
+#### Scenario: 커밋하지 않은 변경
+- **GIVEN** `src/cli/`에 커밋하지 않은 파일이 있다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** 문서를 알린다. `docs/cli.md`도 수정 중이면 알리지 않는다
+
+#### Scenario: 비교할 수 없다
+- **GIVEN** 저장소가 아니거나 얕은 clone이다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** `docs.stale`은 not-checked이고 이유를 적는다
+
+#### Scenario: 양쪽에서 문서를 고친 브랜치를 합쳤다
+- **GIVEN** 두 브랜치가 문서를 각각 고쳤고, 한 브랜치는 그 뒤에 `src/cli/`를 한 번 더 바꿨다
+- **WHEN** 두 브랜치를 합치고 `orai doctor`를 실행한다
+- **THEN** `docs/cli.md`와 커밋 1개를 알린다
+
+#### Scenario: 표가 없다
+- **GIVEN** `orai.toml`에 `[docs.owners]`가 없다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** `docs.stale`은 not-checked이고 표를 적는 법을 안내한다
+
+## ADDED Requirements
+
+### Requirement: 틀린 대응표를 정상으로 답하지 않는다
+맞는 파일이 없는 패턴, 없는 문서, 커밋되지 않은 문서가 표에 있으면 `docs.stale`은 그 이름과 이유를 적은 not-checked여야 하고(MUST), 다음 단계에도 이름을 보여야 한다(SHALL). 나머지 문서는 비교해 함께 알려야 한다(SHALL). 종료 코드는 바꾸지 않는다(MUST NOT).
+
+#### Scenario: 패턴에 맞는 파일이 없다
+- **GIVEN** `"src/gone/**" = ["docs/cli.md"]`이고 `src/gone/`에 파일이 없다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** `docs.stale`이 not-checked로 `src/gone/**`을 이름 대고 종료 코드는 그대로다
+
+#### Scenario: 문서를 옮겼거나 지웠다
+- **GIVEN** 표의 `docs/cli.md`를 `git mv`로 옮겨 커밋했거나, 커밋하지 않고 지웠다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** `docs.stale`이 not-checked로 `docs/cli.md`가 없다고 알린다
+
+#### Scenario: 문서 하나를 비교할 수 없다
+- **GIVEN** 표에 커밋되지 않은 문서 하나와, 경로가 나중에 바뀐 `docs/cli.md`가 있다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** 비교하지 못한 문서와 낡았을 수 있는 `docs/cli.md`를 모두 알린다
+
+### Requirement: 고칠 것이 없는 문서의 확인을 커밋에 기록한다
+커밋 메시지의 git trailer `Docs-Checked: <문서>`(여러 줄 가능)는 그 커밋까지의 변경에 대해 문서를 확인한 것으로 봐야 한다(SHALL). 기록 커밋과 문서 커밋이 서로 조상이 아니면 각자의 이력에 든 변경만 덮는다. trailer가 아닌 본문의 같은 줄과 커밋하지 않은 변경은 덮지 않아야 한다(MUST NOT). Orai는 확인 기록을 만들지 않는다.
+
+#### Scenario: 고칠 것이 없었다
+- **GIVEN** `src/cli/`를 바꾼 뒤 `Docs-Checked: docs/cli.md`가 있는 커밋을 남겼다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** `docs/cli.md`를 알리지 않는다
+- **AND** 그 뒤 `src/cli/`를 바꾼 커밋이 생기면 그 커밋만 센다
+
+#### Scenario: 기록과 문서 커밋이 다른 브랜치에 있다
+- **GIVEN** 한 브랜치는 경로를 바꾸며 확인을 기록했고, 다른 브랜치는 경로와 문서를 함께 바꿨다
+- **WHEN** 두 브랜치를 합친다
+- **THEN** 문서를 알리지 않는다. 기록도 문서 갱신도 없는 세 번째 브랜치를 합치면 그 커밋만 센다
+
+#### Scenario: 마지막 문단이 아니다
+- **GIVEN** `Docs-Checked: docs/cli.md` 뒤에 빈 줄과 다른 trailer 문단이 있다
+- **WHEN** `orai doctor`를 실행한다
+- **THEN** 기록으로 보지 않는다

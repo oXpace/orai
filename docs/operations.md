@@ -49,6 +49,13 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise use github:oXpace/orai@<이전 번호>`와 `orai setup`. `mise upgrade`는 이전 버전을 24시간 남겨 두므로 바로 돌아간다. 문제가 풀리면 `mise use github:oXpace/orai`로 다시 latest를 따른다.
 
+### 0.19.0 → 0.20.0
+
+| 대상 | 해야 할 일 |
+|---|---|
+| `[docs.owners]`를 쓰는 프로젝트 | `orai doctor`의 `docs.stale`이 not-checked로 바뀌면 이름 댄 패턴이나 문서를 `orai.toml`에서 고친다. 전에는 틀린 표도 정상으로 보였다. 종료 코드는 그대로다 |
+| `openspec/config.yaml`에 자기 `lifecycle:`이 있거나 Orai 동작을 preset으로 옮긴 프로젝트 | 아래 "OpenSpec" 절의 `orai-docs`를 다시 옮겨 적는다(`Docs-Checked` 안내가 더해졌다). Orai 블록을 쓰는 프로젝트는 `orai setup`이 고친다 |
+
 ### 0.18.0 → 0.19.0
 
 | 대상 | 해야 할 일 |
@@ -748,12 +755,23 @@ smoke_symbol = "ValidateSaved"                  # 색인에 반드시 있어야 
 
 **낡은 지침(`guidance`).** AGENTS.md의 Orai 블록, 스킬 파일이 실행 중인 Orai가 만들 내용과 다르거나, 역할 지침에 이전 버전의 Orai 블록이 남아 있으면 degraded이고 그 파일을 알린다. Orai를 올린 뒤나 생성 파일을 손으로 고쳤을 때 나온다. `orai setup`이 그 파일과 블록만 다시 쓰고 원본을 `.orai/backups/`에 남긴다.
 
-**문서 낡음(`docs.stale`).** `orai.toml`의 `[docs.owners]`가 경로 패턴(git glob, 프로젝트 폴더 기준)마다 그것을 설명하는 문서를 적는다. doctor는 문서마다 마지막으로 커밋된 뒤 그 경로를 바꾼 커밋 수와 커밋하지 않은 변경을 보고, 있으면 Optional에 문서와 경로를 보인다. 문서 자신에 커밋하지 않은 수정이 있으면 고치는 중으로 보고 알리지 않는다. 참고용이라 종료 코드를 바꾸지 않고, 문서를 다시 커밋하면 사라진다. 저장소가 아니거나 얕은 clone이거나 문서가 커밋되지 않았으면 not-checked다. 표가 없으면 not-checked와 함께 적는 법을 알린다. 표의 형식은 `orai setup --help`의 "documents that describe code"에 있고, 이 저장소의 `orai.toml`이 예다. GitHub CODEOWNERS가 경로 패턴으로 검토자를 정하는 것과 같은 모양이며, 사람 대신 문서를 가리킨다.
+**문서 낡음(`docs.stale`).** `orai.toml`의 `[docs.owners]`가 경로 패턴(git glob, 프로젝트 폴더 기준)마다 그것을 설명하는 문서를 적는다. doctor는 문서마다 마지막으로 커밋된 뒤 그 경로를 바꾼 커밋 수와 커밋하지 않은 변경을 보고, 있으면 Optional에 문서와 경로를 보인다. 문서 자신에 커밋하지 않은 수정이 있으면 고치는 중으로 보고 알리지 않는다. 참고용이라 종료 코드를 바꾸지 않고, 문서를 다시 커밋하거나 확인을 기록하면 사라진다. 맞는 파일이 없는 패턴, 없거나 커밋되지 않은 문서는 not-checked로 이름을 보이고 나머지는 비교한다. 저장소가 아니거나 얕은 clone이면 전체가 not-checked다. 표가 없으면 not-checked와 함께 적는 법을 알린다. 표의 형식은 `orai setup --help`의 "documents that describe code"에 있고, 이 저장소의 `orai.toml`이 예다. GitHub CODEOWNERS가 경로 패턴으로 검토자를 정하는 것과 같은 모양이며, 사람 대신 문서를 가리킨다.
 
 ```toml
 [docs.owners]
 "internal/cli/**" = ["docs/operations.md", "README.md"]
 ```
+
+문서를 읽어 보니 고칠 것이 없으면 커밋 메시지에 `Docs-Checked: <문서>`를 남긴다. 그 커밋까지의 변경은 확인한 것으로 본다. 문서마다 한 줄이다.
+
+```sh
+git commit --trailer 'Docs-Checked: docs/operations.md' --trailer 'Docs-Checked: README.md'
+git commit --allow-empty -m "Check documents" --trailer 'Docs-Checked: README.md'   # 커밋할 것이 없을 때
+```
+
+- git은 메시지의 **마지막 문단**만 trailer로 읽는다. `Co-Authored-By:` 같은 줄이 있으면 빈 줄 없이 그 옆에 둔다.
+- squash merge하면서 커밋 메시지를 지우거나 줄이 마지막 문단에서 밀려나면 기록도 사라지고 문서가 다시 나온다. 합친 커밋의 메시지 끝에 다시 적는다.
+- 브랜치를 합친 merge 커밋은 문서 갱신으로도 코드 변경으로도 세지 않는다. 합쳐진 커밋을 각각 본다.
 
 **역할 지침 뒤처짐(`guide.<역할>`).** 역할 지침을 worktree에서 고쳐 올렸는데 프로젝트 폴더를 갱신하지 않았으면 "is behind origin/trunk (as of the last fetch)"로 알린다(status와 세션 안내는 "origin/trunk보다 뒤처짐 (마지막 fetch 기준)"). 그 폴더를 쓰는 다른 역할을 확인한 뒤 프로젝트 폴더에서 `git pull`하면 다음 세션부터 새 지침으로 열린다. Orai는 fetch·pull을 하지 않으므로, 원격의 최신 상태를 보려면 먼저 `git fetch`한다. `orai status`의 `지침` 칸과 세션을 열 때의 안내도 같은 내용을 보인다. 프로젝트 폴더에서 고쳤으면 커밋하지 않은 수정("has uncommitted changes" → 커밋한 뒤 push)과 올리지 않은 커밋("has commits not pushed" → push)을 나눠 알린다. `orai setup`이 이전 버전의 Orai 블록을 걷어낸 것처럼 블록 안만 바뀐 것은 문제가 아니다: doctor는 Optional에 커밋할 파일만 보인다.
 
@@ -919,7 +937,7 @@ openspec validate --specs                    # 본 스펙 검증 (`orai doctor -
 ```
 
 - **규칙 두는 곳**: 프로젝트 규칙은 `openspec/config.yaml`의 `context`, `rules`(산출물별), `operations`(apply·archive 안내)에 둔다. 새 프로젝트의 시작값에는 proposal(하는 것과 하지 않는 것), design(있던 동작을 바꿀 때 쓰는 곳과 유지·변경·제거), tasks(따로 판정할 수 있는 항목) 규칙이 들어 있다. `orai setup`은 이미 있는 규칙을 바꾸지 않으므로 필요하면 직접 옮긴다.
-- **lifecycle**: `orai setup`은 `config.yaml`의 `# orai:begin`~`# orai:end` 블록에 동작 두 개를 둔다. OpenSpec이 이 블록 안에 쓴 설정(`skillsScope`, `githubCopilot` 등)은 setup과 `setup --uninstall`이 블록 뒤로 옮겨 남긴다. `orai-report`는 구현이 끝나면(`change.apply.completed`, `auto`) Orai 역할 세션일 때만 받은 todo에 완료를 보고하게 한다. `orai-docs`는 보관하기 전에(`change.archive.before`, `auto`) `orai doctor`의 `docs.stale`이 이름 댄 문서를 이 change에서 고치게 한다(아래 "문서 낡음"). OpenSpec은 최상위 `lifecycle:`을 하나만 읽으므로, 파일에 자기 `lifecycle:`이 있으면 Orai는 블록을 더하지 않는다. 그때는 아래를 그 `actions`·`triggers`에 옮겨 적는다(`openspec lifecycle actions`로 확인).
+- **lifecycle**: `orai setup`은 `config.yaml`의 `# orai:begin`~`# orai:end` 블록에 동작 두 개를 둔다. OpenSpec이 이 블록 안에 쓴 설정(`skillsScope`, `githubCopilot` 등)은 setup과 `setup --uninstall`이 블록 뒤로 옮겨 남긴다. `orai-report`는 구현이 끝나면(`change.apply.completed`, `auto`) Orai 역할 세션일 때만 받은 todo에 완료를 보고하게 한다. `orai-docs`는 보관하기 전에(`change.archive.before`, `auto`) `orai doctor`의 `docs.stale`이 이름 댄 문서를 이 change에서 고치거나 확인을 기록하게 한다(아래 "문서 낡음"). OpenSpec은 최상위 `lifecycle:`을 하나만 읽으므로, 파일에 자기 `lifecycle:`이 있으면 Orai는 블록을 더하지 않는다. 그때는 아래를 그 `actions`·`triggers`에 옮겨 적는다(`openspec lifecycle actions`로 확인).
 
 ```yaml
   actions:
@@ -934,8 +952,10 @@ openspec validate --specs                    # 본 스펙 검증 (`orai doctor -
       title: 소유 문서 갱신 확인
       description: 보관하기 전에 바뀐 경로를 설명하는 문서가 따라 갱신됐는지 본다
       instructions: |
-        `orai doctor --json`에서 component가 `docs.stale`인 항목을 본다. 없거나 `detail.stale`이 비었으면 넘어간다.
-        나온 문서마다 이 change가 바꾼 동작을 설명하는 문장을 찾아 이 change에서 고친다. 고칠 문장이 없으면 그대로 둔다. 사용자에게 묻지 않는다.
+        `orai doctor --json`에서 component가 `docs.stale`인 항목의 `detail`을 본다. 항목이나 `detail`이 없으면 넘어간다.
+        `stale`: 문서마다 이 change가 바꾼 동작을 설명하는 문장을 찾아 이 change에서 고친다.
+        고칠 문장이 없으면 커밋 메시지의 마지막 문단에 `Docs-Checked: <문서>`를 남긴다(`git commit --trailer`, 문서마다 한 줄).
+        `unmatched`·`unchecked`: `orai.toml`의 `[docs.owners]`에서 틀린 경로를 고친다. 사용자에게 묻지 않는다.
   triggers:
     - on: change.apply.completed
       action: orai-report

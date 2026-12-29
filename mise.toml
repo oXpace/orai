@@ -89,8 +89,7 @@ grep -q "^| $v:" README.md && ok "README status row" || bad "README.md has no st
 grep -q "$v)" docs/release.md && ok "docs/release.md stage table" || bad "docs/release.md stage 1 does not list $v"
 grep -q "→ $v" docs/operations.md && ok "docs/operations.md migration section" || echo "! docs/operations.md has no '### ... → $v' section: right only when upgrading leaves the user nothing to do"
 grep -q "$v" docs/history.md && ok "docs/history.md" || bad "docs/history.md does not mention $v"
-stale=$(go run ./cmd/orai doctor --json 2>/dev/null | grep -A2 '"component": "docs.stale"' | grep -c 'may be out of date')
-[ "$stale" = 0 ] && ok "docs.stale" || echo "! docs.stale names documents: orai doctor (advice)"
+go run ./cmd/orai doctor --json 2>/dev/null | grep -A2 '"component": "docs.stale"' | grep -q 'were updated or checked after their paths changed' && ok "docs.stale" || echo "! docs.stale names documents or could not compare them: orai doctor (advice)"
 exit $fail
 '''
 

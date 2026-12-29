@@ -53,13 +53,22 @@ func repo(t *testing.T) string {
 
 var owners = map[string][]string{"src/cli/**": {"docs/cli.md"}}
 
+// staleIn is what Find reports in a table it can compare as a whole.
+func staleIn(t *testing.T, root string, owners map[string][]string) []Stale {
+	t.Helper()
+	r, err := Find(root, owners)
+	if err != nil || len(r.Unmatched) != 0 || len(r.Unchecked) != 0 {
+		t.Fatalf("report=%+v err=%v", r, err)
+	}
+	return r.Stale
+}
+
 func TestNothingChangedIsCurrent(t *testing.T) {
 	root := repo(t)
 	write(t, root, "src/other.go", "v2\n")
 	commit(t, root, "other")
-	stale, err := Find(root, owners)
-	if err != nil || len(stale) != 0 {
-		t.Fatalf("stale=%v err=%v", stale, err)
+	if stale := staleIn(t, root, owners); len(stale) != 0 {
+		t.Fatalf("stale=%v", stale)
 	}
 }
 
@@ -69,15 +78,15 @@ func TestPathsCommittedAfterTheDocument(t *testing.T) {
 	commit(t, root, "cli")
 	write(t, root, "src/cli/main.go", "v3\n")
 	commit(t, root, "cli again")
-	stale, err := Find(root, owners)
-	if err != nil || len(stale) != 1 || stale[0].Doc != "docs/cli.md" || stale[0].Commits != 2 || stale[0].Uncommitted {
-		t.Fatalf("stale=%+v err=%v", stale, err)
+	stale := staleIn(t, root, owners)
+	if len(stale) != 1 || stale[0].Doc != "docs/cli.md" || stale[0].Commits != 2 || stale[0].Uncommitted {
+		t.Fatalf("stale=%+v", stale)
 	}
 	// One commit that changes both clears it.
 	write(t, root, "src/cli/main.go", "v4\n")
 	write(t, root, "docs/cli.md", "v2\n")
 	commit(t, root, "both")
-	if stale, _ := Find(root, owners); len(stale) != 0 {
+	if stale := staleIn(t, root, owners); len(stale) != 0 {
 		t.Fatalf("stale after updating the document: %+v", stale)
 	}
 }
@@ -85,12 +94,12 @@ func TestPathsCommittedAfterTheDocument(t *testing.T) {
 func TestUncommittedChangesCountUnlessTheDocumentHasThemToo(t *testing.T) {
 	root := repo(t)
 	write(t, root, "src/cli/new.go", "new\n")
-	stale, err := Find(root, owners)
-	if err != nil || len(stale) != 1 || !stale[0].Uncommitted || stale[0].Commits != 0 {
-		t.Fatalf("stale=%+v err=%v", stale, err)
+	stale := staleIn(t, root, owners)
+	if len(stale) != 1 || !stale[0].Uncommitted || stale[0].Commits != 0 {
+		t.Fatalf("stale=%+v", stale)
 	}
 	write(t, root, "docs/cli.md", "v2\n")
-	if stale, _ := Find(root, owners); len(stale) != 0 {
+	if stale := staleIn(t, root, owners); len(stale) != 0 {
 		t.Fatalf("a document being edited still reported: %+v", stale)
 	}
 }
@@ -122,13 +131,179 @@ func TestWhatCannotBeComparedIsNotChecked(t *testing.T) {
 	if c := check(t, t.TempDir(), config.DocOwners(owners)); c.Status != doctor.NotChecked {
 		t.Fatalf("outside git: %+v", c)
 	}
-	missing := config.DocOwners{"src/cli/**": {"docs/none.md"}}
-	if c := check(t, root, missing); c.Status != doctor.NotChecked || !strings.Contains(c.Reason, "docs/none.md is not committed") {
-		t.Fatalf("uncommitted document: %+v", c)
-	}
 	shallow := t.TempDir()
 	git(t, shallow, "clone", "-q", "--depth=1", "file://"+root, ".")
 	if c := check(t, shallow, config.DocOwners(owners)); c.Status != doctor.NotChecked || !strings.Contains(c.Reason, "shallow") {
 		t.Fatalf("shallow: %+v", c)
+	}
+}
+
+// rendered is what `orai doctor` prints by default (problems and next steps only).
+func rendered(c doctor.Check) string {
+	var b strings.Builder
+	doctor.Render(&b, []doctor.Check{c}, false, "doctor")
+	return b.String()
+}
+
+// notHealthy checks that a table problem is named where people and agents read it, and
+// that the exit code stays 0.
+func notHealthy(t *testing.T, c doctor.Check, names ...string) {
+	t.Helper()
+	if c.Status != doctor.NotChecked {
+		t.Errorf("status %s: %+v", c.Status, c)
+	}
+	for _, name := range names {
+		if !strings.Contains(c.Reason, name) || !strings.Contains(rendered(c), name) {
+			t.Errorf("%q is not named:\n%s\n%s", name, c.Reason, rendered(c))
+		}
+	}
+	if _, code := doctor.Overall([]doctor.Check{c}); code != doctor.ExitOK {
+		t.Errorf("exit code %d", code)
+	}
+}
+
+func TestAPatternThatMatchesNothingIsNotHealthy(t *testing.T) {
+	root := repo(t)
+	c := check(t, root, config.DocOwners{"src/cli/**": {"docs/cli.md"}, "src/gone/**": {"docs/cli.md"}})
+	notHealthy(t, c, "src/gone/**")
+	if got := c.Detail["unmatched"].([]string); len(got) != 1 || got[0] != "src/gone/**" {
+		t.Fatalf("detail %+v", c.Detail)
+	}
+	// A file that is not committed yet is a match, as it is a change.
+	write(t, root, "src/gone/new.go", "v1\n")
+	if c := check(t, root, config.DocOwners{"src/gone/**": {"docs/cli.md"}}); len(c.Detail["unmatched"].([]string)) != 0 {
+		t.Fatalf("an uncommitted file is no match: %+v", c)
+	}
+}
+
+func TestADocumentThatIsNotThereIsNotHealthy(t *testing.T) {
+	table := config.DocOwners(owners)
+	t.Run("renamed", func(t *testing.T) {
+		root := repo(t)
+		git(t, root, "mv", "docs/cli.md", "docs/commands.md")
+		commit(t, root, "rename")
+		notHealthy(t, check(t, root, table), "docs/cli.md does not exist")
+	})
+	t.Run("deleted, not committed", func(t *testing.T) {
+		root := repo(t)
+		os.Remove(filepath.Join(root, "docs/cli.md"))
+		notHealthy(t, check(t, root, table), "docs/cli.md does not exist")
+	})
+	t.Run("never committed", func(t *testing.T) {
+		root := repo(t)
+		write(t, root, "docs/new.md", "v1\n")
+		notHealthy(t, check(t, root, config.DocOwners{"src/cli/**": {"docs/new.md"}}), "docs/new.md is not committed")
+	})
+}
+
+func TestOneDocumentThatCannotBeComparedLeavesTheRest(t *testing.T) {
+	root := repo(t)
+	write(t, root, "docs/new.md", "v1\n")
+	write(t, root, "src/cli/main.go", "v2\n")
+	git(t, root, "commit", "-q", "-m", "cli", "src/cli/main.go")
+	c := check(t, root, config.DocOwners{"src/cli/**": {"docs/new.md", "docs/cli.md", "docs/none.md"}})
+	notHealthy(t, c, "docs/new.md is not committed", "docs/none.md does not exist", "docs/cli.md")
+	stale := c.Detail["stale"].([]Stale)
+	if len(stale) != 1 || stale[0].Doc != "docs/cli.md" || stale[0].Commits != 1 {
+		t.Fatalf("stale %+v", stale)
+	}
+	if got := c.Detail["unchecked"].([]Unchecked); len(got) != 2 {
+		t.Fatalf("unchecked %+v", got)
+	}
+}
+
+// Docs-Checked: <document> in a commit's trailers says the document was read against the
+// code up to that commit.
+func TestDocsCheckedTrailerClearsUpToItsCommit(t *testing.T) {
+	root := repo(t)
+	table := map[string][]string{"src/cli/**": {"docs/cli.md", "README.md"}}
+	write(t, root, "README.md", "v1\n")
+	commit(t, root, "readme")
+	write(t, root, "src/cli/main.go", "v2\n")
+	// The change and the record are one commit, with another trailer after it.
+	commit(t, root, "cli\n\nWhy.\n\nDocs-Checked: docs/cli.md\nCo-Authored-By: t <t@example.com>")
+	stale := staleIn(t, root, table)
+	if len(stale) != 1 || stale[0].Doc != "README.md" {
+		t.Fatalf("only README.md is unchecked: %+v", stale)
+	}
+	// Several documents, recorded later in an empty commit as the guidance says.
+	git(t, root, "commit", "-q", "--allow-empty", "-m", "Check documents",
+		"--trailer", "Docs-Checked: README.md", "--trailer", "Docs-Checked: ./docs/cli.md")
+	if stale := staleIn(t, root, table); len(stale) != 0 {
+		t.Fatalf("stale after the record: %+v", stale)
+	}
+	// Later changes are reported again, and only those.
+	write(t, root, "src/cli/main.go", "v3\n")
+	commit(t, root, "cli again")
+	if stale := staleIn(t, root, table); len(stale) != 2 || stale[0].Commits != 1 {
+		t.Fatalf("stale %+v", stale)
+	}
+}
+
+func TestDocsCheckedInTheBodyIsNotARecord(t *testing.T) {
+	root := repo(t)
+	write(t, root, "src/cli/main.go", "v2\n")
+	commit(t, root, "cli\n\nDocs-Checked: docs/cli.md\n\nCo-Authored-By: t <t@example.com>")
+	if stale := staleIn(t, root, owners); len(stale) != 1 {
+		t.Fatalf("a line outside the last paragraph counted: %+v", stale)
+	}
+}
+
+func TestDocsCheckedDoesNotCoverUncommittedChanges(t *testing.T) {
+	root := repo(t)
+	git(t, root, "commit", "-q", "--allow-empty", "-m", "check\n\nDocs-Checked: docs/cli.md")
+	write(t, root, "src/cli/main.go", "v2\n")
+	if stale := staleIn(t, root, owners); len(stale) != 1 || !stale[0].Uncommitted || stale[0].Commits != 0 {
+		t.Fatalf("stale %+v", stale)
+	}
+}
+
+// The document's last commit and the record may be on two merged branches, neither an
+// ancestor of the other: each covers the changes it could see.
+func TestDocsCheckedAcrossMergedBranches(t *testing.T) {
+	root := repo(t)
+	git(t, root, "switch", "-q", "-c", "checked")
+	write(t, root, "src/cli/a.go", "v1\n")
+	commit(t, root, "a\n\nDocs-Checked: docs/cli.md")
+	git(t, root, "switch", "-q", "trunk")
+	write(t, root, "src/cli/b.go", "v1\n")
+	write(t, root, "docs/cli.md", "v2\n")
+	commit(t, root, "b and its document")
+	git(t, root, "switch", "-q", "-c", "unchecked", "trunk~1")
+	write(t, root, "src/cli/c.go", "v1\n")
+	commit(t, root, "c")
+	git(t, root, "switch", "-q", "trunk")
+	git(t, root, "merge", "-q", "--no-edit", "checked")
+	if stale := staleIn(t, root, owners); len(stale) != 0 {
+		t.Fatalf("both sides were covered: %+v", stale)
+	}
+	git(t, root, "merge", "-q", "--no-edit", "unchecked")
+	if stale := staleIn(t, root, owners); len(stale) != 1 || stale[0].Commits != 1 {
+		t.Fatalf("c.go is unchecked: %+v", stale)
+	}
+}
+
+// Merging two branches that both changed the document updates nothing by itself.
+func TestAMergeIsNoUpdateOfTheDocument(t *testing.T) {
+	root := repo(t)
+	write(t, root, "docs/cli.md", "one\ntwo\nthree\nfour\nfive\n")
+	commit(t, root, "long document")
+	git(t, root, "switch", "-q", "-c", "side")
+	write(t, root, "src/cli/a.go", "v1\n")
+	write(t, root, "docs/cli.md", "ONE\ntwo\nthree\nfour\nfive\n")
+	commit(t, root, "a and its document")
+	write(t, root, "src/cli/late.go", "v1\n")
+	commit(t, root, "after the document")
+	git(t, root, "switch", "-q", "trunk")
+	write(t, root, "src/cli/b.go", "v1\n")
+	write(t, root, "docs/cli.md", "one\ntwo\nthree\nfour\nFIVE\n")
+	commit(t, root, "b and its document")
+	git(t, root, "merge", "-q", "--no-edit", "side")
+	if stale := staleIn(t, root, owners); len(stale) != 1 || stale[0].Commits != 1 {
+		t.Fatalf("only late.go is uncovered: %+v", stale)
+	}
+	git(t, root, "commit", "-q", "--allow-empty", "-m", "check\n\nDocs-Checked: docs/cli.md")
+	if stale := staleIn(t, root, owners); len(stale) != 0 {
+		t.Fatalf("stale after the record: %+v", stale)
 	}
 }
