@@ -1500,7 +1500,7 @@ func TestNoOpenSpecFilesWithoutTheTable(t *testing.T) {
 // injects (verified against the real CLI; see docs/history.md).
 func TestOpenSpecStarterUsesOpenSpecKeys(t *testing.T) {
 	text := scaffold.Template("openspec-config.yaml")
-	for _, key := range []string{"\nschema: spec-driven\n", "\ncontext: |\n", "\nrules:\n  specs:\n", "\n  tasks:\n", "\noperations:\n  apply:\n    guidance:\n", "\n  archive:\n    guidance:\n"} {
+	for _, key := range []string{"\nschema: spec-driven\n", "\ncontext: |\n", "\nrules:\n  proposal:\n", "\n  specs:\n", "\n  design:\n", "\n  tasks:\n", "\noperations:\n  apply:\n    guidance:\n", "\n  archive:\n    guidance:\n"} {
 		if !strings.Contains(text, key) {
 			t.Errorf("starter lacks %q", key)
 		}

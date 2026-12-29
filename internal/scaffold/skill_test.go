@@ -77,9 +77,9 @@ func TestSkillLeavesOpenSpecStepsToOpenSpec(t *testing.T) {
 		}
 	}
 	with := section(t, "skill.md", "OpenSpec과 함께")
-	mustContain(t, "OpenSpec과 함께", with, "OpenSpec 스킬", "`question`", "`orai todo block`", "`decision`", "끝나거나 막힐 때까지")
-	if rows := strings.Count(with, "\n| ") - 1; rows != 4 {
-		t.Errorf("the asking table has %d rows, want 4", rows)
+	mustContain(t, "OpenSpec과 함께", with, "OpenSpec 스킬", "불명확한 점을 묻고", "`question`", "`orai todo block`", "`decision`", "끝나거나 막힐 때까지")
+	if rows := strings.Count(with, "\n| ") - 1; rows != 5 {
+		t.Errorf("the asking table has %d rows, want 5", rows)
 	}
 	mustContain(t, "AGENTS block", scaffold.Template("agents-block.md"), "묻고 기다리라고 해도 묻지 않는다", "사용자의 승인이 아니다")
 }
@@ -177,6 +177,38 @@ func TestStarterKeepsVerificationOutOfTasks(t *testing.T) {
 	if !strings.Contains(rules, "이슈 트래커") || strings.Contains(rules, "테스트 작성을 첫 작업") {
 		t.Fatalf("tasks rules:\n%s", rules)
 	}
+}
+
+// 시나리오: 새 프로젝트의 작성 규칙
+func TestStarterAsksForScopeAndImpact(t *testing.T) {
+	_, rules, _ := strings.Cut(scaffold.Template("openspec-config.yaml"), "\nrules:\n")
+	rules, _, _ = strings.Cut(rules, "\noperations:")
+	mustContain(t, "rules", rules, "하는 것과 하지 않는 것", "누가 쓰는지, 무엇을 유지·변경·제거하는지", "따로 끝났는지 판정")
+}
+
+// 시나리오: 규칙을 고친 프로젝트
+func TestSetupKeepsTheRulesOfAnExistingConfig(t *testing.T) {
+	root := resolvePath(t, t.TempDir())
+	const own = "schema: spec-driven\nrules:\n  tasks:\n    - 우리 규칙\n"
+	for name, text := range map[string]string{"orai.toml": "schema = 2\nsession = \"t\"\n\n[integrations.openspec]\n", "openspec/config.yaml": own} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actions, _ := mustPlan(t, root, "minimal", scaffold.DefaultBranch)
+	mustApply(t, root, actions)
+	got, err := os.ReadFile(filepath.Join(root, "openspec/config.yaml"))
+	if err != nil || !strings.HasPrefix(string(got), own) || strings.Contains(string(got), "proposal") {
+		t.Fatalf("%v\n%s", err, got)
+	}
+}
+
+// 시나리오: change의 일부를 맡았다
+func TestRolesCheckOnlyTheirTasks(t *testing.T) {
+	mustContain(t, "roles flow", section(t, "skill-roles.md", "예시 흐름"), "맡은 과제만 체크하고 나머지는 미완료로 남긴다")
 }
 
 // 시나리오: 코드 그래프 안내 / 텍스트가 기본이다
