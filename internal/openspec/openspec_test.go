@@ -178,23 +178,93 @@ func TestUnreadableValidationOutputIsNotHealthy(t *testing.T) {
 	}
 }
 
-// 시나리오: 이미 설치된 OpenSpec 스킬
-func TestSetupLeavesInstalledOpenSpecSkillsAlone(t *testing.T) {
-	p := writeProject(t, declared)
-	log := fakeOpenSpec(t, "2.1.1", `{"items": []}`)
-	skill := filepath.Join(p.Root, ".agents/skills/openspec-propose/SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(skill), 0o755); err != nil {
+// writeFile writes text under the project, making its folders.
+func writeFile(t *testing.T, p *project.Project, rel, text string) string {
+	t.Helper()
+	path := filepath.Join(p.Root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(skill, []byte("the user's"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	openspec.SetupStep(p)
-	if !strings.Contains(calls(t, log), "init --tools claude,codex --scope global") {
-		t.Fatalf("an installed skill was taken for a set up project:\n%s", calls(t, log))
+	return path
+}
+
+// 시나리오: 프로젝트에 설치된 OpenSpec 스킬 / 프로젝트에 스킬을 두기로 한 설정 / 스킬은 있고 change 폴더가 없다
+// A global init deletes the project's own OpenSpec skills (every tool's) and its
+// skillsScope, so setup never runs one there. The doctor's next step has to be one
+// that changes what it reports.
+func TestAProjectKeepingItsOwnSkillsGetsNoGlobalInit(t *testing.T) {
+	const projectInit = "openspec init --tools claude,codex --scope project"
+	for name, c := range map[string]struct {
+		files   map[string]string
+		changes bool
+		global  bool // the skills are on this computer too
+		init    string
+		status  string
+		next    string
+	}{
+		"codex skills":              {files: map[string]string{".agents/skills/openspec-propose/SKILL.md": "the user's"}, changes: true, status: doctor.Healthy},
+		"claude skills":             {files: map[string]string{".claude/skills/openspec/SKILL.md": "the user's"}, changes: true, status: doctor.Healthy},
+		"skills, no changes":        {files: map[string]string{".agents/skills/openspec/SKILL.md": "the user's"}, init: "init --tools none", status: doctor.Healthy},
+		"also global, no changes":   {files: map[string]string{".agents/skills/openspec/SKILL.md": "the user's"}, global: true, init: "init --tools none", status: doctor.Healthy},
+		"another tool's skills":     {files: map[string]string{".cursor/skills/openspec/SKILL.md": "the user's"}, changes: true, status: doctor.Degraded, next: projectInit},
+		"project scope":             {files: map[string]string{"openspec/config.yaml": "schema: spec-driven\nskillsScope: \"project\" # team\n"}, changes: true, status: doctor.Degraded, next: projectInit},
+		"project scope, yml":        {files: map[string]string{"openspec/config.yml": "skillsScope: project\n"}, changes: true, status: doctor.Degraded, next: projectInit},
+		"project scope, global":     {files: map[string]string{"openspec/config.yaml": "skillsScope: project\n"}, changes: true, global: true, status: doctor.Healthy},
+		"project scope, no changes": {files: map[string]string{"openspec/config.yaml": "skillsScope: project\n"}, init: "init --tools none", status: doctor.Degraded, next: projectInit},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := writeProject(t, declared)
+			log := fakeOpenSpec(t, "2.5.0", `{"items": []}`)
+			for rel, text := range c.files {
+				writeFile(t, p, rel, text)
+			}
+			if c.changes {
+				writeFile(t, p, "openspec/changes/.gitkeep", "")
+			}
+			if c.global {
+				home, _ := os.UserHomeDir()
+				for _, rel := range openspec.SkillDirs {
+					os.MkdirAll(filepath.Join(home, filepath.FromSlash(rel)), 0o755)
+				}
+			}
+			for i := 0; i < 2; i++ {
+				if line := openspec.SetupStep(p); strings.Contains(line, "failed") || (c.next != "") != strings.Contains(line, projectInit) {
+					t.Fatal(line)
+				}
+			}
+			got := calls(t, log)
+			if strings.Contains(got, "--scope global") {
+				t.Fatalf("a global init ran:\n%s", got)
+			}
+			if want := min(1, len(c.init)); strings.Count(got, "init ") != want || !strings.Contains(got, c.init) {
+				t.Fatalf("want %q once:\n%s", c.init, got)
+			}
+			for rel, text := range c.files {
+				if data, _ := os.ReadFile(filepath.Join(p.Root, rel)); string(data) != text {
+					t.Errorf("%s changed: %q", rel, data)
+				}
+			}
+			check := openspec.Diagnose(p, false)[0]
+			if check.Status != c.status || !strings.Contains(check.NextAction, c.next) || strings.Contains(check.NextAction, "orai setup") {
+				t.Fatalf("%+v", check)
+			}
+		})
 	}
-	if data, _ := os.ReadFile(skill); string(data) != "the user's" {
-		t.Fatalf("the skill changed: %q", data)
+}
+
+// skillsScope in a comment, nested or global is not the project's choice.
+func TestOnlyATopLevelProjectScopeKeepsSkillsInTheProject(t *testing.T) {
+	for _, text := range []string{"# skillsScope: project\n", "context: |\n  skillsScope: project\n", "skillsScope: global\n"} {
+		p := writeProject(t, declared)
+		log := fakeOpenSpec(t, "2.5.0", `{"items": []}`)
+		writeFile(t, p, "openspec/config.yaml", text)
+		openspec.SetupStep(p)
+		if !strings.Contains(calls(t, log), "--scope global") {
+			t.Errorf("%q kept setup from installing the skills", text)
+		}
 	}
 }
 

@@ -61,3 +61,31 @@ func TestUninstallTakesOutWhatSetupPutInAndRestoreBringsItBack(t *testing.T) {
 		t.Fatal("the guide changed")
 	}
 }
+
+// 시나리오: 블록을 걷어낼 때도 남긴다
+func TestUninstallKeepsWhatOpenSpecWroteInsideTheBlock(t *testing.T) {
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	actions, _, err := scaffold.Plan(root, scaffold.Options{Preset: "minimal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := scaffold.Apply(root, actions, nil); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, scaffold.OpenSpecConfig)
+	data, _ := os.ReadFile(path)
+	end := scaffold.Markers["hash"].End
+	os.WriteFile(path, []byte(strings.Replace(string(data), end, "skillsScope: project\n"+end, 1)), 0o644)
+	p, err := project.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := scaffold.Apply(root, uninstall.Plan(p, false), nil); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(path)
+	if text := string(data); !strings.HasSuffix(text, "\nskillsScope: project\n") || strings.Contains(text, "orai:begin") || strings.Contains(text, "lifecycle:") {
+		t.Fatalf("config.yaml:\n%s", text)
+	}
+}

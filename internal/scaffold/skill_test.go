@@ -259,6 +259,46 @@ func TestOpenSpecConfigGetsTheLifecycleBlock(t *testing.T) {
 	}
 }
 
+// 시나리오: OpenSpec이 블록 안에 쓴 설정
+// OpenSpec adds a setting after the last top-level key, which is the block's lifecycle.
+// Setup and uninstall take such keys out of the block instead of dropping them.
+func TestSettingsOpenSpecWroteInsideTheBlockSurvive(t *testing.T) {
+	root := resolvePath(t, t.TempDir())
+	actions, _ := mustPlan(t, root, "minimal", scaffold.DefaultBranch)
+	mustApply(t, root, actions)
+	path := filepath.Join(root, scaffold.OpenSpecConfig)
+	clean, _ := os.ReadFile(path)
+	end := scaffold.Markers["hash"].End + "\n"
+	extra := "skillsScope: project\n\n# cloud files\ngithubCopilot:\n  cloudAgent: false\n"
+	os.WriteFile(path, []byte(strings.Replace(string(clean), end, extra+end, 1)), 0o644)
+
+	want := string(clean) + "\n" + extra
+	for i := 0; i < 2; i++ {
+		actions, _ = mustPlan(t, root, "minimal", scaffold.DefaultBranch)
+		mustApply(t, root, actions)
+		if data, _ := os.ReadFile(path); string(data) != want {
+			t.Fatalf("run %d:\n%s", i+1, data)
+		}
+	}
+	for _, action := range actions {
+		if action.Path == path {
+			t.Fatalf("the second run still changes config.yaml: %s", action.Description)
+		}
+	}
+
+	// A block that kept only OpenSpec's settings, as `openspec preset extract` leaves it.
+	begin := scaffold.Markers["hash"].Begin + "\n"
+	only := "context: |\n  규칙\n\n" + begin + extra + end + "\n# 뒤의 줄\n"
+	if got := scaffold.FreeOpenSpecKeys(only); got != "context: |\n  규칙\n\n"+begin+end+"\n"+extra+"\n# 뒤의 줄\n" {
+		t.Fatalf("got:\n%s", got)
+	}
+	for _, same := range []string{string(clean), "schema: spec-driven\n", begin + "skillsScope: project\n"} {
+		if got := scaffold.FreeOpenSpecKeys(same); got != same {
+			t.Fatalf("changed %q to %q", same, got)
+		}
+	}
+}
+
 // 시나리오: 스킬의 서명 안내
 func TestSkillSignsIssuesAndPRsWithTheRole(t *testing.T) {
 	mustContain(t, "보내기", section(t, "skill.md", "보내기"), "이슈·PR·댓글", "`— <역할> (Orai)`")

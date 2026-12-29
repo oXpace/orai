@@ -239,7 +239,7 @@ collections = { docs = "docs", specs = "openspec/specs" }   # 기존 묶음에 s
 [integrations.openspec]
 ```
 
-그다음 `orai setup`을 실행하면 `openspec/config.yaml`(테스트 우선 시작 규칙, 이미 있으면 건드리지 않는다)을 만들고 `openspec init --tools claude,codex --scope global`을 실행한다(OpenSpec 스킬은 사용자 폴더에 한 번 깔리고 프로젝트에는 들어가지 않는다. `openspec/changes`가 이미 있고 스킬도 있으면 실행하지 않는다). QMD를 쓰면 `orai shelf stop && orai shelf refresh`로 새 묶음을 등록한다(내장 검색은 할 일이 없다). OpenSpec을 이미 쓰던 프로젝트는 기존 `openspec/`과 `config.yaml`이 그대로 남는다. 작업 흐름은 Orai 스킬이 안내한다. 이미 설치된 `openspec-*` 스킬은 프로젝트든 전역이든 그대로 남고, 세션에 함께 보일 수 있다.
+그다음 `orai setup`을 실행하면 `openspec/config.yaml`(테스트 우선 시작 규칙, 이미 있으면 건드리지 않는다)을 만들고 `openspec init --tools claude,codex --scope global`을 실행한다(OpenSpec 스킬은 사용자 폴더에 한 번 깔리고 프로젝트에는 들어가지 않는다. `openspec/changes`가 이미 있고 스킬도 있으면 실행하지 않는다). QMD를 쓰면 `orai shelf stop && orai shelf refresh`로 새 묶음을 등록한다(내장 검색은 할 일이 없다). OpenSpec을 이미 쓰던 프로젝트는 기존 `openspec/`과 `config.yaml`이 그대로 남는다. 작업 흐름은 Orai 스킬이 안내한다. 프로젝트에 커밋해 둔 `openspec-*` 스킬은 그대로 쓰고, 이때는 전역 스킬을 깔지 않는다.
 
 ### 0.5.x → 0.6.0
 
@@ -414,7 +414,7 @@ port = 18401                   # 이 컴퓨터에서 포트가 겹칠 때
    - 기존 파일을 바꿀 때는 원본을 `.orai/backups/<시각>/`에 먼저 저장한다.
 3. **메일함과 역할 작업 폴더** (역할이 있는 프로젝트): `.agent-mail/<session>`에 역할과 `user`의 메일함을 만든다. 기존 메일함이 있으면 없는 handle만 추가하고 메시지는 건드리지 않는다. 자기 작업 폴더가 없는 역할의 worktree를 만들고, 그 안에 `.miserc.local.toml`(역할 mise 환경 선택)을 둔다. 프로젝트에 mise 설정이 있으면 없는 `mise.<역할>.toml`을 틀로 만든다(커밋한다). `.gitignore` 블록에 `/.agent-mail/`, `/.miserc.local.toml`, 루트 안의 역할 worktree가 추가된다.
 4. **도구**: 켠 연동의 도구(OpenSpec, CodeGraph, QMD를 켰으면 QMD) 중 PATH에 없는 것을 `mise use -g`로 설치한다(버전 없음 = latest). 실패한 OpenSpec은 `npm:` backend로 한 번 더 받는다. mise가 없으면 건너뛰고 알린다. 더한 것은 `mise unuse -g <spec>`으로 되돌린다.
-5. **OpenSpec**: `openspec` 2.0 이상이 설치돼 있고, `openspec/changes`가 없거나 이 컴퓨터에 OpenSpec 스킬(`~/.claude/skills/openspec`, `~/.agents/skills/openspec`)이 없으면 `openspec init --tools claude,codex --scope global --no-animation --no-copilot-cloud`을 실행한다. `openspec/specs`, `openspec/changes`를 만들고 OpenSpec 스킬을 사용자 폴더에 한 벌 깐다(프로젝트에는 깔지 않는다). 기존 `config.yaml`과 프로젝트에 이미 있는 OpenSpec 스킬은 그대로 둔다.
+5. **OpenSpec**: `openspec` 2.0 이상이 설치돼 있고, `openspec/changes`가 없거나 이 컴퓨터에 OpenSpec 스킬(`~/.claude/skills/openspec`, `~/.agents/skills/openspec`)이 없으면 `openspec init --tools claude,codex --scope global --no-animation --no-copilot-cloud`을 실행한다. `openspec/specs`, `openspec/changes`를 만들고 OpenSpec 스킬을 사용자 폴더에 한 벌 깐다(프로젝트에는 깔지 않는다). 기존 `config.yaml`은 그대로 둔다. 프로젝트에 OpenSpec 스킬이 있거나 `config.yaml`이 `skillsScope: project`면 전역 init은 실행하지 않는다(그 스킬을 지우기 때문이다). `openspec/changes`가 없으면 `openspec init --tools none`으로 폴더만 만든다.
 6. **역할 환경**: mise가 있으면, 프로젝트의 mise 설정이 신뢰되지 않았을 때 프로젝트 폴더에서 `mise trust`를 한 번 실행하고(linked worktree는 신뢰를 이어받는다), 자기 worktree를 가진 역할마다 그 안에서 `mise install`을 실행한다.
 7. **shelf**: 내장 검색이면 아무것도 실행하지 않는다. QMD를 켰고 설치돼 있으며 문서가 있으면 색인이 없을 때 `orai shelf init`을, 있으면 `orai shelf recover`를 실행한다. 두 경우 모두 서버를 시작하고 검증한다.
 8. **코드 그래프**: CodeGraph가 설치돼 있고 색인이 없으면 `codegraph init`을 실행한다.
@@ -910,7 +910,7 @@ openspec validate --specs                    # 본 스펙 검증 (`orai doctor -
 ```
 
 - **규칙 두는 곳**: 프로젝트 규칙은 `openspec/config.yaml`의 `context`, `rules`(산출물별), `operations`(apply·archive 안내)에 둔다.
-- **lifecycle**: `orai setup`은 `config.yaml` 끝의 `# orai:begin`~`# orai:end` 블록에 동작 두 개를 둔다. `orai-report`는 구현이 끝나면(`change.apply.completed`, `auto`) Orai 역할 세션일 때만 받은 todo에 완료를 보고하게 한다. `orai-docs`는 보관하기 전에(`change.archive.before`, `auto`) `orai doctor`의 `docs.stale`이 이름 댄 문서를 이 change에서 고치게 한다(아래 "문서 낡음"). OpenSpec은 최상위 `lifecycle:`을 하나만 읽으므로, 파일에 자기 `lifecycle:`이 있으면 Orai는 블록을 더하지 않는다. 그때는 아래를 그 `actions`·`triggers`에 옮겨 적는다(`openspec lifecycle actions`로 확인).
+- **lifecycle**: `orai setup`은 `config.yaml`의 `# orai:begin`~`# orai:end` 블록에 동작 두 개를 둔다. OpenSpec이 이 블록 안에 쓴 설정(`skillsScope`, `githubCopilot` 등)은 setup과 `setup --uninstall`이 블록 뒤로 옮겨 남긴다. `orai-report`는 구현이 끝나면(`change.apply.completed`, `auto`) Orai 역할 세션일 때만 받은 todo에 완료를 보고하게 한다. `orai-docs`는 보관하기 전에(`change.archive.before`, `auto`) `orai doctor`의 `docs.stale`이 이름 댄 문서를 이 change에서 고치게 한다(아래 "문서 낡음"). OpenSpec은 최상위 `lifecycle:`을 하나만 읽으므로, 파일에 자기 `lifecycle:`이 있으면 Orai는 블록을 더하지 않는다. 그때는 아래를 그 `actions`·`triggers`에 옮겨 적는다(`openspec lifecycle actions`로 확인).
 
 ```yaml
   actions:
@@ -934,7 +934,8 @@ openspec validate --specs                    # 본 스펙 검증 (`orai doctor -
 ```
 - **기록할 곳**: 스펙은 요구와 동작 계약, change는 설계·기술 결정과 구현 단계, 이슈 트래커는 실검증·재검증·테스트 보강·버그를 담는다. 새 프로젝트의 시작 규칙에 들어 있고, 기존 `config.yaml`에는 직접 적는다.
 - **텔레메트리**: OpenSpec은 명령 이름과 버전을 보낸다. Orai는 역할 세션과 자기 실행에 `OPENSPEC_TELEMETRY=0`을 넣는다. 켜려면 `[integrations.openspec]`에 `telemetry = true`를 적는다. 역할 세션 밖에서 직접 실행할 때는 사용자의 설정을 따른다.
-- **전역 파일**: `openspec init`은 OpenSpec 자체의 프로젝트 목록(`~/.local/share/openspec/projects.json`)을 갱신하고 스킬을 `~/.claude/skills`·`~/.agents/skills`에 깐다. Orai는 그 스킬과 `~/.config/openspec/`을 직접 고치지 않는다.
+- **스킬을 프로젝트에 두기**: 팀이 스킬을 저장소에 함께 두려면 `openspec init --tools claude,codex --scope project`를 실행하고 커밋한다. Orai는 그 스킬을 지우거나 고치지 않고, 갱신은 프로젝트 안에서 `openspec update`로 한다. 전역으로 돌아가려면 `openspec init --tools claude,codex --scope global`을 직접 실행한다(프로젝트의 스킬이 지워진다).
+- **전역 파일**: `openspec init`은 OpenSpec 자체의 프로젝트 목록(`~/.local/share/openspec/projects.json`)을 갱신하고 스킬을 `~/.claude/skills`·`~/.agents/skills`에 깐다. 프로젝트에 있는 스킬 구성에 맞춰 `~/.config/openspec/config.json`의 profile도 바꿀 수 있다. Orai는 그 스킬과 `~/.config/openspec/`을 직접 고치지 않는다.
 - **쓰지 않으려면**: `orai.toml`에서 `[integrations.openspec]`을 지운다. 진단에서 빠지고, 스킬의 흐름은 프로젝트 규칙이 정한 스펙 위치를 따른다.
 
 ## CodeGraph
@@ -983,7 +984,7 @@ orai code check    # 진단과 smoke 심볼 조회
 | QMD 다른 index 서버 | 그대로 두고 `integrations.shelf.port`를 바꾼다 |
 | QMD 색인에 문서가 0개라 서버를 식별할 수 없음(`no indexed documents`) | 이 프로젝트의 서버면 문서를 넣고 `orai shelf stop && orai shelf refresh`. `stop`은 이 프로젝트의 서버만 멈춘다 |
 | QMD를 끈 뒤 서버가 남음(`shelf.server` degraded) | `orai shelf stop` |
-| OpenSpec이 준비되지 않았거나 스킬이 없음(`openspec` not-ready·degraded) | `orai setup` (`openspec init --tools claude,codex --scope global`을 실행한다) |
+| OpenSpec이 준비되지 않았거나 스킬이 없음(`openspec` not-ready·degraded) | `orai setup` (`openspec init --tools claude,codex --scope global`을 실행한다). `skillsScope: project`인데 스킬이 없으면 doctor가 알리는 `openspec init --tools claude,codex --scope project`를 실행하고 커밋한다 |
 | OpenSpec 1.x(`openspec` unsupported) | `mise use -g github:Fission-AI/OpenSpec` 후 `orai setup`. 1.x가 남긴 `.claude/commands/openspec/`, AGENTS.md의 OpenSpec 블록은 `openspec update`가 정리한다 |
 | 스펙 검증 실패(`openspec.specs` degraded) | `openspec validate --specs`로 빠진 절(Purpose, 시나리오 등)을 확인해 스펙을 고친다 |
 
