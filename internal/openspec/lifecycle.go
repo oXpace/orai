@@ -37,7 +37,9 @@ func (p *Problem) Error() string { return p.Message }
 // ErrNoPresets is an OpenSpec that does not know presets (before 2.4.0).
 var ErrNoPresets = errors.New("this OpenSpec does not read presets")
 
-var presetsKey = regexp.MustCompile(`(?m)^presets\s*:`)
+// presetsKey is a top-level `presets:` with an item, on the next lines or in brackets.
+// OpenSpec treats an empty one as none and then lists no presets.
+var presetsKey = regexp.MustCompile(`(?m)^presets[ \t]*:[ \t]*(?:\[\s*[^\]\s]|(?:#.*)?\r?\n(?:[ \t]*(?:#.*)?\r?\n)*[ \t]*-[ \t])`)
 
 // LinksPresets reports a project whose OpenSpec config links presets.
 func LinksPresets(root string) bool { return presetsKey.Match(readConfig(root)) }
@@ -50,7 +52,7 @@ func ReadLifecycle(cfg *config.OpenSpec, root string) (Lifecycle, error) {
 	if err != nil {
 		return l, fmt.Errorf("openspec is not on PATH")
 	}
-	out, runErr := run([]string{binary, "lifecycle", "actions", "--json"}, root, Env(cfg), 30*time.Second)
+	out, runErr := run([]string{binary, "lifecycle", "actions", "--json"}, root, Env(cfg), 10*time.Second)
 	type hooks []struct {
 		Hook    string
 		Actions []struct{ ID, Mode, Instructions string }

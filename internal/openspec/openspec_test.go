@@ -443,3 +443,25 @@ func TestAMissingSchemaIsNotHiddenByMissingSkills(t *testing.T) {
 		t.Fatalf("%+v", checks)
 	}
 }
+
+// An empty `presets:` links nothing, and OpenSpec 2.4.2 and 2.5.0 then list no presets.
+func TestLinksPresets(t *testing.T) {
+	for config, want := range map[string]bool{
+		"schema: spec-driven\n": false,
+		"presets:\n":            false,
+		"presets: []\n":         false,
+		"presets: [ ]\n":        false,
+		"presets:\n# none yet\nrules:\n  tasks:\n    - presets:\n":    false,
+		"  presets:\n    - path: x\n":                                 false,
+		"presets:\n  - path: ../coll\n    use: [team]\n":              true,
+		"schema: a\npresets: # ours\n\n  # local\n- path: ../coll\n":  true,
+		"presets: [{path: ../coll, use: [team]}]\n":                   true,
+		"presets: [\n  {path: ../coll, use: [team]}\n]\ncontext: a\n": true,
+	} {
+		p := writeProject(t, "schema = 2\nsession = \"t\"\n")
+		writeFile(t, p, "openspec/config.yaml", config)
+		if got := openspec.LinksPresets(p.Root); got != want {
+			t.Errorf("%q: %v, want %v", config, got, want)
+		}
+	}
+}
