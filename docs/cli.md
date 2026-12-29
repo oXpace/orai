@@ -242,7 +242,8 @@ closes and sends nothing and keeps no state. Groups with nothing to show are lef
                   a day) and one command to run next
   기다리는 요청   the other open requests, of every role and the user
   변경            with [integrations.openspec], the active changes in each role's worktree
-                  with checked/total tasks; 보관 전 = every task checked, not archived
+                  with checked/total tasks; 보관 전 = every task checked, not archived;
+                  과제 없음 = OpenSpec finds no task to count, which is not done
   job             running and waiting jobs, and the last 3 that failed within 24 hours
 
 Requests are judged as each recipient's orai inbox --open does, oldest first. Of a
@@ -613,7 +614,8 @@ specs:
   installed (the tools step installs it), setup writes a starter
   openspec/config.yaml with test-first rules (only when there is none), keeps the Orai
   lifecycle block in it (orai-report: a role session reports finished work;
-  orai-docs: before archiving, update what docs.stale names), and
+  orai-docs: before archiving, update what docs.stale names; taken out when a linked
+  preset gives these actions), and
   runs `openspec init --tools claude,codex --scope global` when the project or this
   computer lacks it: OpenSpec's skills go to ~/.claude/skills and ~/.agents/skills. A
   project that keeps OpenSpec's skills in the repository (or says skillsScope: project)
@@ -733,6 +735,10 @@ hook.codex asks Codex (codex app-server, read-only, up to 5 seconds) whether it
 trusts the Orai hook, only when a Codex role has run on this computer.
 guide.<role> compares each role guide with its upstream branch as of the last
 fetch; orai never fetches.
+openspec.schema and openspec.lifecycle appear when openspec/config.yaml names a schema
+of its own or links presets: a schema OpenSpec cannot find, presets it cannot read,
+and changes that Orai's lifecycle actions do not reach. --deep also validates
+openspec/schemas.
 docs.stale names documents whose [docs.owners] paths changed after they did (git
 history and uncommitted changes); it never changes the exit code.
 

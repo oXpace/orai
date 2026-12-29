@@ -59,7 +59,7 @@ orai setup --role lead=codex --role dev=claude
 | `AGENTS.md` | Orai 블록: 목적, 할 일별 도구와 스킬 진입점, 설정 위치. `orai:begin`~`orai:end` 사이만 관리하고 나머지는 그대로 둔다 | 한다 |
 | `CLAUDE.md` | 없을 때만 `@AGENTS.md` 한 줄로 만든다 | 한다 |
 | `.agents/skills/orai/`, `.claude/skills/orai` | Orai 명령의 실행법을 담은 스킬(`SKILL.md`: 찾기·읽기와 메시지, `references/`: 검색 결과 자세히 읽기, 스펙과 테스트로 일하기, 상태 확인·복구)과 Claude Code용 링크 | 한다 |
-| `openspec/config.yaml` | `[integrations.openspec]`이 있고 파일이 없을 때 만드는 OpenSpec 설정. 테스트 우선 시작 규칙이 들어 있고 이후 프로젝트가 고쳐 쓴다. `# orai:begin` 블록(lifecycle 동작 `orai-report`·`orai-docs`)만 `setup`이 관리한다 | 한다 |
+| `openspec/config.yaml` | `[integrations.openspec]`이 있고 파일이 없을 때 만드는 OpenSpec 설정. 테스트 우선 시작 규칙이 들어 있고 이후 프로젝트가 고쳐 쓴다. `# orai:begin` 블록(lifecycle 동작 `orai-report`·`orai-docs`)만 `setup`이 관리하고, 연결한 preset이 그 동작을 주면 걷어낸다 | 한다 |
 | `openspec/` | OpenSpec이 설치돼 있을 때 `setup`이 실행하는 `openspec init --tools claude,codex --scope global`의 결과(스펙과 변경 폴더). OpenSpec 스킬은 프로젝트가 아니라 `~/.claude/skills`·`~/.agents/skills`에 깔린다. 프로젝트에 이미 커밋해 둔 OpenSpec 스킬은 그대로 쓴다 | 한다 |
 | `.gitignore` | Orai 블록: `/.orai/`, `/orai.local.toml`, `/.agent-mail/`, `/.codegraph/`, 역할 작업 폴더 | 한다 |
 | `.agents/.gitignore` | 0.9 이전 버전이 역할 지침을 빼려고 쓴 블록. 있으면 빈 블록으로 줄인다 | 한다 |

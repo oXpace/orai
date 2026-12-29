@@ -46,6 +46,10 @@ hook.codex asks Codex (codex app-server, read-only, up to 5 seconds) whether it
 trusts the Orai hook, only when a Codex role has run on this computer.
 guide.<role> compares each role guide with its upstream branch as of the last
 fetch; orai never fetches.
+openspec.schema and openspec.lifecycle appear when openspec/config.yaml names a schema
+of its own or links presets: a schema OpenSpec cannot find, presets it cannot read,
+and changes that Orai's lifecycle actions do not reach. --deep also validates
+openspec/schemas.
 docs.stale names documents whose [docs.owners] paths changed after they did (git
 history and uncommitted changes); it never changes the exit code.
 
@@ -65,6 +69,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	checks = append(checks, shelf.Diagnose(p, deep)...)
 	checks = append(checks, codegraph.Diagnose(p, deep)...)
 	checks = append(checks, openspec.Diagnose(p, deep)...)
+	checks = append(checks, scaffold.LifecycleChecks(p)...)
 	checks = append(checks, roleenv.Check(p)...)
 	checks = append(checks, docowners.Check(p))
 	checks = append(checks, tools.PathCheck(p), upgrade.Check(p, version.String()))

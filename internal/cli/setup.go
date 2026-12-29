@@ -161,7 +161,8 @@ specs:
   installed (the tools step installs it), setup writes a starter
   openspec/config.yaml with test-first rules (only when there is none), keeps the Orai
   lifecycle block in it (orai-report: a role session reports finished work;
-  orai-docs: before archiving, update what docs.stale names), and
+  orai-docs: before archiving, update what docs.stale names; taken out when a linked
+  preset gives these actions), and
   runs ` + "`openspec init --tools claude,codex --scope global`" + ` when the project or this
   computer lacks it: OpenSpec's skills go to ~/.claude/skills and ~/.agents/skills. A
   project that keeps OpenSpec's skills in the repository (or says skillsScope: project)

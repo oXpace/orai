@@ -28,7 +28,8 @@ closes and sends nothing and keeps no state. Groups with nothing to show are lef
                   a day) and one command to run next
   기다리는 요청   the other open requests, of every role and the user
   변경            with [integrations.openspec], the active changes in each role's worktree
-                  with checked/total tasks; 보관 전 = every task checked, not archived
+                  with checked/total tasks; 보관 전 = every task checked, not archived;
+                  과제 없음 = OpenSpec finds no task to count, which is not done
   job             running and waiting jobs, and the last 3 that failed within 24 hours
 
 Requests are judged as each recipient's orai inbox --open does, oldest first. Of a
@@ -155,7 +156,11 @@ func boardText(b board.Board, now time.Time, all bool) string {
 	}
 	var changes []string
 	for _, c := range b.Changes {
-		row := fmt.Sprintf("%-*s  %d/%d", width, c.Name, c.Completed, c.Total)
+		progress := fmt.Sprintf("%d/%d", c.Completed, c.Total)
+		if c.Total == 0 {
+			progress = "과제 없음" // OpenSpec's no-tasks: nothing to count, so nothing is done
+		}
+		row := fmt.Sprintf("%-*s  %s", width, c.Name, progress)
 		if c.Complete {
 			row += "  보관 전"
 		}
