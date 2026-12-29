@@ -49,6 +49,14 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise use github:oXpace/orai@<이전 번호>`와 `orai setup`. `mise upgrade`는 이전 버전을 24시간 남겨 두므로 바로 돌아간다. 문제가 풀리면 `mise use github:oXpace/orai`로 다시 latest를 따른다.
 
+### 0.18.0 → 0.19.0
+
+| 대상 | 해야 할 일 |
+|---|---|
+| 저장소에 OpenSpec 스킬을 커밋한 프로젝트 | 0.13.0~0.18.0의 `orai setup`은 전역 OpenSpec 스킬이 없는 컴퓨터에서, 또는 `openspec/changes`가 없을 때 그 스킬을 지웠다. `git status`에 `openspec`으로 시작하는 스킬이 삭제로 나오면 `git restore <경로>`로 되돌린다. 삭제까지 커밋했으면 `git log --diff-filter=D --oneline -- .agents/skills .claude/skills`로 커밋을 찾아 `git restore --source '<커밋>^' -- <경로>`. `config.yaml`의 `skillsScope`도 확인한다 |
+| 자기 schema나 preset을 쓰는 프로젝트 | `orai doctor`의 `openspec.schema`·`openspec.lifecycle`이 degraded면 전에 깨끗하던 종료 코드가 1이 된다. 보인 조치를 따른다 |
+| 생성 스킬 | `orai upgrade`가 이어서 실행하는 `orai setup`이 갱신한다. 커밋하고 실행 중인 역할을 다시 연다 |
+
 ### 0.17.0 → 0.18.0
 
 | 대상 | 해야 할 일 |
