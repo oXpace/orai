@@ -31,7 +31,11 @@ func Plan(p *project.Project, purge bool) []scaffold.Action {
 		if err != nil {
 			return
 		}
-		if cleaned, found := scaffold.WithoutBlock(string(data), style); found {
+		text := string(data)
+		if rel == scaffold.OpenSpecConfig {
+			text = scaffold.FreeOpenSpecKeys(text)
+		}
+		if cleaned, found := scaffold.WithoutBlock(text, style); found {
 			if strings.TrimSpace(cleaned) == "" {
 				actions = append(actions, scaffold.Action{Description: "Remove " + rel + " (only the Orai block was in it)", Path: at(rel), Remove: true})
 				return

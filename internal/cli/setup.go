@@ -160,11 +160,12 @@ specs:
   A new orai.toml declares [integrations.openspec]. When OpenSpec 2 or later is
   installed (the tools step installs it), setup writes a starter
   openspec/config.yaml with test-first rules (only when there is none), keeps the Orai
-  lifecycle block at its end (orai-report: a role session reports finished work;
+  lifecycle block in it (orai-report: a role session reports finished work;
   orai-docs: before archiving, update what docs.stale names), and
   runs ` + "`openspec init --tools claude,codex --scope global`" + ` when the project or this
-  computer lacks it: OpenSpec's skills go to ~/.claude/skills and ~/.agents/skills. Role
-  sessions get OPENSPEC_TELEMETRY=0 unless the table says telemetry = true. Remove the
+  computer lacks it: OpenSpec's skills go to ~/.claude/skills and ~/.agents/skills. A
+  project that keeps OpenSpec's skills in the repository (or says skillsScope: project)
+  keeps them: setup only makes missing openspec folders there. Role sessions get OPENSPEC_TELEMETRY=0 unless the table says telemetry = true. Remove the
   table to opt out.
 
 code graph:

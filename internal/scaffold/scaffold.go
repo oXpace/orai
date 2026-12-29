@@ -135,6 +135,55 @@ func ownLifecycle(text string) bool {
 	return regexp.MustCompile(`(?m)^lifecycle\s*:`).MatchString(strings.Join(outside, "\n"))
 }
 
+// topLevelKey matches a YAML line that starts a top-level setting.
+var topLevelKey = regexp.MustCompile(`^([^\s#-][^:]*):(\s|$)`)
+
+// FreeOpenSpecKeys moves the top-level settings that are not Orai's out of the Orai
+// block, to just after it. OpenSpec adds a setting (skillsScope, githubCopilot) after
+// the file's last one, which is the block's lifecycle, so it lands inside the block and
+// rewriting or removing the block would drop it. Behind the block, the next setting
+// OpenSpec adds lands outside.
+func FreeOpenSpecKeys(text string) string {
+	begin := strings.SplitN(Markers["hash"].Begin, " (", 2)[0]
+	lines := splitLinesKeepEnds(text)
+	start, end := -1, -1
+	for i, line := range lines {
+		if start < 0 && strings.HasPrefix(line, begin) {
+			start = i
+		}
+		if start >= 0 && strings.TrimRight(line, "\r\n") == Markers["hash"].End {
+			end = i
+			break
+		}
+	}
+	if end < 0 {
+		return text
+	}
+	// pending holds comments and blank lines until the line after them says whose they are.
+	var ours, theirs, pending []string
+	side := &ours
+	for _, line := range lines[start+1 : end] {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
+			pending = append(pending, line)
+			continue
+		}
+		if m := topLevelKey.FindStringSubmatch(line); m != nil {
+			side = &theirs
+			if strings.Trim(strings.TrimSpace(m[1]), `"'`) == "lifecycle" {
+				side = &ours
+			}
+		}
+		*side = append(append(*side, pending...), line)
+		pending = nil
+	}
+	if len(theirs) == 0 {
+		return text
+	}
+	*side = append(*side, pending...)
+	return strings.Join(lines[:start+1], "") + strings.Join(ours, "") + lines[end] +
+		"\n" + strings.Trim(strings.Join(theirs, ""), "\r\n") + "\n" + strings.Join(lines[end+1:], "")
+}
+
 // MiseFiles are the mise config files a project may have, in lookup order.
 func MiseFiles() []string { return append([]string(nil), miseFiles...) }
 
@@ -1104,7 +1153,8 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 				notes = append(notes, OpenSpecConfig+" declares its own lifecycle, so Orai adds none; to report finished work from role sessions and check owned documents before archiving, add the orai-report and orai-docs actions under it as docs/operations.md (OpenSpec) shows")
 			default:
 				current := string(data)
-				updated, valid := ManagedBlock(&current, lifecycle, "hash")
+				freed := FreeOpenSpecKeys(current)
+				updated, valid := ManagedBlock(&freed, lifecycle, "hash")
 				switch {
 				case !valid:
 					conflicts = append(conflicts, OpenSpecConfig+" has an unbalanced or duplicated orai block; fix it by hand")

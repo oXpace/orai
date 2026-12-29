@@ -39,9 +39,18 @@ const (
 // InitArgs is `openspec init` with OpenSpec's skills for Claude Code and Codex in the
 // user's folders (~/.claude/skills, ~/.agents/skills): one copy for every project,
 // refreshed by `openspec update` after OpenSpec is upgraded. Nothing goes into the
-// project's skill folders. Run again in a project that is set up, it adds the skills
-// and keeps the project's files.
+// project's skill folders. Run again in a project that is set up, it adds the skills and
+// keeps the project's files, except in a project that keeps its own OpenSpec skills: there
+// it deletes them, edited or not, and clears skillsScope. Never run it in one (keepsSkills).
 var InitArgs = []string{"init", "--tools", "claude,codex", "--scope", "global", "--no-animation", "--no-copilot-cloud"}
+
+// FoldersArgs is `openspec init` for a project that keeps its own skills: it makes the
+// openspec folders and touches no skill. (`--scope project` would write over edited ones.)
+var FoldersArgs = []string{"init", "--tools", "none", "--no-animation", "--no-copilot-cloud"}
+
+// projectSkillsHint is the command that puts OpenSpec's skills in the project. Orai only
+// names it: what goes into the repository is the project's choice.
+const projectSkillsHint = "`openspec init --tools claude,codex --scope project`"
 
 // SkillDirs are where InitArgs puts OpenSpec's entry skill, relative to the home folder.
 var SkillDirs = []string{".claude/skills/openspec", ".agents/skills/openspec"}
@@ -62,6 +71,32 @@ func missingSkills() []string {
 		}
 	}
 	return missing
+}
+
+// hasSkills reports an OpenSpec skill in the project's <folder>/skills. A name is enough:
+// OpenSpec links the ones in .claude to .agents.
+func hasSkills(root, folder string) bool {
+	found, _ := filepath.Glob(filepath.Join(root, folder, "skills", "openspec*"))
+	return len(found) > 0
+}
+
+// roleSkills reports OpenSpec skills in the project that Claude Code or Codex reads.
+func roleSkills(root string) bool { return hasSkills(root, ".claude") || hasSkills(root, ".agents") }
+
+var projectScope = regexp.MustCompile(`(?m)^skillsScope\s*:\s*["']?project["']?\s*(#.*)?$`)
+
+// keepsSkills reports a project that keeps OpenSpec's skills in the repository: some
+// tool's are there (a global init deletes every tool's), or its config says so.
+func keepsSkills(root string) bool {
+	if hasSkills(root, ".*") {
+		return true
+	}
+	for _, name := range []string{"config.yaml", "config.yml"} {
+		if data, err := os.ReadFile(filepath.Join(root, config.OpenSpecDir, name)); err == nil {
+			return projectScope.Match(data)
+		}
+	}
+	return false
 }
 
 // lookPath resolves a binary on PATH; tests swap it.
@@ -160,14 +195,22 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 			"OpenSpec is not set up in this project yet (no "+Changes+")", "`orai setup`")
 		return []doctor.Check{c.WithDetail(detail)}
 	}
-	if missing := missingSkills(); len(missing) > 0 {
+	where := "its skills installed for every project"
+	if roleSkills(p.Root) {
+		where = "its skills kept in this project"
+	} else if missing := missingSkills(); len(missing) > 0 && keepsSkills(p.Root) {
+		c := doctor.New(Component, doctor.Degraded,
+			fmt.Sprintf("OpenSpec %s is set up here and its skills belong in this project, but Claude Code and Codex have none", ver),
+			projectSkillsHint+", then commit them")
+		return []doctor.Check{c.WithDetail(detail)}
+	} else if len(missing) > 0 {
 		c := doctor.New(Component, doctor.Degraded,
 			fmt.Sprintf("OpenSpec %s is set up here, but its skills are not installed for this computer (%s)", ver, strings.Join(missing, ", ")),
 			"`orai setup` (runs `openspec init --tools claude,codex --scope global`)")
 		return []doctor.Check{c.WithDetail(detail)}
 	}
 	checks := []doctor.Check{doctor.New(Component, doctor.Healthy,
-		fmt.Sprintf("OpenSpec %s, its skills installed for every project", ver), "").WithDetail(detail)}
+		fmt.Sprintf("OpenSpec %s, %s", ver, where), "").WithDetail(detail)}
 
 	if !deep {
 		return append(checks, doctor.New(Component+".specs", doctor.NotChecked, "spec validation runs with --deep", ""))
@@ -212,7 +255,8 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 
 // SetupStep is `orai setup`'s OpenSpec step: `openspec init` with the global skills when
 // the project is not set up or this computer lacks the skills, skipping (never failing
-// the whole setup) when the tool is missing or too old.
+// the whole setup) when the tool is missing or too old. A project that keeps its own
+// skills gets only the openspec folders, when they are missing.
 // OpenSpec keeps an existing openspec/config.yaml, so the starter rules setup wrote
 // before this step stay.
 func SetupStep(p *project.Project) string {
@@ -227,9 +271,18 @@ func SetupStep(p *project.Project) string {
 	if err != nil {
 		return "openspec: skipped (OpenSpec is not installed; the tools step could not install it)"
 	}
-	ready := initialized(p.Root)
-	if ready && len(missingSkills()) == 0 {
-		return "openspec: already set up"
+	ready, own := initialized(p.Root), keepsSkills(p.Root)
+	args, kept := InitArgs, ""
+	if own {
+		args = FoldersArgs
+		if roleSkills(p.Root) {
+			kept = " (its skills are kept in this project)"
+		} else if len(missingSkills()) > 0 {
+			kept = "; its skills belong in this project but Claude Code and Codex have none: " + projectSkillsHint
+		}
+	}
+	if ready && (own || len(missingSkills()) == 0) {
+		return "openspec: already set up" + kept
 	}
 	env := Env(cfg)
 	ver, major, err := version(binary, p.Root, env)
@@ -239,8 +292,11 @@ func SetupStep(p *project.Project) string {
 	if major < MinMajor {
 		return fmt.Sprintf("openspec: skipped (OpenSpec %s is too old; `mise use -g %s`, then `orai setup`)", ver, doctor.SpecOpenSpec)
 	}
-	if _, err := run(append([]string{binary}, InitArgs...), p.Root, env, 120*time.Second); err != nil {
+	if _, err := run(append([]string{binary}, args...), p.Root, env, 120*time.Second); err != nil {
 		return "openspec: init failed: " + err.Error()
+	}
+	if own {
+		return "openspec: set up (specs in " + config.OpenSpecSpecs + ")" + kept
 	}
 	if ready {
 		return "openspec: installed its skills for every project on this computer (~/.claude/skills, ~/.agents/skills)"
