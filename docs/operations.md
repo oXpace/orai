@@ -481,7 +481,7 @@ orai board --json        # 같은 내용을 줄이지 않은 JSON으로
 | 내 차례 | 받지 않은 메시지 수와, 내가 받아 아직 닫지 않은 요청, 내가 남긴 열린 인계(작업 이름과 읽는 명령만, 첫 줄은 보이지 않음). 역할 세션이면 그 역할, 밖이면 `user`가 `나`다 |
 | 멈춘 것 | 남이 받은 요청 가운데 근거가 있는 것: 받은 역할이 실행 중이 아님·일시정지·마지막 턴 끊김, 알린 지 10분이 지나도록 받지 않음, 시한 지남, 막힘, 수락한 뒤 하루 넘게 회신 없음. 근거와 다음에 할 명령 하나를 보인다. 원인은 추정하지 않는다 |
 | 기다리는 요청 | 그 밖에 역할들과 `user`가 받은 열린 요청 |
-| 변경 | `[integrations.openspec]`이 있으면 역할 worktree마다 활성 change의 체크한 task 수/전체 task 수와 역할. 모두 체크했지만 보관하지 않은 것은 `보관 전`이다. 폴더마다 `openspec list --json`(5초 제한)을 한 번 실행하므로 병합 전 진행도 보인다 |
+| 변경 | `[integrations.openspec]`이 있으면 역할 worktree마다 활성 change의 체크한 task 수/전체 task 수와 역할. 모두 체크했지만 보관하지 않은 것은 `보관 전`이다. OpenSpec이 셀 과제를 찾지 못한 change는 `과제 없음`이고 끝난 것으로 세지 않는다. 폴더마다 `openspec list --json`(5초 제한)을 한 번 실행하므로 병합 전 진행도 보인다 |
 | job | 실행 중·대기(기다리는 이유 포함)와 24시간 안에 실패한 최근 셋 |
 
 - 요청의 열림 판정은 받은 쪽의 `orai inbox --open`과 같고 이 컴퓨터의 `--close` 표시도 따른다. 오래 머문 것부터 보인다.
@@ -677,11 +677,12 @@ pause_on_memory_pressure = true
 
 - `install.path`는 PATH가 찾는 orai와 도구가 Node 버전 안의 `npm -g` 사본이거나 mise 것보다 앞선 다른 사본인지 본다. 지울 명령을 보인다.
 - `role.<역할>.env`는 역할 mise 환경(선택 파일, 신원 키, 신뢰, 겹침)을 본다([역할 mise 환경](#역할-mise-환경)).
+- `openspec.schema`와 `openspec.lifecycle`은 프로젝트가 자기 schema나 preset을 쓸 때만 나온다([OpenSpec](#openspec-스펙)).
 - `guidance`는 생성한 지침이 이 버전과 다른지, `guidance.overlap`은 다른 도구가 넣은 지침이 Orai와 겹치는지 본다(CodeGraph 지시 블록과 프롬프트 훅, AMQ 스킬. 프로젝트와 사용자 폴더. OpenSpec 스킬은 겹침이 아니다). 겹침은 알리기만 하고 파일은 바꾸지 않는다. `orai <역할>`도 지침이 낡았으면 시작할 때 한 줄로 알린다.
 
 ```sh
 orai doctor           # 읽기 전용. 모델을 불러오지 않음
-orai doctor --deep    # shelf의 실제 검색(vector, lex+vec, 본문 조회), CodeGraph 심볼 조회, OpenSpec 스펙 검증까지
+orai doctor --deep    # shelf의 실제 검색(vector, lex+vec, 본문 조회), CodeGraph 심볼 조회, OpenSpec 스펙과 프로젝트 schema 검증까지
 orai doctor --json    # 같은 내용을 JSON으로 (detail 포함, 스크립트·에이전트용)
 orai doctor --help    # 표시와 종료 코드 설명
 ```
@@ -916,11 +917,14 @@ openspec validate --specs                    # 본 스펙 검증 (`orai doctor -
   actions:
     orai-report:
       title: Orai 역할에 완료 보고
+      description: 역할 세션에서 구현이 끝나면 맡긴 역할에게 완료를 보고한다
       instructions: |
         Orai 역할 세션(환경변수 ORAI_ROLE이 있다)에서만 한다. 아니면 아무것도 하지 않는다.
         이 change로 받은 열린 todo(`orai inbox --open`)가 있으면 검증한 뒤 `orai todo done <ID> --file <보고>`로 보고한다.
+        보고 형식은 .agents/skills/orai/references/roles.md의 "보고 형식"이다. 받은 todo가 없으면 하지 않는다.
     orai-docs:
       title: 소유 문서 갱신 확인
+      description: 보관하기 전에 바뀐 경로를 설명하는 문서가 따라 갱신됐는지 본다
       instructions: |
         `orai doctor --json`에서 component가 `docs.stale`인 항목을 본다. 없거나 `detail.stale`이 비었으면 넘어간다.
         나온 문서마다 이 change가 바꾼 동작을 설명하는 문장을 찾아 이 change에서 고친다. 고칠 문장이 없으면 그대로 둔다. 사용자에게 묻지 않는다.
@@ -932,6 +936,8 @@ openspec validate --specs                    # 본 스펙 검증 (`orai doctor -
       action: orai-docs
       mode: auto
 ```
+- **preset**: `config.yaml`이 `presets:`로 preset(2.4.0부터)을 연결하면 setup과 doctor가 `openspec lifecycle actions --json`을 읽는다. OpenSpec은 같은 동작이 프로젝트와 preset 양쪽에 있으면 그 preset을 쓰는 change에 동작을 하나도 주지 않으므로, preset이 `orai-report`나 `orai-docs`를 주면 `orai setup`은 프로젝트의 Orai 블록을 걷어낸다(`openspec preset extract` 뒤에 `orai setup`을 한 번 실행한다). 그때부터 두 동작은 preset 소유다. Orai는 preset 파일을 고치지 않고, 이 버전의 내용과 다르면 doctor가 알린다. 위 YAML로 고친다. preset을 읽지 못하면 setup은 `config.yaml`을 그대로 두고 알린다.
+- **schema**: doctor는 `config.yaml`의 `schema`가 OpenSpec이 찾지 못하는 이름이면 쓸 수 있는 이름과 함께 알린다. `--deep`은 `openspec/schemas`를 `openspec schema validate`로 검증한다. `openspec schema`는 실험 기능이라 결과를 읽지 못하면 확인하지 못한 것(`·`)으로만 보인다. 어떤 schema를 쓸지는 프로젝트가 정한다.
 - **기록할 곳**: 스펙은 요구와 동작 계약, change는 설계·기술 결정과 구현 단계, 이슈 트래커는 실검증·재검증·테스트 보강·버그를 담는다. 새 프로젝트의 시작 규칙에 들어 있고, 기존 `config.yaml`에는 직접 적는다.
 - **텔레메트리**: OpenSpec은 명령 이름과 버전을 보낸다. Orai는 역할 세션과 자기 실행에 `OPENSPEC_TELEMETRY=0`을 넣는다. 켜려면 `[integrations.openspec]`에 `telemetry = true`를 적는다. 역할 세션 밖에서 직접 실행할 때는 사용자의 설정을 따른다.
 - **스킬을 프로젝트에 두기**: 팀이 스킬을 저장소에 함께 두려면 `openspec init --tools claude,codex --scope project`를 실행하고 커밋한다. Orai는 그 스킬을 지우거나 고치지 않고, 갱신은 프로젝트 안에서 `openspec update`로 한다. 전역으로 돌아가려면 `openspec init --tools claude,codex --scope global`을 직접 실행한다(프로젝트의 스킬이 지워진다).
@@ -986,6 +992,10 @@ orai code check    # 진단과 smoke 심볼 조회
 | QMD를 끈 뒤 서버가 남음(`shelf.server` degraded) | `orai shelf stop` |
 | OpenSpec이 준비되지 않았거나 스킬이 없음(`openspec` not-ready·degraded) | `orai setup` (`openspec init --tools claude,codex --scope global`을 실행한다). `skillsScope: project`인데 스킬이 없으면 doctor가 알리는 `openspec init --tools claude,codex --scope project`를 실행하고 커밋한다 |
 | OpenSpec 1.x(`openspec` unsupported) | `mise use -g github:Fission-AI/OpenSpec` 후 `orai setup`. 1.x가 남긴 `.claude/commands/openspec/`, AGENTS.md의 OpenSpec 블록은 `openspec update`가 정리한다 |
+| 없는 schema 이름이나 잘못된 schema(`openspec.schema` degraded) | `config.yaml`의 `schema:`를 doctor가 보인 이름으로 고친다. 프로젝트 schema는 `openspec schema validate`가 보인 곳을 고친다 |
+| preset을 읽지 못하거나 동작이 겹침(`openspec.lifecycle` degraded) | doctor가 보인 조치를 따른다. Orai 동작이 겹치면 `orai setup` |
+| preset의 Orai 동작이 낡음(`openspec.lifecycle` degraded) | "OpenSpec" 절의 YAML을 preset에 옮긴다. 저장소에서 연결한 preset이면 이어서 `openspec preset update` |
+| preset을 쓰지 않는 change에 Orai 동작이 없음(`openspec.lifecycle` degraded) | 그 change의 `.openspec.yaml`에서 `schema:` 줄을 `preset: <이름>`으로 바꾼다. 곧 끝날 change면 그대로 끝내도 된다(완료 보고와 문서 확인은 직접 한다) |
 | 스펙 검증 실패(`openspec.specs` degraded) | `openspec validate --specs`로 빠진 절(Purpose, 시나리오 등)을 확인해 스펙을 고친다 |
 
 ## 검증

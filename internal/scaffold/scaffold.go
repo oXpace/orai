@@ -432,6 +432,7 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 		if p, ok := regular(OpenSpecConfig); ok {
 			lifecycle := Template("openspec-lifecycle.yaml")
 			data, err := os.ReadFile(p)
+			given, unread := presetGives(root, applied.OpenSpec)
 			switch {
 			case errors.Is(err, fs.ErrNotExist):
 				starter := Template("openspec-config.yaml")
@@ -439,6 +440,13 @@ func Plan(root string, opts Options) ([]Action, []string, error) {
 				actions = append(actions, Action{Description: "Create " + OpenSpecConfig + " (test-first starter rules and the Orai lifecycle action)",
 					Path: p, Data: []byte(text), Mode: 0o644})
 			case err != nil:
+			case unread != nil:
+				notes = append(notes, OpenSpecConfig+" links presets, and whether they give the Orai lifecycle actions is unknown ("+unread.Error()+"), so the file is left as it is; run `orai setup` again once OpenSpec can read them")
+			case given:
+				current := string(data)
+				if cleaned, found := withoutBlock(FreeOpenSpecKeys(current), "hash"); found {
+					actions = append(actions, Action{Description: "Take the Orai lifecycle block out of " + OpenSpecConfig + " (a linked preset gives its actions)", Path: p, Data: []byte(cleaned), Mode: 0o644, Backup: true, Guidance: true})
+				}
 			case ownLifecycle(string(data)):
 				notes = append(notes, OpenSpecConfig+" declares its own lifecycle, so Orai adds none; to report finished work from role sessions and check owned documents before archiving, add the orai-report and orai-docs actions under it as docs/operations.md (OpenSpec) shows")
 			default:

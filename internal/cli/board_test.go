@@ -398,6 +398,22 @@ func fakeOpenSpec(t *testing.T, p *project.Project, listing string) (*project.Pr
 	return loaded, filepath.Join(bin, "runs")
 }
 
+// 시나리오: 셀 과제가 없는 change
+func TestBoardDoesNotCountAChangeWithoutTasks(t *testing.T) {
+	p, _ := boardProject(t)
+	fakeOpenSpec(t, p, `{"changes":[{"name":"add-x","completedTasks":2,"totalTasks":5,"status":"in-progress"},
+{"name":"own-steps","completedTasks":0,"totalTasks":0,"status":"no-tasks"}]}`)
+	text, b := lookBoard(t)
+	changes := group(text, "변경")
+	if !regexp.MustCompile(`(?m)^  own-steps +과제 없음 `).MatchString(changes) || strings.Contains(changes, "0/0") ||
+		strings.Contains(changes, "보관 전") || !strings.Contains(changes, "남은 과제 3") {
+		t.Fatalf("변경:\n%s", text)
+	}
+	if len(b.Changes) != 2 || b.Changes[1].Complete || b.Changes[1].Total != 0 {
+		t.Fatalf("JSON: %+v", b.Changes)
+	}
+}
+
 // 시나리오: 병합 전 진행 / 같은 폴더를 쓰는 역할 / 전체 목록 / OpenSpec 실패
 func TestBoardShowsChangesUntilArchived(t *testing.T) {
 	p, _ := boardProject(t)

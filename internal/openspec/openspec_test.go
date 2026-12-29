@@ -3,6 +3,7 @@ package openspec_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -255,6 +256,19 @@ func TestAProjectKeepingItsOwnSkillsGetsNoGlobalInit(t *testing.T) {
 	}
 }
 
+// A project path is not a pattern: skills under one with glob characters still count.
+func TestSkillsAreFoundUnderAnyProjectPath(t *testing.T) {
+	p := writeProject(t, declared)
+	log := fakeOpenSpec(t, "2.5.0", `{"items": []}`)
+	moved := *p
+	moved.Root = filepath.Join(p.Root, "a[b]*")
+	writeFile(t, &moved, "openspec/changes/.gitkeep", "")
+	writeFile(t, &moved, ".agents/skills/openspec/SKILL.md", "the user's")
+	if line := openspec.SetupStep(&moved); strings.Contains(calls(t, log), "init") {
+		t.Fatalf("init ran: %s\n%s", line, calls(t, log))
+	}
+}
+
 // skillsScope in a comment, nested or global is not the project's choice.
 func TestOnlyATopLevelProjectScopeKeepsSkillsInTheProject(t *testing.T) {
 	for _, text := range []string{"# skillsScope: project\n", "context: |\n  skillsScope: project\n", "skillsScope: global\n"} {
@@ -343,5 +357,89 @@ func TestProgressReportsAFailure(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if _, ok, err := openspec.Progress(p.Config.OpenSpec, p.Root); !ok || err == nil {
 		t.Fatalf("missing binary: ok %v err %v", ok, err)
+	}
+}
+
+// fakeSchema answers `openspec schema which <name> --json` and `schema validate --json`
+// with the outputs and exit codes OpenSpec 2.4.2 and 2.5.0 print.
+func fakeSchema(t *testing.T, which, validate string, code int) {
+	t.Helper()
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase \"$1 $2\" in\n--version*) echo 2.5.0 ;;\n" +
+		"validate*) echo '{\"items\": []}' ;;\n" +
+		"'schema which') cat <<'JSON'\n" + which + "\nJSON\nexit " + strconv.Itoa(code) + " ;;\n" +
+		"'schema validate') cat <<'JSON'\n" + validate + "\nJSON\nexit " + strconv.Itoa(code) + " ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(bin, "openspec"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
+}
+
+// 시나리오: 없는 스키마 / 읽지 못하는 schema 명령 / 프로젝트 스키마 검증
+func TestSchemaDiagnosis(t *testing.T) {
+	const missing = `{"error": "Schema 'nope' not found", "available": ["spec-driven", "team"]}`
+	const found = `{"name": "team", "source": "project"}`
+	const valid = `{"valid": true, "schemas": [{"name": "team", "valid": true, "issues": []}]}`
+	const invalid = `{"valid": false, "schemas": [{"name": "team", "valid": false, "issues": [{"message": "Parse error"}]}, {"name": "ok", "valid": true}]}`
+	for name, c := range map[string]struct {
+		config, which, validate string
+		code                    int
+		schemas, deep           bool
+		status                  string // "" for no openspec.schema check
+		say                     string
+	}{
+		"built in":              {config: "schema: spec-driven\n", which: missing, code: 1},
+		"no schema line":        {config: "context: |\n  schema: nope\n", which: missing, code: 1},
+		"missing":               {config: "schema: \"nope\" # ours\n", which: missing, code: 1, status: doctor.Degraded, say: "spec-driven, team"},
+		"found":                 {config: "schema: team\n", which: found},
+		"command unreadable":    {config: "schema: team\n", which: "error: unknown command 'schema'", code: 1, status: doctor.NotChecked},
+		"deep, valid":           {config: "schema: team\n", which: found, validate: valid, schemas: true, deep: true, status: doctor.Healthy, say: "1"},
+		"deep, invalid":         {config: "schema: spec-driven\n", validate: invalid, code: 1, schemas: true, deep: true, status: doctor.Degraded, say: "team: Parse error"},
+		"deep, unreadable":      {config: "schema: spec-driven\n", validate: "?", code: 1, schemas: true, deep: true, status: doctor.NotChecked},
+		"deep, none of its own": {config: "schema: spec-driven\n", validate: "?", code: 1, deep: true},
+		"schemas, not deep":     {config: "schema: spec-driven\n", validate: invalid, code: 1, schemas: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := writeProject(t, declared)
+			fakeSchema(t, c.which, c.validate, c.code)
+			writeFile(t, p, "openspec/changes/.gitkeep", "")
+			writeFile(t, p, ".agents/skills/openspec/SKILL.md", "x")
+			writeFile(t, p, "openspec/config.yaml", c.config)
+			if c.schemas {
+				writeFile(t, p, "openspec/schemas/team/schema.yaml", "name: team\n")
+			}
+			checks := openspec.Diagnose(p, c.deep)
+			if checks[0].Status != doctor.Healthy || checks[1].Component != "openspec.specs" {
+				t.Fatalf("%+v", checks)
+			}
+			var got []doctor.Check
+			for _, check := range checks[2:] {
+				if check.Component == "openspec.schema" {
+					got = append(got, check)
+				}
+			}
+			if c.status == "" {
+				if len(got) != 0 {
+					t.Fatalf("%+v", got)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].Status != c.status || !strings.Contains(got[0].Reason+got[0].NextAction, c.say) {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+}
+
+// The schema problem shows even while the skills are missing.
+func TestAMissingSchemaIsNotHiddenByMissingSkills(t *testing.T) {
+	p := writeProject(t, declared)
+	fakeSchema(t, `{"error": "Schema 'nope' not found", "available": ["spec-driven"]}`, "", 1)
+	writeFile(t, p, "openspec/changes/.gitkeep", "")
+	writeFile(t, p, "openspec/config.yaml", "schema: nope\n")
+	checks := openspec.Diagnose(p, false)
+	if len(checks) != 2 || checks[0].Status != doctor.Degraded || checks[1].Component != "openspec.schema" {
+		t.Fatalf("%+v", checks)
 	}
 }

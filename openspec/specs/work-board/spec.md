@@ -139,3 +139,11 @@ OpenSpec을 쓰면 `변경`은 역할 worktree마다 `openspec list --json`이 �
 - **GIVEN** dev가 `orai handoff --work a`로 남긴 열린 인계가 있다
 - **WHEN** dev와 lead가 각각 `orai board`를 실행한다
 - **THEN** dev의 `내 차례`에 `a`와 `orai handoff --show --work a`가 있고 첫 줄은 없으며, lead의 출력에는 그 인계가 없다
+
+### Requirement: 과제 없는 change는 끝난 것으로 세지 않는다
+OpenSpec이 셀 과제를 찾지 못한 change를 `변경` 묶음은 `과제 없음`으로 보여야 하고(SHALL), `보관 전`으로 보이거나 세지 않아야 한다(MUST NOT).
+
+#### Scenario: 과제가 없는 change
+- **GIVEN** 체크 목록이 없는 change `draft`
+- **WHEN** `orai board`를 실행한다
+- **THEN** `draft`가 `과제 없음`으로 있고 `보관 전`이 아니다

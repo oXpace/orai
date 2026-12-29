@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -73,11 +74,22 @@ func missingSkills() []string {
 	return missing
 }
 
+// readConfig is the project's OpenSpec config, nil when there is none. Orai looks for
+// single top-level lines in it and parses no YAML.
+func readConfig(root string) []byte {
+	for _, name := range []string{"config.yaml", "config.yml"} {
+		if data, err := os.ReadFile(filepath.Join(root, config.OpenSpecDir, name)); err == nil {
+			return data
+		}
+	}
+	return nil
+}
+
 // hasSkills reports an OpenSpec skill in the project's <folder>/skills. A name is enough:
 // OpenSpec links the ones in .claude to .agents.
 func hasSkills(root, folder string) bool {
-	found, _ := filepath.Glob(filepath.Join(root, folder, "skills", "openspec*"))
-	return len(found) > 0
+	entries, _ := os.ReadDir(filepath.Join(root, folder, "skills"))
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasPrefix(e.Name(), "openspec") })
 }
 
 // roleSkills reports OpenSpec skills in the project that Claude Code or Codex reads.
@@ -88,15 +100,13 @@ var projectScope = regexp.MustCompile(`(?m)^skillsScope\s*:\s*["']?project["']?\
 // keepsSkills reports a project that keeps OpenSpec's skills in the repository: some
 // tool's are there (a global init deletes every tool's), or its config says so.
 func keepsSkills(root string) bool {
-	if hasSkills(root, ".*") {
-		return true
-	}
-	for _, name := range []string{"config.yaml", "config.yml"} {
-		if data, err := os.ReadFile(filepath.Join(root, config.OpenSpecDir, name)); err == nil {
-			return projectScope.Match(data)
+	entries, _ := os.ReadDir(root)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") && hasSkills(root, e.Name()) {
+			return true
 		}
 	}
-	return false
+	return projectScope.Match(readConfig(root))
 }
 
 // lookPath resolves a binary on PATH; tests swap it.
@@ -164,7 +174,7 @@ func initialized(root string) bool {
 }
 
 // Diagnose is the read-only OpenSpec diagnosis: not-configured → binary on PATH →
-// version → initialized → (deep) the main specs validate.
+// version → initialized → skills → (deep) the main specs validate → schema.
 func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	cfg := p.Config.OpenSpec
 	if cfg == nil {
@@ -195,6 +205,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 			"OpenSpec is not set up in this project yet (no "+Changes+")", "`orai setup`")
 		return []doctor.Check{c.WithDetail(detail)}
 	}
+	schema := schemaChecks(binary, p.Root, env, deep)
 	where := "its skills installed for every project"
 	if roleSkills(p.Root) {
 		where = "its skills kept in this project"
@@ -202,25 +213,30 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 		c := doctor.New(Component, doctor.Degraded,
 			fmt.Sprintf("OpenSpec %s is set up here and its skills belong in this project, but Claude Code and Codex have none", ver),
 			projectSkillsHint+", then commit them")
-		return []doctor.Check{c.WithDetail(detail)}
+		return append([]doctor.Check{c.WithDetail(detail)}, schema...)
 	} else if len(missing) > 0 {
 		c := doctor.New(Component, doctor.Degraded,
 			fmt.Sprintf("OpenSpec %s is set up here, but its skills are not installed for this computer (%s)", ver, strings.Join(missing, ", ")),
 			"`orai setup` (runs `openspec init --tools claude,codex --scope global`)")
-		return []doctor.Check{c.WithDetail(detail)}
+		return append([]doctor.Check{c.WithDetail(detail)}, schema...)
 	}
 	checks := []doctor.Check{doctor.New(Component, doctor.Healthy,
 		fmt.Sprintf("OpenSpec %s, %s", ver, where), "").WithDetail(detail)}
 
+	return append(append(checks, specsCheck(binary, p.Root, env, deep)), schema...)
+}
+
+// specsCheck validates the main specs when deep.
+func specsCheck(binary, root string, env []string, deep bool) doctor.Check {
 	if !deep {
-		return append(checks, doctor.New(Component+".specs", doctor.NotChecked, "spec validation runs with --deep", ""))
+		return doctor.New(Component+".specs", doctor.NotChecked, "spec validation runs with --deep", "")
 	}
-	out, runErr := run([]string{binary, "validate", "--specs", "--json", "--no-interactive"}, p.Root, env, 120*time.Second)
+	out, runErr := run([]string{binary, "validate", "--specs", "--json", "--no-interactive"}, root, env, 120*time.Second)
 	// validate exits 1 when a spec is invalid and still prints the report: read that
 	// first. A failed run that names no invalid spec is never healthy.
-	failedRun := func() []doctor.Check {
-		return append(checks, doctor.New(Component+".specs", doctor.Blocked, fmt.Sprintf("openspec validate failed: %v", runErr),
-			"Run `openspec validate --specs` in the project folder to see the error"))
+	failedRun := func() doctor.Check {
+		return doctor.New(Component+".specs", doctor.Blocked, fmt.Sprintf("openspec validate failed: %v", runErr),
+			"Run `openspec validate --specs` in the project folder to see the error")
 	}
 	var report struct {
 		Items []struct {
@@ -232,9 +248,9 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 		if runErr != nil {
 			return failedRun()
 		}
-		return append(checks, doctor.New(Component+".specs", doctor.Blocked,
+		return doctor.New(Component+".specs", doctor.Blocked,
 			fmt.Sprintf("openspec validate printed something other than its JSON report: %v", err),
-			"Run `openspec validate --specs --json` in the project folder to see the output"))
+			"Run `openspec validate --specs --json` in the project folder to see the output")
 	}
 	var failed []string
 	for _, item := range report.Items {
@@ -243,14 +259,14 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 		}
 	}
 	if len(failed) > 0 {
-		return append(checks, doctor.New(Component+".specs", doctor.Degraded,
+		return doctor.New(Component+".specs", doctor.Degraded,
 			fmt.Sprintf("%d of %d spec(s) fail validation: %s", len(failed), len(report.Items), strings.Join(failed, ", ")),
-			"`openspec validate --specs` shows what each one lacks"))
+			"`openspec validate --specs` shows what each one lacks")
 	}
 	if runErr != nil {
 		return failedRun()
 	}
-	return append(checks, doctor.New(Component+".specs", doctor.Healthy, fmt.Sprintf("%d spec(s) valid", len(report.Items)), ""))
+	return doctor.New(Component+".specs", doctor.Healthy, fmt.Sprintf("%d spec(s) valid", len(report.Items)), "")
 }
 
 // SetupStep is `orai setup`'s OpenSpec step: `openspec init` with the global skills when
