@@ -361,6 +361,13 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
 - #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
 
+## 0.19.0: 프로젝트가 정한 OpenSpec 설정 (2026-12-29)
+
+- 스킬 삭제: 전역 `openspec init --scope global`은 프로젝트에 있는 모든 도구의 OpenSpec 스킬과 `skillsScope`를 지운다(실제 2.4.2·2.5.0). 0.13.0부터 setup이 전역 스킬이 없을 때 이것을 실행했다. 프로젝트 스킬을 바꾸지 않는 명령은 `init --tools none`뿐이다. change `keep-project-openspec-setup`.
+- 큰 파일 분할(#204): `scaffold.go`, `cli/work.go`, `config.go`를 같은 패키지 안에서 책임별로 나눴다. 이것으로 #204를 닫았다.
+- OpenSpec 진단: 같은 lifecycle 동작이 프로젝트와 preset에 있으면 OpenSpec은 종료 코드 0으로 끝나면서 그 preset의 change에 동작을 주지 않는다. `openspec doctor`는 없는 schema, 읽지 못하는 preset, 겹친 동작에서 모두 정상이다. preset은 2.4.0부터 있다. change `diagnose-openspec-workflow`.
+- 작성 규칙과 역할 안내(#214): change `guide-openspec-writing`. 넣지 않은 것은 전용 스키마·preset, 이슈 자동 대조, 과제 자동 체크·이슈 자동 종료다.
+
 ## 0.18.0: 끝을 알 수 있는 역할과 job (2026-12-29)
 
 - 큰 파일 분할(#204): `job.go`, `runtime.go`, `cli.go`를 같은 패키지 안에서 책임별로 나눴다. `scaffold.go`, `config.go`, `cli/work.go`는 남겼다.
@@ -427,6 +434,19 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 인자 없는 `orai inbox`(#180): 20건을 본문과 함께 읽음 처리해, 긴 보고 뒤의 짧은 승인 회신을 확인 전에 놓쳤다. 이제 `--headers`와 같은 목록만 보이고 읽음 처리는 `orai inbox <ID>`로 연 것만 한다. 예전 일괄 받기는 `--all`. 스킬은 알림 ID를 `요청` 줄부터 한 건씩 열게 바꿨다. change `list-inbox-and-read-dash-body`.
 
 ## 검증 기록
+
+### 2026-12-29, 0.19.0 (macOS)
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| lint, 전체 `go test -race` | fake·fixture | 통과 |
+| `mise run compat` | 실제 AMQ 최신판 | 통과 |
+| `mise run vuln` | macOS와 `GOOS=linux` | 걸린 취약점 없음 |
+| 프로젝트 스킬과 설정 보존 | 격리한 HOME, 임시 프로젝트, 빌드한 바이너리, 실제 OpenSpec 2.4.2·2.5.0 | 스킬과 `skillsScope`가 남고 두 번째 setup은 파일을 바꾸지 않는다 |
+| preset으로 옮긴 뒤 setup, `openspec.lifecycle`·`openspec.schema` | 위와 같음 | change가 두 동작을 받는다. 겹침·읽지 못함·낡음·없는 schema·깨진 schema를 알리고, 보인 조치로 풀린다 |
+| 새 작성 규칙 | 위와 같음 | `openspec instructions`가 싣는다 |
+
+미검증: 실제 역할 세션이 새 안내와 preset의 동작을 따르는지, git에서 연결한 preset의 `openspec preset update`(#178), Linux에서 빌드한 바이너리.
 
 ### 2026-12-29, 0.18.0 (macOS)
 
