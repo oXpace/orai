@@ -1032,12 +1032,25 @@ orai code check    # 진단과 smoke 심볼 조회
 mise run check           # gofmt + go vet + test
 mise run test            # race 검사기, 빌드한 바이너리를 checkout 밖에서 실행하는 종단 테스트 포함
                          # (AMQ가 설치돼 있으면 메일함 양방향 호환 테스트도 실행)
-mise run compat          # 호환성 검증: 실제 AMQ 최신판과 메일함 양방향 호환 (internal/mail을 바꾸면 PR 전에)
+mise run compat          # 호환성 검증: 실제 AMQ 최신판과 메일함 양방향 호환, 실제 Codex에서 역할 세션의 계약
+                         # (internal/mail이나 Codex에 넘기는 것을 바꾸면 PR 전에)
 mise run vuln            # 알려진 취약점 검사 (govulncheck, Release 게시 전에 자동으로 돈다)
 mise run dist 0.0.0-ci   # 릴리스 압축 3개와 SHA256SUMS (CI는 check와 이것을 실행)
 ```
 
 테스트는 실제 역할 세션, 실제 프로젝트 메일함, `8181` 서버를 건드리지 않는다. fake provider와 fixture로 통과한 것을 실제 provider 동작으로 기록하지 않는다.
+
+`mise run compat`의 Codex 검사(`cmd/orai/codex_test.go`, macOS)는 PATH의 실제 Codex TUI를 `orai <역할>`로 띄운다. 모델은 로컬 가짜 서버이고 `HOME`과 `CODEX_HOME`은 빈 임시 폴더라 로그인이 필요 없고, `~/.codex`와 실행 중인 Codex를 건드리지 않는다.
+
+| 보는 것 | 통과 조건 |
+|---|---|
+| 새 대화 | hook 신뢰 화면을 넘기면 SessionStart hook이 대화를 기록한다. 모델이 실행한 명령이 이 역할·프로젝트·실행의 환경을 가진다 |
+| 알림 | 보낸 메시지의 ID가 `codex queue`를 거쳐 모델 입력에 들어온다 |
+| `Esc`와 정상 종료 | Interrupt hook이 끊긴 턴을 기록하고 Stop hook이 지운다 |
+| `/clear` | 새 대화로 기록이 바뀌고 실행과 신원은 그대로이며 알림이 새 대화로 간다 |
+| 종료와 이어가기 | 실행이 끝나면 남는 프로세스가 없다. 다시 열면 같은 대화가 새 실행의 신원으로 이어진다 |
+
+Codex가 없으면 `NOT CHECKED`를 찍는다. 통과가 아니다. 진짜 모델의 판단, 로그인, 공용 daemon을 쓰는 다른 Codex와 함께 도는 상황은 보지 않는다.
 
 ### 실제 파일럿 (계정·호스트 준비 후)
 
