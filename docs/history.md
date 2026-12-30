@@ -361,6 +361,15 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
 - #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
 
+## 0.20.0: 믿을 수 있는 신호 (2026-12-30)
+
+- 틀린 대응표: `docs.stale`은 맞는 파일이 없는 패턴과 없는 문서를 건너뛰고 정상이라고 답했다. 이제 이름을 대고 not-checked로 보인다. merge 커밋은 코드 변경으로도 문서 확인으로도 세지 않는다. 확인만 한 문서는 커밋 trailer `Docs-Checked`로 기록한다. change `trust-doc-owners`.
+- 실제 Codex 계약 검사: 0.15.2와 0.15.4는 Codex의 바뀐 동작 때문에 낸 수정이었고 fake provider 테스트는 둘 다 잡지 못했다. `mise run compat`이 pseudo terminal에서 실제 Codex TUI를 띄운다. 0.15.1과 0.15.3의 인자로 되돌리면 실패한다. change `check-real-codex`.
+- 절 단위 비교: 큰 문서는 아무 절이나 고쳐도 최신으로 보였다. 이 저장소의 표를 절로 바꾸자 가려져 있던 절 12곳이 나왔고, 그중 여섯에 틀리거나 빠진 내용이 있었다. change `own-doc-sections`.
+- 끝낼 때 보이기: `orai review`와 `orai todo done`이 이번 작업에서 확인하지 않은 문서를 한 줄로 보인다. 보내기를 막지 않는다. change `show-docs-to-check`.
+- 비교하는 checkout: `docs.stale`은 역할 worktree에서도 main checkout을 봐서 그 역할의 변경을 놓쳤다. 계획에 없던 변경이며 유지한다. 이제 doctor를 부른 worktree를 비교한다.
+- 릴리스 전 `compat`이 한 번 실패했다. Codex가 hook 검토 메뉴를 그린 직후의 키를 흘려, 테스트의 Enter가 `Trust all` 대신 `Review hooks`를 골랐다(8회 중 1회 재현). 제품 문제가 아니라 테스트 문제다. 선택이 화면에 보인 뒤 Enter를 보내게 고치고 14회 연속 통과했다.
+
 ## 0.19.0: 프로젝트가 정한 OpenSpec 설정 (2026-12-29)
 
 - 스킬 삭제: 전역 `openspec init --scope global`은 프로젝트에 있는 모든 도구의 OpenSpec 스킬과 `skillsScope`를 지운다(실제 2.4.2·2.5.0). 0.13.0부터 setup이 전역 스킬이 없을 때 이것을 실행했다. 프로젝트 스킬을 바꾸지 않는 명령은 `init --tools none`뿐이다. change `keep-project-openspec-setup`.
@@ -434,6 +443,18 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 인자 없는 `orai inbox`(#180): 20건을 본문과 함께 읽음 처리해, 긴 보고 뒤의 짧은 승인 회신을 확인 전에 놓쳤다. 이제 `--headers`와 같은 목록만 보이고 읽음 처리는 `orai inbox <ID>`로 연 것만 한다. 예전 일괄 받기는 `--all`. 스킬은 알림 ID를 `요청` 줄부터 한 건씩 열게 바꿨다. change `list-inbox-and-read-dash-body`.
 
 ## 검증 기록
+
+### 2026-12-30, 0.20.0 (macOS)
+
+| 범위 | 종류 | 결과 |
+|---|---|---|
+| lint, 전체 `go test -race` | fake·fixture, 임시 저장소의 실제 git | 통과 |
+| 메일함 호환 | 실제 AMQ 0.296.0과 0.306.2 | 통과 |
+| 역할 세션의 계약: 새 대화, 알림, `Esc`, `/clear`, 이어가기, 남은 프로세스 | 실제 Codex 0.180.0, 빈 `CODEX_HOME`, 가짜 모델 | 통과 |
+| 절 단위 비교 | 이 저장소의 표, 따로 짠 스크립트와 대조 | 같은 절 12곳 |
+| 비교 시간 | 이 저장소, 커밋 2만 개의 합성 저장소 | 약 1초, 4.7초 |
+
+미검증: 실제 역할 세션이 `문서 확인` 줄과 `Docs-Checked` 안내를 따르는지, 로그인한 실제 모델, 다른 Codex가 띄운 공용 daemon이 있을 때의 알림(#178), Linux의 실제 Codex, Claude Code의 같은 계약, 다른 프로젝트의 실제 표.
 
 ### 2026-12-29, 0.19.0 (macOS)
 
