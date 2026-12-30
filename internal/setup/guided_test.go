@@ -394,3 +394,98 @@ func TestAFailedLeftoverIsPutBack(t *testing.T) {
 		t.Fatalf("output:\n%s", h.out.String())
 	}
 }
+
+// meddler is setup's output; it changes the project the first time Go ahead? is asked,
+// as another editor or session would.
+type meddler struct {
+	bytes.Buffer
+	do func()
+}
+
+func (m *meddler) Write(p []byte) (int, error) {
+	if m.do != nil && bytes.Contains(p, []byte("Go ahead?")) {
+		do := m.do
+		m.do = nil
+		do()
+	}
+	return m.Buffer.Write(p)
+}
+
+// Contract tests for fix-setup-and-message-guidance: 질문하는 동안 바뀐 설정은 덮어쓰지 않는다 (#234)
+func TestSettingsChangedWhileAskingAreNotOverwritten(t *testing.T) {
+	for _, c := range []struct {
+		name, file string
+		before     string // orai.local.toml before setup, when not ""
+		early      bool
+		change     func(t *testing.T, path string)
+	}{
+		{"다른 편집기가 고쳤다", project.ConfigName, "", false, func(t *testing.T, path string) {
+			data, _ := os.ReadFile(path)
+			os.WriteFile(path, append(data, "\n[docs.owners]\n\"docs/a.md\" = [\"internal/**\"]\n"...), 0o644)
+		}},
+		{"그사이 지워졌다", project.ConfigName, "", false, func(t *testing.T, path string) { os.Remove(path) }},
+		{"그사이 생겼다", "orai.local.toml", "", false, func(t *testing.T, path string) { os.WriteFile(path, nil, 0o644) }},
+		{"이 컴퓨터의 설정이 지워졌다", "orai.local.toml", "# mine\n", false, func(t *testing.T, path string) { os.Remove(path) }},
+		{"먼저 옮길 옛 형식이 있다", project.ConfigName, "", true, func(t *testing.T, path string) {
+			os.WriteFile(path, []byte("schema = 1\n# mine\n"), 0o644)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fakeHome(t)
+			root := newProject(t, "integrations.openspec")
+			path := filepath.Join(root, c.file)
+			if c.before != "" {
+				os.WriteFile(path, []byte(c.before), 0o644)
+			}
+			h := &harness{}
+			g := h.guide(strings.Repeat("\n", 20))
+			if c.early {
+				os.WriteFile(path, []byte("schema = 1\n"), 0o644)
+				g.Migrations = func(string) []setup.Leftover {
+					return []setup.Leftover{{ID: "config-schema-1", Early: true, Summary: "schema 1", Plan: "convert",
+						Apply: func(*backup.Run) error { return os.WriteFile(path, []byte("schema = 2\n"), 0o644) }}}
+				}
+			}
+			var changed map[string]string
+			g.Out = &meddler{do: func() { c.change(t, path); changed = snapshot(t, root) }}
+			_, err := setup.RunGuided(root, scaffold.Options{}, false, g, nil, noDiagnosis)
+			var stopped setup.ErrChanged
+			if !errors.As(err, &stopped) || !strings.Contains(err.Error(), c.file) || !strings.Contains(err.Error(), "`orai setup` again") {
+				t.Fatalf("not stopped: %v", err)
+			}
+			sameFiles(t, changed, snapshot(t, root))
+			if len(h.mise) != 0 || len(backupRuns(t, root)) != 0 {
+				t.Fatalf("something ran: %v %v", h.mise, backupRuns(t, root))
+			}
+		})
+	}
+	t.Run("같은 내용으로 다시 저장했다", func(t *testing.T) {
+		fakeHome(t)
+		root := newProject(t, "integrations.openspec")
+		path := filepath.Join(root, project.ConfigName)
+		h := &harness{}
+		g := h.guide(strings.Repeat("\n", 20))
+		g.Out = &meddler{do: func() { data, _ := os.ReadFile(path); os.WriteFile(path, data, 0o644) }}
+		if _, err := setup.RunGuided(root, scaffold.Options{}, false, g, nil, noDiagnosis); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("바뀐 뒤 다시 고르기", func(t *testing.T) {
+		fakeHome(t)
+		root := newProject(t, "integrations.openspec")
+		path := filepath.Join(root, project.ConfigName)
+		h := &harness{}
+		// pin, roles, engine, openspec by Enter, then Choose again.
+		g := h.guide("\n\n\n\n2\n" + strings.Repeat("\n", 20))
+		g.Out = &meddler{do: func() {
+			data, _ := os.ReadFile(path)
+			os.WriteFile(path, append(data, "\n# mine\n"...), 0o644)
+		}}
+		if _, err := setup.RunGuided(root, scaffold.Options{}, false, g, nil, noDiagnosis); err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(path); !strings.Contains(string(data), "# mine") || !strings.Contains(string(data), "[integrations.openspec]") {
+			t.Fatalf("orai.toml:\n%s", data)
+		}
+	})
+}

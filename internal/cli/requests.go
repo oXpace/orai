@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/work"
@@ -39,25 +38,21 @@ func printRemaining(p *project.Project, root mail.Root, me string, out io.Writer
 	if len(open) == 0 && len(notes) == 0 {
 		return nil
 	}
-	as := ""
-	if me == config.UserHandle {
-		as = " --as user"
-	}
 	text := "남은 일:\n"
 	for i, r := range open {
 		if i == remainingRows {
-			text += fmt.Sprintf("  외 %d건 → orai inbox --open%s\n", len(open)-i, as)
+			text += fmt.Sprintf("  외 %d건 → %s\n", len(open)-i, p.Next.Command("orai inbox --open"))
 			break
 		}
-		text += fmt.Sprintf("  %s  %s  from %s  %s  %s%s\n", kindTitles[r.Kind], mail.ShortID(r.ID), r.With, r.Thread, r.Status, sinceText(r.Since, time.Now()))
+		text += fmt.Sprintf("  %s  %s  from %s  %s  %s%s\n", work.KindTitles[r.Kind], mail.ShortID(r.ID), r.With, r.Thread, r.Status, sinceText(r.Since, time.Now()))
 	}
 	for i, h := range notes {
 		if i == remainingRows {
-			text += fmt.Sprintf("  외 %d건 → orai handoff --list\n", len(notes)-i)
+			text += fmt.Sprintf("  외 %d건 → %s\n", len(notes)-i, p.Next.Command("orai handoff --list"))
 			break
 		}
 		text += fmt.Sprintf("  인계  %s  %s  %s\n      읽기: %s · 끝나면: %s\n", mail.ShortID(h.ID), workName(h.Work), h.Subject,
-			handoffCommand("show", h.Work), handoffCommand("close", h.Work))
+			p.Next.Command(handoffCommand("show", h.Work)), p.Next.Command(handoffCommand("close", h.Work)))
 	}
 	_, err = io.WriteString(out, text)
 	return err
@@ -88,10 +83,10 @@ func printUnanswered(out io.Writer, p *project.Project, root mail.Root, me strin
 	for _, n := range counts {
 		total += n
 	}
-	hint := "orai inbox --open"
+	hint := p.Next.Command("orai inbox --open")
 	if total >= manyOpen {
 		// Many open requests usually mean old ones handled elsewhere and never closed.
-		hint += "; close old ones handled elsewhere: orai inbox --close --before 14d --dry-run"
+		hint += "; close old ones handled elsewhere: " + p.Next.Command("orai inbox --close --before 14d --dry-run")
 	}
 	_, err = fmt.Fprintf(out, "unanswered: %s (%s)\n", strings.Join(parts, ", "), hint)
 	return err
@@ -359,7 +354,7 @@ func runOpen(p *project.Project, root mail.Root, me string, o options, stdout io
 			return 1, err
 		}
 	}
-	_, err = fmt.Fprintln(stdout, "read one again: orai inbox <ID> --again")
+	_, err = fmt.Fprintln(stdout, "read one again: "+p.Next.Command("orai inbox <ID> --again"))
 	return 0, err
 }
 

@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +30,17 @@ import (
 // pseudo-version from a checkout) is never pinned.
 var releaseVersion = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+$`)
 
+// ErrChanged is a settings file that changed after the questions read it: the answers
+// were given for what it held before, so nothing was changed.
+type ErrChanged struct {
+	Name string
+	Next project.Next
+}
+
+func (e ErrChanged) Error() string {
+	return e.Name + " changed while setup was asking; nothing was changed. " + e.Next.Guidance("Run `orai setup` again")
+}
+
 // ErrCancelled is a cancel at the summary, or the input ending: nothing was changed.
 var ErrCancelled = errors.New("setup cancelled; nothing was changed")
 
@@ -48,6 +60,8 @@ type Guide struct {
 	Migrations func(root string) []Leftover
 	// Auto takes every default without asking: the non-interactive setup.
 	Auto bool
+	// Next writes the commands setup names to run next.
+	Next project.Next
 }
 
 // choose asks question with numbered options and returns the picked one (from 0). An
@@ -121,14 +135,47 @@ type answers struct {
 	removals map[string]scaffold.Overlap
 	fixes    []Leftover // version leftovers picked
 	notes    []string
+	read     []settingsFile // the settings files as this round read them
+}
+
+// settingsFile is a settings file's content at one moment; content is nil without one.
+type settingsFile struct {
+	path    string
+	content []byte
+	failed  bool // it is there but could not be read
+}
+
+func readSettings(root string) []settingsFile {
+	var files []settingsFile
+	for _, name := range []string{project.ConfigName, config.LocalName} {
+		f := settingsFile{path: filepath.Join(root, name)}
+		data, err := os.ReadFile(f.path)
+		if err == nil {
+			f.content = append([]byte{}, data...) // never nil: an empty file is a file
+		}
+		f.failed = err != nil && !errors.Is(err, os.ErrNotExist)
+		files = append(files, f)
+	}
+	return files
+}
+
+// unchanged is ErrChanged for the first settings file that no longer holds what this
+// round of questions read.
+func (a *answers) unchanged(root string, next project.Next) error {
+	for i, now := range readSettings(root) {
+		was := a.read[i]
+		if (was.content == nil) != (now.content == nil) || !bytes.Equal(was.content, now.content) || was.failed != now.failed {
+			return ErrChanged{filepath.Base(now.path), next}
+		}
+	}
+	return nil
 }
 
 // ask runs every question once.
 func (g *Guide) ask(root string, base scaffold.Options) (*answers, error) {
-	a := &answers{opts: base, removals: map[string]scaffold.Overlap{}}
-	configPath := filepath.Join(root, project.ConfigName)
-	shared, sharedErr := os.ReadFile(configPath)
-	hasConfig := sharedErr == nil
+	a := &answers{opts: base, removals: map[string]scaffold.Overlap{}, read: readSettings(root)}
+	configPath, shared := a.read[0].path, a.read[0].content
+	hasConfig := shared != nil
 
 	// Version leftovers that must be settled before the settings can be read (schema 1).
 	var leftovers []Leftover
@@ -220,12 +267,12 @@ func (g *Guide) ask(root string, base scaffold.Options) (*answers, error) {
 				if err != nil {
 					return nil, err
 				}
-				file := filepath.Join(root, config.LocalName)
+				target := a.read[1]
 				if where == 1 {
-					file = configPath
+					target = a.read[0]
 				}
-				text, _ := os.ReadFile(file)
-				edited, err := SetTOMLKey(string(text), "integrations.shelf", "engine", strconv.Quote(other))
+				file := target.path
+				edited, err := SetTOMLKey(string(target.content), "integrations.shelf", "engine", strconv.Quote(other))
 				if err != nil {
 					return nil, err
 				}
@@ -378,7 +425,7 @@ func (g *Guide) summary(root string, a *answers, actions []scaffold.Action) {
 	if count == 0 {
 		fmt.Fprintln(g.Out, "  · nothing beyond what setup always checks")
 	}
-	fmt.Fprintln(g.Out, "Originals go to .orai/backups/<time>/; `orai setup --backups` lists them and `orai setup --restore <time>` undoes a run.")
+	fmt.Fprintln(g.Out, g.Next.Guidance("Originals go to .orai/backups/<time>/; `orai setup --backups` lists them and `orai setup --restore <time>` undoes a run."))
 	for _, note := range a.notes {
 		fmt.Fprintln(g.Out, "  ! "+note)
 	}
@@ -416,6 +463,11 @@ func RunGuided(root string, opts scaffold.Options, tools bool, g *Guide,
 		if pick == 0 {
 			break
 		}
+	}
+	// The edits were made from what the questions read, so writing them over a file that
+	// someone changed since would lose that change (#234). Before anything is written.
+	if err := a.unchanged(root, g.Next); err != nil {
+		return 1, err
 	}
 	out := g.Out
 	fmt.Fprintln(out)
@@ -498,14 +550,14 @@ func RunGuided(root string, opts scaffold.Options, tools bool, g *Guide,
 			}
 			a.notes = append(a.notes, note)
 		}
-		code, err := finish(root, tools, out, steps, diagnose, a.notes)
+		code, err := finish(root, g.Next, tools, out, steps, diagnose, a.notes)
 		return code, err
 	}()
 	if closeErr := run.Close(); err == nil && closeErr != nil {
 		err = closeErr
 	}
 	if run.Stamp != "" {
-		fmt.Fprintf(out, "This run is kept as %s: `orai setup --restore %s` undoes it.\n", run.Stamp, run.Stamp)
+		fmt.Fprintf(out, "This run is kept as %s: `%s` undoes it.\n", run.Stamp, g.Next.Command("orai setup --restore "+run.Stamp))
 	}
 	if failed && code == 0 {
 		code = 1

@@ -276,7 +276,7 @@ func TestCodexNotifierShowsUserMail(t *testing.T) {
 	var shown []string
 	n.UserNotice = &UserNotice{Files: state.RoleFiles{Dir: h.files.Dir, Role: "user"}, Provider: "codex", Nonce: "run-one",
 		Pending: func() ([]string, error) { return []string{"u1", "u2"}, nil },
-		Sender:  func(string) string { return "dev" },
+		Header:  func(string) mail.Header { return mail.Header{From: "dev"} },
 		Show:    func(title, body string) error { shown = append(shown, body); return nil }}
 	n.Step()
 	n.Step()

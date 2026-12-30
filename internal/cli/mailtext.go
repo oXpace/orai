@@ -38,7 +38,7 @@ func printMessage(out io.Writer, h mail.Header, body, box string) error {
 	return nil
 }
 
-func printAlreadyReceived(out io.Writer, r mail.ReadResult) error {
+func printAlreadyReceived(out io.Writer, next project.Next, r mail.ReadResult) error {
 	h := r.Header
 	when := ""
 	if r.ReceivedAt != "" {
@@ -50,11 +50,11 @@ func printAlreadyReceived(out io.Writer, r mail.ReadResult) error {
 		fmt.Fprintf(out, "kind: %s\n", h.Kind)
 	}
 	fmt.Fprintln(out)
-	fmt.Fprintf(out, "Not shown again and must not be processed a second time. To read it on purpose: orai inbox %s --again\n", h.ID)
+	fmt.Fprintf(out, "Not shown again and must not be processed a second time. To read it on purpose: %s\n", next.Command("orai inbox "+h.ID+" --again"))
 	return nil
 }
 
-func printPeek(out io.Writer, items []mail.ListItem) error {
+func printPeek(out io.Writer, next project.Next, items []mail.ListItem) error {
 	if len(items) == 0 {
 		_, err := fmt.Fprintln(out, "no new messages")
 		return err
@@ -62,11 +62,11 @@ func printPeek(out io.Writer, items []mail.ListItem) error {
 	for _, it := range items {
 		fmt.Fprintf(out, "%s  from %s  %s  %s  %s  %s\n", it.ID, it.From, orDash(it.Kind), orDash(it.Thread), it.Created, orDash(it.Subject))
 	}
-	fmt.Fprintf(out, "%d new message(s), headers only and not received. Open them one at a time with `orai inbox <ID>` and read each to the end\n", len(items))
+	fmt.Fprintf(out, "%d new message(s), headers only and not received. Open them one at a time with `%s` and read each to the end\n", len(items), next.Command("orai inbox <ID>"))
 	return nil
 }
 
-func printDrained(out io.Writer, r mail.DrainResult, limit int) error {
+func printDrained(out io.Writer, next project.Next, r mail.DrainResult, limit int) error {
 	for i, it := range r.Drained {
 		if i > 0 {
 			fmt.Fprintln(out)
@@ -78,9 +78,9 @@ func printDrained(out io.Writer, r mail.DrainResult, limit int) error {
 		h := mail.Header{ID: it.ID, From: it.From, To: it.To, Thread: it.Thread, Subject: it.Subject,
 			Created: it.Created, Kind: it.Kind}
 		printMessage(out, h, body, "")
-		printCloseWith(out, h, body)
+		printCloseWith(out, next, h, body)
 		if it.ReceiptError != "" {
-			fmt.Fprintf(out, "note: received, but its receipt was not written yet (%s); the next `orai inbox %s` writes it\n", it.ReceiptError, it.ID)
+			fmt.Fprintf(out, "note: received, but its receipt was not written yet (%s); the next `%s` writes it\n", it.ReceiptError, next.Command("orai inbox "+it.ID))
 		}
 	}
 	for _, d := range r.DeadLettered {
@@ -97,7 +97,7 @@ func printDrained(out io.Writer, r mail.DrainResult, limit int) error {
 	case r.Count == 0:
 		fmt.Fprintln(out, "no new messages")
 	case limit > 0 && r.Count >= limit:
-		fmt.Fprintf(out, "received %d message(s); more may be waiting: run `orai inbox --all` again\n", r.Count)
+		fmt.Fprintf(out, "received %d message(s); more may be waiting: run `%s` again\n", r.Count, next.Command("orai inbox --all"))
 	default:
 		fmt.Fprintf(out, "received %d message(s)\n", r.Count)
 	}
@@ -132,7 +132,7 @@ func printNotReady(p *project.Project, out io.Writer, to []string) {
 			continue
 		}
 		if n := runtime.SessionState(p, role).NotReady; n != nil && n.Lasting(time.Now()) {
-			fmt.Fprintf(out, "note: %s is running but gets no notification (%s); the message waits in its mailbox. Check: orai doctor\n", name, n.Text())
+			fmt.Fprintf(out, "note: %s is running but gets no notification (%s); the message waits in its mailbox. Check: %s\n", name, n.Text(), p.Next.Command("orai doctor"))
 		}
 	}
 }
@@ -146,11 +146,11 @@ func orDash(s string) string {
 
 // printCloseWith names the command that closes a received request (#113 Q2): the next
 // message is part of the work, so the reader need not look it up.
-func printCloseWith(out io.Writer, h mail.Header, body string) {
+func printCloseWith(out io.Writer, next project.Next, h mail.Header, body string) {
 	if len(h.To) == 1 && h.To[0] == h.From {
 		return // a note to oneself owes nobody an answer
 	}
 	if close := work.CloseWith(h, body); close != "" {
-		fmt.Fprintf(out, "닫기: %s\n", close)
+		fmt.Fprintf(out, "닫기: %s\n", next.Command(close))
 	}
 }

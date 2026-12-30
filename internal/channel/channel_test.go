@@ -300,7 +300,7 @@ func TestNotifyingChannelShowsUserMail(t *testing.T) {
 	s := startWith(t, func(c *Channel) {
 		c.UserNotice = &providers.UserNotice{Files: state.RoleFiles{Dir: c.StateDir, Role: "user"}, Provider: "claude", Nonce: c.Nonce,
 			Pending: func() ([]string, error) { return []string{"u1"}, nil },
-			Sender:  func(string) string { return "lead" },
+			Header:  func(string) mail.Header { return mail.Header{From: "lead"} },
 			Show:    func(title, body string) error { shown <- body; return nil }}
 	})
 	s.initialize()

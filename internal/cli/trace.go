@@ -157,7 +157,8 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 		}
 		message.Detail += "헤더를 읽지 못한 사본: " + strings.Join(unreadable, "; ")
 		if len(sent) == 0 {
-			message.Status, message.NextStep = "error", "읽지 못한 사본은 그 ID의 orai inbox나 orai inbox --all이 dlq로 옮긴다. 파일을 직접 확인한다"
+			message.Status, message.NextStep = "error", fmt.Sprintf("읽지 못한 사본은 그 ID의 %s나 %s이 dlq로 옮긴다. 파일을 직접 확인한다",
+				p.Next.Command("orai inbox"), p.Next.Command("orai inbox --all"))
 		}
 	}
 	report.Legs["message"] = message
@@ -211,7 +212,7 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 		detail = "메일함에 사본이 없는 수신자: " + strings.Join(missing, ", ")
 	}
 	report.Legs["delivery"] = leg(delivery, detail,
-		"보낸 쪽 결과를 본다: 배달하지 못한 수신자는 orai inbox --open --sent에 '배달 안 됨'으로 남는다")
+		"보낸 쪽 결과를 본다: 배달하지 못한 수신자는 "+p.Next.Command("orai inbox --open --sent")+"에 '배달 안 됨'으로 남는다")
 
 	// 알림: each recipient's ledger, every record (a new run re-announces under its nonce).
 	var notified []any
@@ -244,7 +245,7 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 		notes = append(notes, "상태·답 메시지라 요청이 함께 오지 않으면 처음 본 뒤 10초까지 모아서 알린다")
 	}
 	notification := leg(notified, strings.Join(notes, "; "),
-		"알림을 보냈다고 추정하지 않는다. 기록은 이 버전부터 남고, 역할이 실행 중일 때만 생긴다. 지금 상태: "+statusCommands(recipients))
+		"알림을 보냈다고 추정하지 않는다. 기록은 이 버전부터 남고, 역할이 실행 중일 때만 생긴다. 지금 상태: "+statusCommands(p.Next, recipients))
 	if errorSeen && len(notified) == 0 {
 		notification.Status = "error"
 	}
@@ -260,7 +261,7 @@ func buildTrace(p *project.Project, t mail.Traced) traceReport {
 		}
 	}
 	report.Legs["receipt"] = leg(received, "",
-		"아직 받지 않았다: 받는 역할이 실행 중인지, 알림을 받는지 본다("+statusCommands(recipients)+")")
+		"아직 받지 않았다: 받는 역할이 실행 중인지, 알림을 받는지 본다("+statusCommands(p.Next, recipients)+")")
 
 	// 회신: messages that name it in refs, once per ID.
 	var replies []any
@@ -388,15 +389,15 @@ func evidenceLine(key string, e map[string]any) string {
 }
 
 // statusCommands is `orai status <role>` for each recipient that is a role.
-func statusCommands(recipients []string) string {
+func statusCommands(next project.Next, recipients []string) string {
 	var commands []string
 	for _, r := range recipients {
 		if r != config.UserHandle {
-			commands = append(commands, "orai status "+r)
+			commands = append(commands, next.Command("orai status "+r))
 		}
 	}
 	if len(commands) == 0 {
-		return "orai status"
+		return next.Command("orai status")
 	}
 	return strings.Join(commands, ", ")
 }

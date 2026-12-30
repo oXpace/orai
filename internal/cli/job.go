@@ -152,7 +152,7 @@ func runJob(argv []string, stdout, stderr io.Writer) (int, error) {
 				return 0, printJSON(stdout, views)
 			}
 			if len(views) == 0 {
-				fmt.Fprintln(stdout, "no jobs yet; `orai job run <task>` runs one")
+				fmt.Fprintln(stdout, p.Next.Guidance("no jobs yet; `orai job run <task>` runs one"))
 				return 0, nil
 			}
 			for _, v := range views {
@@ -277,7 +277,7 @@ func jobRun(p *project.Project, o options, stdout, stderr io.Writer) (int, error
 			return 1, printErr
 		}
 	} else {
-		printJobResult(stdout, r)
+		printJobResult(stdout, p, r)
 	}
 	if err != nil {
 		return 1, err
@@ -313,7 +313,7 @@ func jobWait(p *project.Project, o options, stdout io.Writer) (int, error) {
 			return 1, err
 		}
 	case ended:
-		printJobResult(stdout, &v.Record)
+		printJobResult(stdout, p, &v.Record)
 	default:
 		fmt.Fprintf(stdout, "job %s: still %s (waited %s; the job goes on)\n", v.ID, v.Status, job.Short(limit))
 		if w := waitingText(v); w != "" {
@@ -322,7 +322,7 @@ func jobWait(p *project.Project, o options, stdout io.Writer) (int, error) {
 		if v.DeadlineAt != "" {
 			fmt.Fprintf(stdout, "its limit: %s\n", v.DeadlineAt)
 		}
-		fmt.Fprintf(stdout, "wait again: orai job wait %s\n", v.ID)
+		fmt.Fprintf(stdout, "wait again: %s\n", p.Next.Command("orai job wait "+v.ID))
 	}
 	switch {
 	case !ended:
@@ -346,9 +346,9 @@ func durationOption(o options, name string, target *time.Duration) error {
 	return nil
 }
 
-func printJobResult(out io.Writer, r *job.Record) {
+func printJobResult(out io.Writer, p *project.Project, r *job.Record) {
 	fmt.Fprintf(out, "job %s: %s%s\n", r.ID, r.Status, jobDetail(r))
-	fmt.Fprintf(out, "details: orai job show %s\n", r.ID)
+	fmt.Fprintf(out, "details: %s\n", p.Next.Command("orai job show "+r.ID))
 }
 
 func jobDetail(r *job.Record) string {

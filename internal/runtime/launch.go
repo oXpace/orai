@@ -240,7 +240,7 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	pending, _ := pendingCount(root, role.Name)
 	screen.started(p, role, savedID, pending, added)
 	if GuidanceStale(p) {
-		screen.warn(staleGuidance)
+		screen.warn(staleGuidance(p))
 	}
 	for _, note := range configNotes {
 		screen.warn(note)
@@ -298,7 +298,7 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 			UserNotice: &providers.UserNotice{Files: p.RoleFiles(config.UserHandle), Provider: "codex", Nonce: nonce,
 				Pending: func() ([]string, error) { return root.Pending(config.UserHandle) },
 				Passive: func(id string) bool { return root.Passive(config.UserHandle, id) },
-				Sender:  func(id string) string { return root.Sender(config.UserHandle, id) },
+				Header:  func(id string) mail.Header { return root.Unread(config.UserHandle, id) },
 				Show:    desktop.Notifier()}}
 		if err := root.Watch(ctx, role.Name, 2*time.Second, notifier.Step); err != nil {
 			ticker := time.NewTicker(2 * time.Second)

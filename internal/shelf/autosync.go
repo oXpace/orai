@@ -218,7 +218,7 @@ func AutoSyncRole(p *project.Project, role string, running bool) string {
 func autoSyncCheck(s *Settings) doctor.Check {
 	const component = "shelf.autosync"
 	if s.Project.Config.Shelf != nil && s.Project.Config.Shelf.AutoSyncOff {
-		return doctor.New(component, doctor.Healthy, "off (autosync = false); after editing documents: orai shelf sync", "")
+		return doctor.New(component, doctor.Healthy, "off (autosync = false); after editing documents: "+s.Project.Next.Command("orai shelf sync"), "")
 	}
 	last := "no sync yet"
 	if info, err := os.Stat(s.SyncedFile()); err == nil {

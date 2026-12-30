@@ -131,7 +131,7 @@ func Lifecycle(p *project.Project, action string, out io.Writer) error {
 		synced := 0
 		for _, dir := range Folders(p) {
 			if !Indexed(dir) {
-				fmt.Fprintf(out, "%s: not built (orai code init)\n", dir)
+				fmt.Fprintf(out, "%s: not built (%s)\n", dir, p.Next.Command("orai code init"))
 				continue
 			}
 			if err := runStreaming(out, []string{binary, "sync", dir}, dir); err != nil {

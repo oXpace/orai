@@ -137,7 +137,7 @@ type withDocs struct {
 }
 
 // printDocs names the documents to check in one line, when there are any.
-func printDocs(out io.Writer, docs []string) error {
+func printDocs(p *project.Project, out io.Writer, docs []string) error {
 	if len(docs) == 0 {
 		return nil
 	}
@@ -145,7 +145,7 @@ func printDocs(out io.Writer, docs []string) error {
 	if len(docs) > remainingRows {
 		docs, more = docs[:remainingRows], fmt.Sprintf(" 외 %d건", len(docs)-remainingRows)
 	}
-	_, err := fmt.Fprintf(out, "문서 확인: %s%s. 이 작업이 바꾼 경로를 설명한다. 고치거나 Docs-Checked로 기록한다 → orai doctor\n", strings.Join(docs, ", "), more)
+	_, err := fmt.Fprintf(out, "문서 확인: %s%s. 이 작업이 바꾼 경로를 설명한다. 고치거나 Docs-Checked로 기록한다 → %s\n", strings.Join(docs, ", "), more, p.Next.Command("orai doctor"))
 	return err
 }
 

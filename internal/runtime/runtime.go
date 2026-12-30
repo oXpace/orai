@@ -74,12 +74,7 @@ func CanonicalUUID(s string) (string, error) {
 var Now = time.Now
 
 // ShellQuote quotes a word for POSIX shells (hook commands run through a shell).
-func ShellQuote(word string) string {
-	if word != "" && strings.Trim(word, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@%+=:,./-_") == "" {
-		return word
-	}
-	return "'" + strings.ReplaceAll(word, "'", `'"'"'`) + "'"
-}
+func ShellQuote(word string) string { return project.ShellQuote(word) }
 
 func str(m map[string]any, key string) string {
 	value, _ := m[key].(string)

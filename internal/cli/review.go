@@ -147,5 +147,5 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if err := printSent(p, stdout, "sent", result, "review_request"); err != nil {
 		return 0, err
 	}
-	return 0, printDocs(stdout, docs)
+	return 0, printDocs(p, stdout, docs)
 }

@@ -77,18 +77,19 @@ func Run(
 	if len(actions) == 0 {
 		mark(out, "✓", style.Green, "Files already current.")
 	}
-	return finish(root, tools, out, steps, diagnose, notes)
+	return finish(root, project.Next{}, tools, out, steps, diagnose, notes)
 }
 
 // finish runs the tool steps on the project as the files now are, prints the notes and
 // the diagnosis, and returns 1 when a tool step failed.
-func finish(root string, tools bool, out io.Writer, steps []func(*project.Project) string,
+func finish(root string, next project.Next, tools bool, out io.Writer, steps []func(*project.Project) string,
 	diagnose func(*project.Project) []doctor.Check, notes []string) (int, error) {
 	proj, err := project.Load(root)
 	if err != nil {
 		return 1, err
 	}
 
+	proj.Next = next
 	var lines []string
 	if tools {
 		for _, step := range steps {
@@ -98,24 +99,24 @@ func finish(root string, tools bool, out io.Writer, steps []func(*project.Projec
 		lines = []string{"openspec, shelf, codegraph: skipped (--no-tools)"}
 	}
 	for _, line := range lines {
-		stepLine(out, line)
+		stepLine(out, next.Guidance(line))
 	}
 	notes = append(notes, pendingNotes(proj)...)
 	for _, note := range notes {
-		mark(out, "!", style.Yellow, "Note: "+note)
+		mark(out, "!", style.Yellow, "Note: "+next.Guidance(note))
 	}
 
 	// The same view as `orai doctor`, limited to what still needs attention.
 	fmt.Fprintln(out)
-	checks := diagnose(proj)
+	checks := doctor.Reword(doctor.WithDefaultSteps(diagnose(proj)), next.Guidance)
 	doctor.Render(out, checks, false, "Diagnosis")
 	if status, _ := doctor.Overall(checks); status != doctor.Healthy {
-		fmt.Fprintln(out, "\nSetup is done; the steps above are what is left. Check again with `orai doctor`.")
+		fmt.Fprintln(out, next.Guidance("\nSetup is done; the steps above are what is left. Check again with `orai doctor`."))
 	} else {
 		if names := proj.Config.RoleNames(); len(names) > 0 {
-			fmt.Fprintf(out, "\nReady. Start a role in its own terminal: `orai %s`\n", names[0])
+			fmt.Fprintf(out, "\nReady. Start a role in its own terminal: `%s`\n", next.Command("orai "+names[0]))
 		} else {
-			fmt.Fprintln(out, "\nReady. No roles yet: add them with `orai setup --role NAME=PROVIDER` (for example --role lead=codex --role dev=claude).")
+			fmt.Fprintln(out, next.Guidance("\nReady. No roles yet: add them with `orai setup --role NAME=PROVIDER` (for example --role lead=codex --role dev=claude)."))
 		}
 	}
 

@@ -84,7 +84,7 @@ func roleEnv(p *project.Project, role config.Role, cwd string, env []string) ([]
 	out = append(out, "MISE_ENV="+roleenv.MiseEnv(caller, p.Config.RoleNames(), role.Name))
 	values, err := roleenv.Resolve(cwd, out)
 	if err != nil {
-		return out, "역할 mise 환경을 읽지 못함 → orai doctor (" + strings.ReplaceAll(err.Error(), "\n", " ") + ")"
+		return out, "역할 mise 환경을 읽지 못함 → " + p.Next.Command("orai doctor") + " (" + strings.ReplaceAll(err.Error(), "\n", " ") + ")"
 	}
 	return roleenv.Merge(out, values), ""
 }

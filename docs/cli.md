@@ -205,6 +205,9 @@ stdin), --body, --file, or piped stdin; it is sent as written, never run.
                         settle --superseded-by): the same passive marker, carrying the
                         successor and reason, closes the old one for both sides. Refused
                         when it would also close an earlier open request on that thread
+  reply <ID>            answer a message. A decision asked for takes one decision from you:
+                        a second one is refused (exit 2) with the ID of the first and
+                        the command that tells the requester the decision changed
   reply <ID> --deviation REASON
                         tell the requester why you will not do it as asked: a status reply
                         labelled deviation, REASON as its subject. The request stays open
@@ -505,7 +508,8 @@ in a terminal:
   older Orai left behind. Every default is the recommended change (add Orai and the
   integration tables, remove project items, apply leftovers); items in your own folders
   default to keep. It then shows the whole plan once and changes nothing until you pick
-  Proceed; Cancel or Ctrl-D changes nothing (exit 1).
+  Proceed; Cancel or Ctrl-D changes nothing (exit 1). If orai.toml or orai.local.toml
+  changed while it asked, setup changes nothing and stops (exit 1): run it again.
   Without a terminal (an agent, CI, a role session) setup takes every default without
   asking, so both give the same result.
   --interactive         ask even when setup cannot tell a person is there (stdin must be

@@ -47,7 +47,8 @@ in a terminal:
   older Orai left behind. Every default is the recommended change (add Orai and the
   integration tables, remove project items, apply leftovers); items in your own folders
   default to keep. It then shows the whole plan once and changes nothing until you pick
-  Proceed; Cancel or Ctrl-D changes nothing (exit 1).
+  Proceed; Cancel or Ctrl-D changes nothing (exit 1). If orai.toml or orai.local.toml
+  changed while it asked, setup changes nothing and stops (exit 1): run it again.
   Without a terminal (an agent, CI, a role session) setup takes every default without
   asking, so both give the same result.
   --interactive         ask even when setup cannot tell a person is there (stdin must be
@@ -262,7 +263,7 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	diagnose := func(p *project.Project) []doctor.Check { return Diagnose(p, false) }
 	// Without a person to ask, setup takes every default: the same result (2026-12-13).
 	if !o.flag("dry-run") {
-		g := &setup.Guide{In: bufio.NewReader(stdin), Out: stdout, Version: version.String(), Auto: !guided,
+		g := &setup.Guide{In: bufio.NewReader(stdin), Out: stdout, Version: version.String(), Auto: !guided, Next: setupNext(o, root),
 			LookPath: exec.LookPath, MiseUse: miseUse, UsesQMD: shelf.UsesQMD, Migrations: migrate.Find,
 			StopShelf: func(p *project.Project) error { return shelf.Lifecycle(p, "stop", io.Discard) }}
 		code, err := setup.RunGuided(root, opts, !o.flag("no-tools"), g, steps, diagnose)
@@ -282,6 +283,18 @@ func runSetup(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		announceRules(root, err)
 	}
 	return code, err
+}
+
+// setupNext is the project.Next of a setup run on root: without --project, setup picks
+// its folder by project.SetupTarget.
+func setupNext(o options, root string) project.Next {
+	if o.get("project") == "" {
+		return project.Next{}
+	}
+	if cwd, err := os.Getwd(); err == nil && project.SetupTarget(cwd) == root {
+		return project.Next{}
+	}
+	return project.Next{Project: root}
 }
 
 // announceRules tells the running roles once that the skill or guides they work by
@@ -335,6 +348,7 @@ func runBackups(o options, stdout io.Writer) (int, error) {
 		}
 		located = project.SetupTarget(cwd)
 	}
+	next := setupNext(o, located)
 	if o.flag("backups") {
 		runs, err := backup.List(located)
 		if err != nil {
@@ -363,19 +377,19 @@ func runBackups(o options, stdout io.Writer) (int, error) {
 			}
 			fmt.Fprintln(stdout, line)
 		}
-		fmt.Fprintln(stdout, "Undo one: orai setup --restore <stamp> (--dry-run first shows what it would do).")
+		fmt.Fprintln(stdout, "Undo one: "+next.Command("orai setup --restore <stamp>")+" (--dry-run first shows what it would do).")
 		return 0, nil
 	}
 	dry := o.flag("dry-run")
 	steps, stamp, err := backup.Restore(located, o.get("restore"), version.String(), dry)
 	var unknown *backup.UnknownRun
 	if errors.As(err, &unknown) {
-		return exitUsage, usagef("%v", err)
+		return exitUsage, usagef("%s", next.Guidance(err.Error()))
 	}
 	if err != nil {
 		backup.Print(stdout, steps, dry)
 		if stamp != "" {
-			fmt.Fprintf(stdout, "Stopped halfway. What was there before is kept as %s (orai setup --restore %s undoes this).\n", stamp, stamp)
+			fmt.Fprintf(stdout, "Stopped halfway. What was there before is kept as %s (%s undoes this).\n", stamp, next.Command("orai setup --restore "+stamp))
 		}
 		return 1, err
 	}
@@ -384,7 +398,7 @@ func runBackups(o options, stdout io.Writer) (int, error) {
 	case dry:
 		fmt.Fprintln(stdout, "Preview only. Run without --dry-run to restore.")
 	case stamp != "":
-		fmt.Fprintf(stdout, "What was there before is kept as %s (orai setup --restore %s undoes this).\n", stamp, stamp)
+		fmt.Fprintf(stdout, "What was there before is kept as %s (%s undoes this).\n", stamp, next.Command("orai setup --restore "+stamp))
 	}
 	if backup.Skipped(steps) {
 		return 1, nil
@@ -415,7 +429,7 @@ func runApply(o options, stdout io.Writer) (int, error) {
 		root = resolved
 	}
 	code, err := setup.ApplyIDs(root, version.String(), strings.Split(o.get("apply"), ","), migrate.Find(root),
-		o.flag("dry-run"), o.flag("user-scope"), stdout)
+		o.flag("dry-run"), o.flag("user-scope"), setupNext(o, root), stdout)
 	if code == exitUsage && err != nil {
 		return exitUsage, usagef("%v", err)
 	}
@@ -436,6 +450,7 @@ func runUninstall(o options, stdout io.Writer) (int, error) {
 	if err != nil {
 		return exitUsage, err
 	}
+	p.Next = project.NextAt(o.get("project"), p.Root)
 	for _, name := range p.Config.RoleNames() {
 		if runtime.Running(p, name) {
 			return 1, fmt.Errorf("role %s is running; end its session first", name)
@@ -459,7 +474,8 @@ func runUninstall(o options, stdout io.Writer) (int, error) {
 		err = closeErr
 	}
 	if run.Stamp != "" {
-		fmt.Fprintf(stdout, "Kept as %s: `orai setup --restore %s` puts it back. orai.toml stays, so `orai setup` sets the project up again.\n", run.Stamp, run.Stamp)
+		fmt.Fprintf(stdout, "Kept as %s: `%s` puts it back. orai.toml stays, so `%s` sets the project up again.\n", run.Stamp,
+			p.Next.Command("orai setup --restore "+run.Stamp), p.Next.Command("orai setup"))
 	}
 	if err != nil {
 		return 1, err

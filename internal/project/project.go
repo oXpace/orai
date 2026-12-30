@@ -149,6 +149,8 @@ func SetupTarget(cwd string) string {
 type Project struct {
 	Root   string
 	Config *config.Config
+	// Next writes the commands this run names to run next.
+	Next Next
 }
 
 func Load(path string) (*Project, error) {

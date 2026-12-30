@@ -131,11 +131,13 @@ func judgeNextRun(p *project.Project, role config.Role) nextRun {
 	return runResumes
 }
 
-func freshAdvice(role config.Role) string {
-	return "이어갈 수 없음 → orai " + role.Name + " --fresh"
+func freshAdvice(p *project.Project, role config.Role) string {
+	return "이어갈 수 없음 → " + p.Next.Command("orai "+role.Name+" --fresh")
 }
 
-const blockedAdvice = "다시 실행할 수 없음 → orai doctor"
+func blockedAdvice(p *project.Project) string {
+	return "다시 실행할 수 없음 → " + p.Next.Command("orai doctor")
+}
 
 // stopped reports the end of a run. Whether the conversation resumes and whether this
 // run was captured are separate questions: right after /clear the identity can be
@@ -147,17 +149,17 @@ func (v view) stopped(p *project.Project, role config.Role, next nextRun, captur
 	var resume, warning string
 	switch next {
 	case runResumes:
-		resume = " · 이어가기: orai " + role.Name
+		resume = " · 이어가기: " + p.Next.Command("orai "+role.Name)
 		if hookSkipped {
 			warning = "이번엔 알림 꺼짐 → 다음 실행에서 hook 승인"
 		}
 	case runNeedsFresh:
-		warning = freshAdvice(role)
+		warning = freshAdvice(p, role)
 		if hookSkipped {
 			warning += " 후 hook 승인"
 		}
 	default: // blocked, or the state this run wrote could not be saved
-		warning = blockedAdvice
+		warning = blockedAdvice(p)
 	}
 	if !v.quiet {
 		fmt.Fprintf(v.out, "○ %s 종료%s\n", v.paint(styleBold, title(p, role)), v.paint(styleDim, resume))
@@ -218,17 +220,17 @@ func statusRole(p *project.Project, name string, out io.Writer) error {
 	} else {
 		switch judgeNextRun(p, role) {
 		case runStarts:
-			run = "멈춤 · 시작: orai " + name
+			run = "멈춤 · 시작: " + p.Next.Command("orai "+name)
 		case runResumes:
-			run = "멈춤 · 이어가기: orai " + name
+			run = "멈춤 · 이어가기: " + p.Next.Command("orai "+name)
 		case runNeedsFresh:
-			run = "멈춤 · " + freshAdvice(role)
+			run = "멈춤 · " + freshAdvice(p, role)
 		default:
-			run = "멈춤 · " + blockedAdvice
+			run = "멈춤 · " + blockedAdvice(p)
 		}
 	}
 	if !item.Running && item.LastHookRun != nil {
-		notify = "마지막 hook 실행 " + oraiwork.FormatAge(time.Since(*item.LastHookRun)) + " 전 (신뢰 상태: orai doctor)"
+		notify = "마지막 hook 실행 " + oraiwork.FormatAge(time.Since(*item.LastHookRun)) + " 전 (신뢰 상태: " + p.Next.Command("orai doctor") + ")"
 	}
 	talk := "-"
 	if id, _ := item.SessionID.(string); id != "" {
@@ -243,10 +245,10 @@ func statusRole(p *project.Project, name string, out io.Writer) error {
 	rows := [][2]string{{"상태", run}, {"실행", engine(role)}, {"대화", talk},
 		{"폴더", folder(role)}, {"알림", notify}, {"메일", unread(item.Pending)}}
 	if item.Guide != nil && item.Guide.Drifted() && !item.Guide.setupOnly() {
-		rows = append(rows, [2]string{"지침", guideDriftText(*item.Guide) + " → orai doctor"})
+		rows = append(rows, [2]string{"지침", guideDriftText(*item.Guide) + " → " + p.Next.Command("orai doctor")})
 	}
 	if sync, ok := map[string]string{"looking": "자동 sync: 이 역할이 확인", "standing by": "자동 sync: 다른 역할이 확인",
-		"off": "자동 sync 꺼짐 (orai shelf sync)"}[item.AutoSync]; ok {
+		"off": "자동 sync 꺼짐 (" + p.Next.Command("orai shelf sync") + ")"}[item.AutoSync]; ok {
 		rows = append(rows, [2]string{"문서", sync})
 	}
 	for _, row := range rows {

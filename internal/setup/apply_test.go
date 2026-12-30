@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/oXpace/orai/internal/backup"
+	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/scaffold"
 )
 
@@ -43,11 +44,11 @@ func TestApplyIDsAppliesOnlyWhatIsNamed(t *testing.T) {
 		ids  []string
 		want string
 	}{{[]string{"nope"}, "nothing to apply"}, {[]string{"asks"}, "needs an answer"}, {[]string{userID}, "--user-scope"}, {nil, "needs IDs"}} {
-		if code, err := ApplyIDs(root, "test", tc.ids, leftovers, false, false, &out); code != 2 || err == nil || !strings.Contains(err.Error(), tc.want) {
+		if code, err := ApplyIDs(root, "test", tc.ids, leftovers, false, false, project.Next{}, &out); code != 2 || err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%v: %d %v", tc.ids, code, err)
 		}
 	}
-	if code, err := ApplyIDs(root, "test", []string{"stale-left", projectID}, leftovers, true, false, &out); code != 0 || err != nil ||
+	if code, err := ApplyIDs(root, "test", []string{"stale-left", projectID}, leftovers, true, false, project.Next{}, &out); code != 0 || err != nil ||
 		!strings.Contains(out.String(), "would apply stale-left") {
 		t.Fatalf("dry run: %d %v %s", code, err, out.String())
 	}
@@ -55,7 +56,7 @@ func TestApplyIDsAppliesOnlyWhatIsNamed(t *testing.T) {
 		t.Fatal("a dry run changed something")
 	}
 	out.Reset()
-	code, err := ApplyIDs(root, "test", []string{"stale-left", projectID}, leftovers, false, false, &out)
+	code, err := ApplyIDs(root, "test", []string{"stale-left", projectID}, leftovers, false, false, project.Next{}, &out)
 	if code != 0 || err != nil {
 		t.Fatalf("apply: %d %v %s", code, err, out.String())
 	}
@@ -68,7 +69,7 @@ func TestApplyIDsAppliesOnlyWhatIsNamed(t *testing.T) {
 	if len(runs) != 1 || !strings.Contains(out.String(), "orai setup --restore "+runs[0].Stamp) {
 		t.Fatalf("backup runs %+v, out %s", runs, out.String())
 	}
-	if code, err := ApplyIDs(root, "test", []string{userID}, leftovers, false, true, &out); code != 0 || err != nil {
+	if code, err := ApplyIDs(root, "test", []string{userID}, leftovers, false, true, project.Next{}, &out); code != 0 || err != nil {
 		t.Fatalf("user scope: %d %v", code, err)
 	}
 	if _, err := os.Stat(userSkill); err == nil {
