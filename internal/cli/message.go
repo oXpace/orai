@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -419,7 +420,11 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			}
 			return 0, printJSON(stdout, result)
 		}
-		result, err := root.Reply(me, o.args[0], body, o.get("kind"))
+		result, err := work.Reply(root, me, o.args[0], body, o.get("kind"), replyLockPath(p, me))
+		var answered *work.AnsweredError
+		if errors.As(err, &answered) {
+			return exitUsage, usagef("%v. To change the decision, send the new one: %s", err, changeDecision(answered.Request))
+		}
 		if err != nil {
 			return 1, retiredErr(p, err)
 		}
@@ -428,6 +433,18 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		}
 		return 0, printJSON(stdout, result)
 	}
+}
+
+// changeDecision is the command that tells the requester of an answered decision request
+// that the decision changed: a status reply, since `orai send --kind decision` on that
+// thread would ask the requester for a decision.
+func changeDecision(id string) string {
+	return "orai reply " + mail.ShortID(id) + " --kind status '결정 변경: <새 결정>'"
+}
+
+// replyLockPath orders the answers me sends from several places at once.
+func replyLockPath(p *project.Project, me string) string {
+	return filepath.Join(p.StateDir(), "open-requests", me+".reply.lock")
 }
 
 // hasFlag reports whether argv carries --name or --name=value.
