@@ -49,6 +49,13 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise use github:oXpace/orai@<이전 번호>`와 `orai setup`. `mise upgrade`는 이전 버전을 24시간 남겨 두므로 바로 돌아간다. 문제가 풀리면 `mise use github:oXpace/orai`로 다시 latest를 따른다.
 
+### 0.20.0 → 0.20.1
+
+| 대상 | 해야 할 일 |
+|---|---|
+| 생성 스킬 | `orai upgrade`가 이어서 실행하는 `orai setup`이 갱신한다. 커밋하고 실행 중인 역할을 다시 연다 |
+| 같은 결정 요청에 `orai reply`를 두 번 부르는 스크립트 | 두 번째는 종료 코드 2로 거부된다. 바뀐 결정은 `--kind status` 회신으로 보낸다 |
+
 ### 0.19.0 → 0.20.0
 
 | 대상 | 해야 할 일 |

@@ -127,6 +127,9 @@ func runDoctor(argv []string, stdout io.Writer) (int, error) {
 		context = map[string]any{"project": p.Root, "deep": deep}
 		header = "Orai project: " + p.Root
 	}
+	if !o.flag("json") {
+		checks = doctor.WithDefaultSteps(checks)
+	}
 	checks = doctor.Reword(checks, next.Guidance)
 	if o.flag("json") {
 		return doctor.Report(stdout, checks, context), nil

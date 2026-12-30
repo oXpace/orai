@@ -99,7 +99,7 @@ func finish(root string, next project.Next, tools bool, out io.Writer, steps []f
 		lines = []string{"openspec, shelf, codegraph: skipped (--no-tools)"}
 	}
 	for _, line := range lines {
-		stepLine(out, line)
+		stepLine(out, next.Guidance(line))
 	}
 	notes = append(notes, pendingNotes(proj)...)
 	for _, note := range notes {
@@ -108,7 +108,7 @@ func finish(root string, next project.Next, tools bool, out io.Writer, steps []f
 
 	// The same view as `orai doctor`, limited to what still needs attention.
 	fmt.Fprintln(out)
-	checks := doctor.Reword(diagnose(proj), next.Guidance)
+	checks := doctor.Reword(doctor.WithDefaultSteps(diagnose(proj)), next.Guidance)
 	doctor.Render(out, checks, false, "Diagnosis")
 	if status, _ := doctor.Overall(checks); status != doctor.Healthy {
 		fmt.Fprintln(out, next.Guidance("\nSetup is done; the steps above are what is left. Check again with `orai doctor`."))

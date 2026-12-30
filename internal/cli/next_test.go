@@ -121,6 +121,38 @@ func TestPrintedCommandsReachTheProjectNamed(t *testing.T) {
 	}
 }
 
+// Every way a command finds its project takes --project in front, as the hints put it.
+func TestTheProjectGoesBeforeAnyCommand(t *testing.T) {
+	a, _ := farProject(t)
+	if r := run("", "setup", "--no-tools", "--no-interactive", "--project", a.Root); !strings.Contains(r.out, "orai --project "+project.ShellQuote(a.Root)+" setup --restore ") {
+		t.Fatalf("setup: %+v", r)
+	}
+	next := project.Next{Project: a.Root}
+	for command, want := range map[string]string{
+		"orai setup --backups":   "change(s): orai.toml",
+		"orai doctor --json":     a.Root,
+		"orai job list":          "no jobs yet; `orai --project ",
+		"orai status":            "› dev",
+		"orai board --json":      `"me": "user"`,
+		"orai code check":        "",
+		"orai shelf check":       "",
+		"orai handoff --list":    "",
+		"orai dev --dry-run":     a.Root,
+		"orai run dev --dry-run": a.Root,
+	} {
+		r := paste(t, next.Command(command))
+		if strings.Contains(r.errOut, "usage:") || strings.Contains(r.errOut, "unknown") || !strings.Contains(r.out+r.errOut, want) {
+			t.Errorf("%s: %+v", command, r)
+		}
+	}
+	// Undoing that run works from here too.
+	backups := run("", "setup", "--backups", "--project", a.Root)
+	stamp := regexp.MustCompile(`\d{8}T\d{6}\S*`).FindString(backups.out)
+	if r := paste(t, next.Command("orai setup --restore "+stamp+" --dry-run")); stamp == "" || r.code != 0 {
+		t.Fatalf("restore %q: %+v\n%s", stamp, r, backups.out)
+	}
+}
+
 func TestADecisionIsChangedWithThePrintedCommand(t *testing.T) {
 	a, root := farProject(t)
 	send(t, root, "dev", "user", "decision", "decision/db", "어느 DB?")
