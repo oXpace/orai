@@ -279,12 +279,16 @@ func (c *codexRole) start() *terminal {
 	c.t.Helper()
 	term := startTerminal(c.t, c.command("orai", "lead"))
 	trusted := false
+	var next time.Time
 	c.wait(term, "the SessionStart hook records the conversation", func() bool {
-		if !trusted && strings.Contains(term.text(), "Trustallandcontinue") {
+		// Codex can drop a key that comes right after the menu is drawn, and Enter would then
+		// choose "Review hooks", so Enter waits until the choice is shown.
+		if screen, now := term.text(), time.Now(); !trusted && strings.Contains(screen, "›2.Trustallandcontinue") {
 			trusted = true
-			term.keys("2") // Trust all and continue
-			term.ended(300 * time.Millisecond)
 			term.keys("\r")
+		} else if !trusted && strings.Contains(screen, "Trustallandcontinue") && now.After(next) {
+			next = now.Add(time.Second)
+			term.keys("2")
 		}
 		state := c.record("lead.json")
 		return state["status"] == "running" && state["captured_at"] != nil
