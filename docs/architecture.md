@@ -69,6 +69,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   roles/<role>.delivery.json / .channel.json   알림 준비 상태 (run nonce 단위), 알렸지만 받지 않은 ID(notified)와 시각
   open-requests/<role>.json, .sent.json      inbox --close 표시 (이 컴퓨터만)
   open-requests/<role>.undelivered.json      일부만 배달된 메시지의 받지 못한 수신자
+  open-requests/<role>.reply.lock            결정 요청의 회신을 한 번에 하나씩 보내는 짧은 잠금
   roles/<role>.channel.lock                     Claude 역할의 알리는 채널 하나 (flock)
   roles/<role>.channel.standby.json             잠금을 기다리는 같은 역할의 다른 채널 (pid/nonce별 항목)
   roles/<role>.notified.jsonl (+ .1)            알린 기록: 알린 ID마다 한 줄(시각, provider, pid, nonce). 256 KiB에서 회전본 하나
@@ -105,7 +106,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
 
 `orai setup`은 계획(`scaffold.Plan`, 쓰기 없음, 충돌이면 전부 거부) → 적용 → 도구 단계(OpenSpec, shelf, codegraph) → 진단 순서다. 적용은 실행마다 백업 실행 하나(`.orai/backups/<stamp>/`, 같은 초면 `-2`)로 기록된다. 바꾸기 전 원본을 그 폴더에 두고, `manifest.json`에 항목을 일어난 순서대로 적는다. 항목은 경로(프로젝트 안은 상대, 밖은 절대), 한 일(`create`, `update`, `edit`, `move`, `returned`, `run`), 원본의 백업 경로, setup이 남긴 내용의 해시(링크는 대상 문자열, 폴더는 트리)다. 바꾼 것이 없는 실행은 폴더를 만들지 않는다. `--restore <stamp>`는 항목을 거꾸로 되돌린다. 지금 상태를 먼저 새 실행(`restore_of`)으로 남겨 되돌리기도 되돌릴 수 있고, 해시가 달라진 항목(setup 뒤에 고친 파일)이나 자리를 다른 것이 차지한 항목은 건너뛴다. 옮긴 것은 복사해 되돌려 예전 실행의 기록을 온전히 둔다. 명령(git init, 서버 정지, `mise use`)은 되돌리지 않는다.
 
-**대화형 setup.** 표준 입력과 출력이 모두 터미널(문자 장치이고 `/dev/null`이 아님)이고, `CI`가 없고, 역할 세션 밖이고, `--dry-run`·`--no-interactive`가 없을 때 묻는다. 그 밖에는 같은 질문 흐름을 묻지 않고 기본값으로 돈다(`Guide.Auto`). 기본값은 추천 변경이고(2026-12-13 결정: 그대로 둘 거면 물을 필요가 없다), 사용자 폴더 항목만 기본이 남기기다(다른 프로젝트에 영향). 그래서 대화형에서 Enter만 누른 결과와 비대화형 결과가 같다. 질문은 번호 목록과 `> ` 한 줄 입력이다(외부 의존성 없음). 순서는 설정을 읽기 전에 처리할 흔적(schema 1), `mise.toml`에 Orai 더하기(`mise use github:oXpace/orai`, 릴리스 빌드이고 mise가 있을 때), 역할(선언된 역할과 `--role`·`--preset`이 없을 때), 문서 검색 엔진(이 컴퓨터만 `orai.local.toml` 또는 프로젝트 전체 `orai.toml`), 없는 연결 표(`[integrations.openspec]`, `[integrations.codegraph]`), 겹치는 외부 지침(프로젝트 것 다음 사용자 폴더 것, 항목마다), 버전 흔적이다. 다 물은 뒤 계획 전체를 한 번 보이고 진행·다시 고르기·취소를 받는다. 진행 전에는 아무것도 쓰지 않으며, 취소와 입력 끝은 종료 코드 1이다. 설정 파일은 다시 인코딩하지 않고 줄 단위로 고친다(키는 표 머리 바로 아래, 하위 표 앞). 고친 뒤 설정을 다시 읽어 깨졌으면 원본으로 되돌린다. 지시 블록은 짝이 맞는 표식 사이만, Claude 설정의 hook은 그 항목만 지우고(파일은 2칸 들여쓰기로 다시 쓴다), 스킬은 폴더나 링크째 백업으로 옮긴다(링크는 링크만). `.agents/skills/orai` 자체가 심볼릭 링크면 setup은 스킬 파일을 쓰지 않고 그렇다고 안내하며, doctor는 링크를 따라 읽기만 해서 이 버전과 다르면 링크를 관리하는 쪽에서 고치라고 알린다: mise `[skills]`(2026.12, experimental)는 스킬을 사용자 홈의 공유 캐시에 받아 링크하므로, 링크를 따라 쓰면 그 커밋을 쓰는 모든 프로젝트의 스킬이 바뀐다(2026-12-15 mise 2026.12.6에서 확인). 반대로 Orai가 만든 진짜 폴더는 mise가 건너뛴다.
+**대화형 setup.** 표준 입력과 출력이 모두 터미널(문자 장치이고 `/dev/null`이 아님)이고, `CI`가 없고, 역할 세션 밖이고, `--dry-run`·`--no-interactive`가 없을 때 묻는다. 그 밖에는 같은 질문 흐름을 묻지 않고 기본값으로 돈다(`Guide.Auto`). 기본값은 추천 변경이고(2026-12-13 결정: 그대로 둘 거면 물을 필요가 없다), 사용자 폴더 항목만 기본이 남기기다(다른 프로젝트에 영향). 그래서 대화형에서 Enter만 누른 결과와 비대화형 결과가 같다. 질문은 번호 목록과 `> ` 한 줄 입력이다(외부 의존성 없음). 순서는 설정을 읽기 전에 처리할 흔적(schema 1), `mise.toml`에 Orai 더하기(`mise use github:oXpace/orai`, 릴리스 빌드이고 mise가 있을 때), 역할(선언된 역할과 `--role`·`--preset`이 없을 때), 문서 검색 엔진(이 컴퓨터만 `orai.local.toml` 또는 프로젝트 전체 `orai.toml`), 없는 연결 표(`[integrations.openspec]`, `[integrations.codegraph]`), 겹치는 외부 지침(프로젝트 것 다음 사용자 폴더 것, 항목마다), 버전 흔적이다. 다 물은 뒤 계획 전체를 한 번 보이고 진행·다시 고르기·취소를 받는다. 진행 전에는 아무것도 쓰지 않으며, 취소와 입력 끝은 종료 코드 1이다. 설정 파일은 다시 인코딩하지 않고 줄 단위로 고친다(키는 표 머리 바로 아래, 하위 표 앞). 고친 뒤 설정을 다시 읽어 깨졌으면 원본으로 되돌린다. 지시 블록은 짝이 맞는 표식 사이만, Claude 설정의 hook은 그 항목만 지우고(파일은 2칸 들여쓰기로 다시 쓴다), 스킬은 폴더나 링크째 백업으로 옮긴다(링크는 링크만). `.agents/skills/orai` 자체가 심볼릭 링크면 setup은 스킬 파일을 쓰지 않고 그렇다고 안내하며, doctor는 링크를 따라 읽기만 해서 이 버전과 다르면 링크를 관리하는 쪽에서 고치라고 알린다: mise `[skills]`(2026.12, experimental)는 스킬을 사용자 홈의 공유 캐시에 받아 링크하므로, 링크를 따라 쓰면 그 커밋을 쓰는 모든 프로젝트의 스킬이 바뀐다(2026-12-15 mise 2026.12.6에서 확인). 반대로 Orai가 만든 진짜 폴더는 mise가 건너뛴다. 진행을 고르면 쓰기 전에 `orai.toml`과 `orai.local.toml`을 질문 전에 읽은 내용과 비교하고, 다르면 아무것도 바꾸지 않고 멈춘다.
 
 **버전 흔적(`internal/migrate`).** 예전 버전이 남긴 것을 마지막 setup 버전 같은 기록이 아니라 파일과 프로세스 상태로 감지한다. 그래서 몇 버전을 건너뛰었든, 어느 컴퓨터든 같은 답이 나오고, 정리한 흔적은 다시 감지되지 않는다. 목록은 코드의 평범한 slice이고 항목마다 ID, 생긴 버전, 설명, 적용 방법, 같은 증상을 이미 알리는 doctor 검사(Owner)가 있다. Owner가 있는 흔적은 그 검사의 다음 단계에 대화형 `orai setup`을 더하고, 없는 것만 `setup.migrations`에 모은다. 적용은 대화형 setup에서 고른 것만(기본은 적용 안 함), 같은 백업 실행에 기록해 `--restore`로 되돌릴 수 있다. 비대화형 setup은 참고 줄로만 알린다. 첫 목록: `config-schema-1`(두 줄만 바꿈), `shelf-registration-left`(내장 검색인데 `.mcp.json`·`.codex/config.toml`에 shelf 등록), `shelf-server-left`(내장 검색인데 QMD 서버가 떠 있음), `shelf-engine-unset`(엔진이 어디에도 없는데 색인이 있음, 엔진과 파일을 묻는다), `shelf-index-left`(내장 검색인데 `.orai/shelf`가 남음, 백업으로 옮김), `role-name-reserved`(안내만), `codegraph-pid-copied`(0.8.0이 복사한 PID 파일, 그 역할이 실행 중이면 적용하지 않음).
 
@@ -192,13 +193,13 @@ orai run <role>
 
 **알린 기록과 trace.** 위 기록은 받으면 지워져 지난 메시지가 어느 대화로 알려졌는지 남지 않는다(#82). 그래서 소유자 채널과 Codex notifier는 알릴 때마다 `<역할>.notified.jsonl`에 ID마다 한 줄(UTC 시각, provider, pid, 실행 nonce)을 덧붙인다. 알림이 성공한 뒤 쓰고 실패를 무시한다. `orai trace <ID>`는 이 기록과 메일함 헤더(보낸 편지함 사본, 수신자마다 `inbox/new`·`cur`·`dlq`, drained 영수증, refs로 이어진 회신)만 잇는 읽기 전용 명령이다(AMQ `amq trace`). 근거가 없는 단계를 성공으로 추정하지 않고, 다른 메일함의 본문은 읽지 않는다. 배달 위치는 파일이 있는지로 정하므로 헤더를 읽지 못한 사본(dlq 포함)도 그 자리에 보이고 이유는 적재 단계에 적힌다. 역할 이름 바꾸기·지우기는 알린 기록과 hook 기록을 다른 상태 파일처럼 옮기거나 보관한다.
 
-**user 메일함 데스크톱 알림.** 실행 중인 notifier(알림을 맡은 Claude 채널, Codex notifier)는 매 패스에 `user.notice.lock`을 비차단으로 잡아 보고, 잡은 쪽만 `user` 메일함의 받지 않은 ID 가운데 `user.notice.json`에 없는 것을 "user에게 새 메시지 N건 (보낸 역할)"로 띄운다(macOS `osascript`, Linux `notify-send`가 있을 때, 2초 제한, AMQ `desktopnotice`). 본문과 ID는 담지 않고 passive 메시지는 혼자 알리지 않는다. 알림이 실패하면 `retry_after`(1분)까지 어느 notifier도 다시 띄우지 않는다. 띄운 알림은 `user`의 알린 기록에 provider `<notifier>/desktop`으로 남는다.
+**user 메일함 데스크톱 알림.** 실행 중인 notifier(알림을 맡은 Claude 채널, Codex notifier)는 매 패스에 `user.notice.lock`을 비차단으로 잡아 보고, 잡은 쪽만 `user` 메일함의 받지 않은 ID 가운데 `user.notice.json`에 없는 것을 "user에게 새 메시지 N건 (보낸 역할)"로, 답할 요청이 있으면 건수 뒤에 종류와 수(`(결정 1)`)를 붙여 띄운다(macOS `osascript`, Linux `notify-send`가 있을 때, 2초 제한, AMQ `desktopnotice`). 본문과 ID는 담지 않고 passive 메시지는 혼자 알리지 않는다. 알림이 실패하면 `retry_after`(1분)까지 어느 notifier도 다시 띄우지 않는다. 띄운 알림은 `user`의 알린 기록에 provider `<notifier>/desktop`으로 남는다.
 
 **follow-up.** `orai todo|review --follow-up`은 보낸 쪽 메일함 `follow-ups/<요청-ID>.json`에 AMQ와 같은 타이머를 둔다. 채널과 Codex notifier는 대기 ID를 읽기 직전에, `orai inbox`(목록과 `--all`)는 보이거나 받기 직전에 타이머 폴더를 본다. 시한 지난 타이머가 없으면 그것으로 끝이고(메시지를 파싱하지 않는다), 있을 때만 보낸 요청 판정(`orai inbox --open --sent`와 같다)을 읽어 열린 요청이면 label `follow-up`인 알림을 고정 ID로 `inbox/new`에 넣는다. 이미 같은 ID가 있으면 넣지 않으므로 두 프로세스가 같이 처리해도 알림은 하나다. 알림은 보통 메시지처럼 알린다(kind status라 `상태·답` 묶음이다). 보낸 쪽이 자기에게 넣은 알림은 그 요청의 답으로 세지 않는다.
 
 **현황 (`orai board`).** 저장 상태 없이 부를 때마다 원천을 읽는다: 모든 handle의 메일함과 닫기 표시, 역할 상태(`orai status`와 같은 판정), 역할 worktree의 `openspec list --json`, 실행 중이거나 하루 안에 바뀐 job 기록. 요청은 받은 쪽 기준으로 한 번만 세고 `orai inbox --open`과 같은 함수(`work.OpenIn`)로 판정한다. 다른 역할의 메일함을 읽는 명령이므로 경계를 둔다: 받음·닫기·보내기를 하지 않고, follow-up 타이머를 알림으로 바꾸지 않으며, 머리말 값과 판정한 상태만 옮긴다. 제목과 본문은 출력에 없고, 회신 본문의 `상태:` 줄은 Orai가 쓰는 값일 때만 보인다. 시한은 타이머에서, 타이머가 알림으로 바뀐 뒤에는 보낸 쪽 메일함의 그 알림에서 읽는다(세션 문구의 `시한 지남`도 같다).
 
-**결정 요청.** kind `decision`이고 thread가 `decision/`로 시작하며 `refs`가 없는 메시지다. 회신도 kind와 thread가 같으므로 `refs`로 가른다(`work.IsRequest`). 받은 쪽이 `refs`로 가리키는 `decision`이나 `answer`를 보내면 닫힌다.
+**결정 요청.** kind `decision`이고 thread가 `decision/`로 시작하며 `refs`가 없는 메시지다. 회신도 kind와 thread가 같으므로 `refs`로 가른다(`work.IsRequest`). 받은 쪽이 `refs`로 가리키는 `decision`이나 `answer`를 보내면 닫힌다. 같은 사람의 두 번째 답은 `orai reply`가 거부한다(`work.Reply`, `<역할>.reply.lock`으로 순서를 정한다). 앞선 답을 읽지 못하거나 잠금을 얻지 못하면 보낸다.
 
 ## 탐색 도구 연동
 
@@ -248,7 +249,7 @@ orai run <role>
 |---|---|
 | `cmd/orai` | 진입점 (빌드한 바이너리의 종단 테스트 포함) |
 | `internal/cli` | 인자 파싱, `orai <role>` 별칭, 출력, 종료 코드, 명령 표(`commands.go`: `--help`와 `docs/cli.md`의 원천) |
-| `internal/project` | 프로젝트 루트·worktree 해석, ID, 이동·복사 감지, setup 대상 |
+| `internal/project` | 프로젝트 루트·worktree 해석, ID, 이동·복사 감지, setup 대상, 안내하는 명령의 `--project`·`--as user`(`Next`) |
 | `internal/config` | `orai.toml` schema 검증 |
 | `internal/state` | 원자적 저장, 역할 lock, 이전 상태 이력 |
 | `internal/mail` | AMQ 호환 메일함: 전송·답장·목록·수신·읽기, 변경 감시, 받은·보낸 메시지 검색과 보기, 보내는 본문의 비밀값 경고(경고만) |

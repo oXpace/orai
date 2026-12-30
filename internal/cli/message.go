@@ -86,6 +86,9 @@ stdin), --body, --file, or piped stdin; it is sent as written, never run.
                         settle --superseded-by): the same passive marker, carrying the
                         successor and reason, closes the old one for both sides. Refused
                         when it would also close an earlier open request on that thread
+  reply <ID>            answer a message. A decision asked for takes one decision from you:
+                        a second one is refused (exit 2) with the ID of the first and
+                        the command that tells the requester the decision changed
   reply <ID> --deviation REASON
                         tell the requester why you will not do it as asked: a status reply
                         labelled deviation, REASON as its subject. The request stays open

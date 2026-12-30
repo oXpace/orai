@@ -151,7 +151,7 @@ Claude 채널과 Codex notifier는 메시지를 알릴 때마다 역할별 기�
 - **THEN** 기존 파일은 회전본으로 옮겨지고 새 파일에 기록한다. 회전본은 하나만 남는다
 
 ### Requirement: user 메일함 도착을 데스크톱에 알린다
-실행 중인 역할 notifier는 `user` 메일함에 새 메시지가 오면 데스크톱 알림을 띄워야 한다(SHALL): macOS는 `osascript`, Linux는 `notify-send`가 있을 때만. 알림은 "user에게 새 메시지 N건 (보낸 역할)"만 담고 본문과 ID 목록을 담지 않아야 한다(MUST). 알림 프로세스는 2초 안에 끝나지 않으면 멈추고, 제어 문자는 지운다. passive 메시지는 혼자 알리지 않는다.
+실행 중인 역할 notifier는 `user` 메일함에 새 메시지가 오면 데스크톱 알림을 띄워야 한다(SHALL): macOS는 `osascript`, Linux는 `notify-send`가 있을 때만. 알림은 "user에게 새 메시지 N건 (보낸 역할)"만 담고, 그 가운데 답할 요청이 있으면 종류와 수를 건수 뒤에 붙여야 한다(MUST). 요청 판정은 `orai inbox --open`과 같다. 본문, 제목, ID를 담지 않아야 한다(MUST NOT). 알림 프로세스는 2초 안에 끝나지 않으면 멈추고, 제어 문자는 지운다. passive 메시지는 혼자 알리지 않는다.
 
 #### Scenario: user에게 새 메시지
 - **GIVEN** 역할 lead와 dev가 각각 user에게 메시지를 보냈고 역할 notifier가 실행 중이다
@@ -161,6 +161,11 @@ Claude 채널과 Codex notifier는 메시지를 알릴 때마다 역할별 기�
 #### Scenario: 깨우지 않는 메시지
 - **GIVEN** user에게 온 새 메시지가 passive 하나뿐이다
 - **THEN** 알림을 띄우지 않는다
+
+#### Scenario: 답할 요청이 섞여 있다
+- **GIVEN** dev가 user에게 결정 요청을, lead가 status를 보냈다
+- **WHEN** notifier가 다음 패스를 돈다
+- **THEN** 알림이 "user에게 새 메시지 2건 (결정 1) (dev, lead)"를 보인다
 
 ### Requirement: user 알림은 메시지마다 한 번이다
 여러 역할 notifier가 실행 중이어도 같은 메시지로 데스크톱 알림을 두 번 띄우지 않아야 한다(MUST). 알림을 띄우지 못하면 1분 뒤 다시 시도하고(그 사이 어느 notifier도 띄우지 않는다), 알림을 띄우던 역할이 끝나면 다른 역할이 이어받는다. 띄운 알림은 `user`의 알린 기록에 남는다.

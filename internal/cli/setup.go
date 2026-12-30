@@ -47,7 +47,8 @@ in a terminal:
   older Orai left behind. Every default is the recommended change (add Orai and the
   integration tables, remove project items, apply leftovers); items in your own folders
   default to keep. It then shows the whole plan once and changes nothing until you pick
-  Proceed; Cancel or Ctrl-D changes nothing (exit 1).
+  Proceed; Cancel or Ctrl-D changes nothing (exit 1). If orai.toml or orai.local.toml
+  changed while it asked, setup changes nothing and stops (exit 1): run it again.
   Without a terminal (an agent, CI, a role session) setup takes every default without
   asking, so both give the same result.
   --interactive         ask even when setup cannot tell a person is there (stdin must be
