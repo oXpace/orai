@@ -92,7 +92,7 @@ func FromEnv(version string) (*Channel, error) {
 		UserNotice: &providers.UserNotice{Files: state.RoleFiles{Dir: dir, Role: config.UserHandle}, Provider: "claude", Nonce: nonce,
 			Pending: func() ([]string, error) { return root.Pending(config.UserHandle) },
 			Passive: func(id string) bool { return root.Passive(config.UserHandle, id) },
-			Sender:  func(id string) string { return root.Sender(config.UserHandle, id) },
+			Header:  func(id string) mail.Header { return root.Unread(config.UserHandle, id) },
 			Show:    desktop.Notifier()},
 	}, nil
 }

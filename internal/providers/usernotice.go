@@ -10,15 +10,17 @@ import (
 	"time"
 
 	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/state"
+	"github.com/oXpace/orai/internal/work"
 )
 
 // UserNoticeRetry is how long a failed desktop notice waits before the next attempt.
 var UserNoticeRetry = time.Minute
 
 // UserNotice tells the person at this computer that the user mailbox got mail: one
-// desktop notice per batch, "user에게 새 메시지 N건 (보낸 역할)", never a body or an ID
-// list. Every role notifier runs it; a lock and a shared record of what was announced
+// desktop notice per batch, "user에게 새 메시지 N건 (결정 1) (보낸 역할)", never a subject,
+// a body or an ID list. Every role notifier runs it; a lock and a shared record of what was announced
 // keep one notice per message whichever notifier takes the pass, and let another take
 // over when a role ends.
 type UserNotice struct {
@@ -28,8 +30,8 @@ type UserNotice struct {
 	Nonce    string
 	Pending  func() ([]string, error)
 	Passive  func(id string) bool
-	// Sender is who sent the unread user message id ("" when it cannot be read).
-	Sender func(id string) string
+	// Header is the header of the unread user message id (zero when it cannot be read).
+	Header func(id string) mail.Header
 	// Show is the desktop notifier; nil turns the notice off (tests, unsupported OS).
 	Show func(title, body string) error
 }
@@ -78,7 +80,7 @@ func (u *UserNotice) Step() {
 		fresh = append(fresh, id)
 	}
 	if len(fresh) > 0 {
-		if err := u.Show("오라이", UserNoticeText(fresh, u.Sender)); err != nil {
+		if err := u.Show("오라이", UserNoticeText(fresh, u.Header)); err != nil {
 			// Not recorded as shown: try again after UserNoticeRetry, not on every pass.
 			_ = state.WriteJSON(u.seenPath(), map[string]any{"announced": announced,
 				"retry_after": float64(now.Add(UserNoticeRetry).Unix()), "last_error": err.Error()})
@@ -94,15 +96,20 @@ func (u *UserNotice) Step() {
 	}
 }
 
-// UserNoticeText is the notice body: the count and the senders, no body and no IDs.
+// UserNoticeText is the notice body: the count, the requests among them that wait for an
+// answer by kind, and the senders; no subject, no body and no IDs.
 // A sender that is not a valid handle (another tool may write the header) shows as "?".
-func UserNoticeText(ids []string, sender func(string) string) string {
-	from := map[string]bool{}
+func UserNoticeText(ids []string, header func(string) mail.Header) string {
+	from, requests := map[string]bool{}, map[string]int{}
 	for _, id := range ids {
-		name := ""
-		if sender != nil {
-			name = sender(id)
+		var h mail.Header
+		if header != nil {
+			h = header(id)
 		}
+		if work.IsRequest(h) {
+			requests[h.Kind]++
+		}
+		name := h.From
 		if !config.NamePattern.MatchString(name) {
 			name = "?"
 		}
@@ -113,5 +120,15 @@ func UserNoticeText(ids []string, sender func(string) string) string {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	return fmt.Sprintf("%s에게 새 메시지 %d건 (%s)", config.UserHandle, len(ids), strings.Join(names, ", "))
+	var waiting []string
+	for _, kind := range work.RequestKinds {
+		if n := requests[kind]; n > 0 {
+			waiting = append(waiting, fmt.Sprintf("%s %d", work.KindTitles[kind], n))
+		}
+	}
+	asks := ""
+	if len(waiting) > 0 {
+		asks = " (" + strings.Join(waiting, ", ") + ")"
+	}
+	return fmt.Sprintf("%s에게 새 메시지 %d건%s (%s)", config.UserHandle, len(ids), asks, strings.Join(names, ", "))
 }

@@ -188,11 +188,11 @@ func (r Root) Trace(id string) (Traced, error) {
 	return t, nil
 }
 
-// Sender is who sent me's unread message id, from its header ("" when it cannot be read).
-func (r Root) Sender(me, id string) string {
+// Unread is the header of me's unread message id, the zero Header when it cannot be read.
+func (r Root) Unread(me, id string) Header {
 	header, err := ReadHeader(filepath.Join(r.box(me, "inbox/new"), id+".md"))
 	if err != nil {
-		return ""
+		return Header{}
 	}
-	return header.From
+	return header
 }

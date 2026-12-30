@@ -49,7 +49,7 @@ func printRemaining(p *project.Project, root mail.Root, me string, out io.Writer
 			text += fmt.Sprintf("  외 %d건 → orai inbox --open%s\n", len(open)-i, as)
 			break
 		}
-		text += fmt.Sprintf("  %s  %s  from %s  %s  %s%s\n", kindTitles[r.Kind], mail.ShortID(r.ID), r.With, r.Thread, r.Status, sinceText(r.Since, time.Now()))
+		text += fmt.Sprintf("  %s  %s  from %s  %s  %s%s\n", work.KindTitles[r.Kind], mail.ShortID(r.ID), r.With, r.Thread, r.Status, sinceText(r.Since, time.Now()))
 	}
 	for i, h := range notes {
 		if i == remainingRows {

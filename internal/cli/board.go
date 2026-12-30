@@ -45,8 +45,6 @@ lists them. What cannot be read shows as 확인 못 함 with the reason, not as 
 // boardRows is how many entries a group shows.
 const boardRows = 10
 
-var kindTitles = map[string]string{"question": "질문", "decision": "결정", "todo": "todo", "review_request": "검토"}
-
 func runBoard(argv []string, stdout io.Writer) (int, error) {
 	o, err := parse(argv, map[string]bool{"project": true, "json": false, "changes": false})
 	if err != nil {
@@ -187,7 +185,7 @@ func boardText(b board.Board, now time.Time, all bool) string {
 }
 
 func requestRow(r board.Request, now time.Time) string {
-	row := fmt.Sprintf("%s  %s  %s → %s  %s  %s", kindTitles[r.Kind], mail.ShortID(r.ID), r.From, r.To, r.Thread, r.Status)
+	row := fmt.Sprintf("%s  %s  %s → %s  %s  %s", work.KindTitles[r.Kind], mail.ShortID(r.ID), r.From, r.To, r.Thread, r.Status)
 	row += sinceText(r.Since, now)
 	if len(r.Reasons) == 0 {
 		if r.Late {

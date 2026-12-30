@@ -495,6 +495,9 @@ var closingLabels = map[string][]string{
 // says.
 var RequestKinds = []string{"question", "decision", "todo", "review_request"}
 
+// KindTitles are the words a person reads for each request kind.
+var KindTitles = map[string]string{"question": "질문", "decision": "결정", "todo": "todo", "review_request": "검토"}
+
 // DecisionThread starts the thread of a request for a decision.
 const DecisionThread = "decision/"
 

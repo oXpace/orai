@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/state"
 )
 
@@ -25,7 +26,7 @@ func TestUserNoticeShowsEachMessageOnceAcrossNotifiers(t *testing.T) {
 		return &UserNotice{Files: files, Provider: provider, Nonce: "run-" + provider,
 			Pending: func() ([]string, error) { return pending, nil },
 			Passive: func(id string) bool { return strings.HasPrefix(id, "p") },
-			Sender:  func(id string) string { return senders[id] }, Show: show}
+			Header:  func(id string) mail.Header { return mail.Header{From: senders[id]} }, Show: show}
 	}
 	claude, codex := notice("claude"), notice("codex")
 
@@ -80,4 +81,28 @@ func TestUserNoticeShowsEachMessageOnceAcrossNotifiers(t *testing.T) {
 	(&UserNotice{Files: files, Pending: func() ([]string, error) { t.Fatal("read mail"); return nil, nil }}).Step()
 	var none *UserNotice
 	none.Step()
+}
+
+// Contract test for fix-setup-and-message-guidance: user 알림은 답할 요청을 종류별로 센다 (#237)
+func TestUserNoticeCountsRequestsByKind(t *testing.T) {
+	headers := map[string]mail.Header{
+		"decision": {From: "lead", Kind: "decision", Thread: "decision/db", Subject: "비밀 제목"},
+		"answered": {From: "dev", Kind: "decision", Thread: "decision/db", Refs: []string{"x"}}, // an answer
+		"notice":   {From: "dev", Kind: "decision", Thread: "change/add-x"},                     // asks nothing
+		"question": {From: "dev", Kind: "question"},
+		"todo":     {From: "dev", Kind: "todo"},
+		"review":   {From: "dev", Kind: "review_request"},
+		"report":   {From: "dev", Kind: "status"},
+	}
+	header := func(id string) mail.Header { return headers[id] }
+	for want, ids := range map[string][]string{
+		"user에게 새 메시지 2건 (결정 1) (dev, lead)":                     {"decision", "report"},
+		"user에게 새 메시지 5건 (질문 1, 결정 1, todo 1, 검토 1) (dev, lead)": {"review", "todo", "decision", "question", "report"},
+		"user에게 새 메시지 3건 (dev)":                                  {"report", "answered", "notice"},
+		"user에게 새 메시지 2건 (결정 1) (?, lead)":                       {"decision", "unreadable"},
+	} {
+		if got := UserNoticeText(ids, header); got != want {
+			t.Errorf("%v: %q, want %q", ids, got, want)
+		}
+	}
 }
