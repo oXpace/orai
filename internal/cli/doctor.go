@@ -54,7 +54,7 @@ docs.stale names documents, or sections of them, whose [docs.owners] paths chang
 updated or checked (git history and uncommitted changes), patterns that match no file,
 and documents or headings it cannot compare; it never changes the exit code. A document that needs
 no correction is recorded as checked by a ` + "`Docs-Checked: <document>`" + ` line in the last
-paragraph of a commit message.
+paragraph of a commit message. In a role's worktree it compares that worktree.
 
 What --deep verifies is set in orai.toml:
   [integrations.shelf.smoke]      lex / vec: two queries; expect: the document
@@ -74,7 +74,7 @@ func Diagnose(p *project.Project, deep bool) []doctor.Check {
 	checks = append(checks, openspec.Diagnose(p, deep)...)
 	checks = append(checks, scaffold.LifecycleChecks(p)...)
 	checks = append(checks, roleenv.Check(p)...)
-	checks = append(checks, docowners.Check(p))
+	checks = append(checks, docowners.Check(p, callerFolder(p)))
 	checks = append(checks, tools.PathCheck(p), upgrade.Check(p, version.String()))
 	checks = append(checks, scaffold.Diagnose(p.Root), scaffold.OverlapCheck(p.Root))
 	found := migrate.Find(p.Root)

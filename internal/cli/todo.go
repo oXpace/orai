@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oXpace/orai/internal/docowners"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/work"
@@ -59,6 +60,7 @@ line, the state line), you write only the content.
 
 After done, reject, block and a verdict (orai review), the requests still open for you and
 your open handoffs follow (3 of each, oldest first), so work put aside is not forgotten.
+After done, documents this work left unchecked are named too (see ` + "`" + `orai review --help` + "`" + `).
 BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
 The answers are status messages whose second line
 is 상태: 수락|반려|막힘|완료. ` + "`orai send --kind todo`" + ` still works, and is the way to
@@ -139,10 +141,17 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if err != nil {
 			return workErr(p, err)
 		}
+		var docs []string
+		if action == "done" {
+			docs = docowners.InThisWork(p, callerFolder(p))
+		}
 		if o.flag("json") {
-			return 0, printJSON(stdout, result)
+			return 0, printJSON(stdout, withDocs{result, docs})
 		}
 		if err := printSent(p, stdout, "replied", result, ""); err != nil || action == "accept" {
+			return 0, err
+		}
+		if err := printDocs(stdout, docs); err != nil {
 			return 0, err
 		}
 		return 0, printRemaining(p, root, me, stdout)

@@ -55,6 +55,7 @@ git add -A && git commit -m "Update Orai"
 |---|---|
 | `[docs.owners]`에서 큰 문서를 가리키는 프로젝트 (선택) | `docs/operations.md#진단`처럼 절로 좁힌다. 파일만 적은 표는 그대로 동작한다. 처음 좁히면 그동안 가려져 있던 절이 한꺼번에 나올 수 있다. 읽고 고치거나 `Docs-Checked`로 기록한다 |
 | `[docs.owners]`를 쓰는 프로젝트 | `orai doctor`의 `docs.stale`이 not-checked로 바뀌면 이름 댄 패턴이나 문서를 `orai.toml`에서 고친다. 전에는 틀린 표도 정상으로 보였다. 종료 코드는 그대로다 |
+| 역할 worktree에서 읽는 `docs.stale` | 전에는 main checkout을 봐서 그 역할이 고친 코드와 문서가 보이지 않았다. 이제 그 worktree를 본다. 할 일은 없다 |
 | `openspec/config.yaml`에 자기 `lifecycle:`이 있거나 Orai 동작을 preset으로 옮긴 프로젝트 | 아래 "OpenSpec" 절의 `orai-docs`를 다시 옮겨 적는다(`Docs-Checked` 안내가 더해졌다). Orai 블록을 쓰는 프로젝트는 `orai setup`이 고친다 |
 
 ### 0.18.0 → 0.19.0
@@ -569,6 +570,7 @@ orai review approve|changes <받은-ID> [본문]           # 둘째 줄 판정: 
 - 회신은 자기가 받은 메시지에만 할 수 있고, kind가 맞아야 한다(todo에는 `todo`, 검토 요청에는 `review`). 회신해도 원본은 받음 처리되지 않는다.
 - `orai todo <내 역할> --name <이름> '조건'`은 자기 대기 목록이다. 자기에게 보낸 메시지는 받은 것으로 들어가 알림이 오지 않는다.
 - `todo done|reject|block`과 `review approve|changes`는 보낸 결과 뒤에 `남은 일`을 붙인다: 내가 받아 아직 닫지 않은 요청과 열린 인계를 오래된 것부터 셋씩, 나머지는 건수와 볼 명령. 없으면 붙이지 않는다. 읽지 못하면 `확인 못 함`이고 회신은 이미 갔으므로 종료 코드는 0이다. `--json`에는 넣지 않는다.
+- `review <role> <change>`와 `todo done`은 이번 작업이 바꾼 경로를 설명하는데 고치지도 확인을 기록하지도 않은 문서가 있으면 `문서 확인: docs/operations.md#진단, README.md. …` 한 줄을 붙인다(셋까지, 나머지는 건수. `--json`은 `docs_to_check`에 모두). 요청이나 회신은 이미 갔고 종료 코드도 그대로다. 이번 작업은 원격 기본 브랜치(`origin/HEAD`)와, 역할 worktree면 main checkout이 체크아웃한 커밋에도 없는 커밋과 커밋하지 않은 변경이다. 견줄 기준이 없거나 비교하지 못하면 붙이지 않는다. `--commit`·`--target` 검토에도 붙이지 않는다. 표는 `[docs.owners]`다([진단](#진단)의 "문서 낡음").
 - `todo`와 `review`는 첫 줄을 제목으로 보내므로 답장 제목이 `Re: change: ...`가 된다.
 - `todo list`는 `orai inbox --open`처럼 정리한 요청을 뺀다. `--all`은 완료·반려와 함께 `대체됨 → <새 ID>`(`--settle --superseded-by`), `정리됨`(`--settle`), `닫음`(`--close`, 이 컴퓨터에만 있는 표시)을 보인다.
 - `todo list`는 자기 메일함만 읽는다. 다른 역할의 진행은 그 역할이 보낸 회신으로만 보인다.
@@ -756,7 +758,7 @@ smoke_symbol = "ValidateSaved"                  # 색인에 반드시 있어야 
 
 **낡은 지침(`guidance`).** AGENTS.md의 Orai 블록, 스킬 파일이 실행 중인 Orai가 만들 내용과 다르거나, 역할 지침에 이전 버전의 Orai 블록이 남아 있으면 degraded이고 그 파일을 알린다. Orai를 올린 뒤나 생성 파일을 손으로 고쳤을 때 나온다. `orai setup`이 그 파일과 블록만 다시 쓰고 원본을 `.orai/backups/`에 남긴다.
 
-**문서 낡음(`docs.stale`).** `orai.toml`의 `[docs.owners]`가 경로 패턴(git glob, 프로젝트 폴더 기준)마다 그것을 설명하는 문서를 적는다. doctor는 문서마다 마지막으로 커밋된 뒤 그 경로를 바꾼 커밋 수와 커밋하지 않은 변경을 보고, 있으면 Optional에 문서와 경로를 보인다. 문서 자신에 커밋하지 않은 수정이 있으면 고치는 중으로 보고 알리지 않는다. 참고용이라 종료 코드를 바꾸지 않고, 문서를 다시 커밋하거나 확인을 기록하면 사라진다. 맞는 파일이 없는 패턴, 없거나 커밋되지 않은 문서는 not-checked로 이름을 보이고 나머지는 비교한다. 저장소가 아니거나 얕은 clone이면 전체가 not-checked다. 표가 없으면 not-checked와 함께 적는 법을 알린다. 표의 형식은 `orai setup --help`의 "documents that describe code"에 있고, 이 저장소의 `orai.toml`이 예다. GitHub CODEOWNERS가 경로 패턴으로 검토자를 정하는 것과 같은 모양이며, 사람 대신 문서를 가리킨다. doctor는 worktree에서 실행해도 프로젝트 폴더(main checkout)의 문서와 이력을 본다.
+**문서 낡음(`docs.stale`).** `orai.toml`의 `[docs.owners]`가 경로 패턴(git glob, 프로젝트 폴더 기준)마다 그것을 설명하는 문서를 적는다. doctor는 문서마다 마지막으로 커밋된 뒤 그 경로를 바꾼 커밋 수와 커밋하지 않은 변경을 보고, 있으면 Optional에 문서와 경로를 보인다. 문서 자신에 커밋하지 않은 수정이 있으면 고치는 중으로 보고 알리지 않는다. 참고용이라 종료 코드를 바꾸지 않고, 문서를 다시 커밋하거나 확인을 기록하면 사라진다. 맞는 파일이 없는 패턴, 없거나 커밋되지 않은 문서는 not-checked로 이름을 보이고 나머지는 비교한다. 저장소가 아니거나 얕은 clone이면 전체가 not-checked다. 표가 없으면 not-checked와 함께 적는 법을 알린다. 표의 형식은 `orai setup --help`의 "documents that describe code"에 있고, 이 저장소의 `orai.toml`이 예다. GitHub CODEOWNERS가 경로 패턴으로 검토자를 정하는 것과 같은 모양이며, 사람 대신 문서를 가리킨다. 역할 worktree에서 실행하면 그 worktree의 `orai.toml`과 문서, 이력을 비교하고 이유에 폴더를 적는다. doctor의 다른 항목은 프로젝트 폴더를 본다.
 
 ```toml
 [docs]

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/oXpace/orai/internal/docowners"
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/work"
 )
@@ -35,6 +36,10 @@ verdict; Orai writes the format.
   approve <ID>          approve a received review request (body optional)
   changes <ID>          ask for changes; the body says what must change
 
+A review of HEAD also names (문서 확인, docs_to_check with --json) the documents [docs.owners]
+maps to what this work changed and that it neither updated nor recorded as checked. This
+work is what origin's default branch, and the main checkout, do not have. It is a
+reminder: the request is sent either way.
 BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
 Verdicts are review_response messages whose second
 line is 판정: 승인|수정 요청. A role named approve or changes is reached with
@@ -132,8 +137,15 @@ func runReview(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		return workErr(p, err)
 	}
 	armFollowUp(root, me, result, nil, "review_request", followUp, stdout)
-	if o.flag("json") {
-		return 0, printJSON(stdout, result)
+	var docs []string
+	if of.Target == "" && of.Commit == "" { // what is reviewed is this worktree's HEAD
+		docs = docowners.InThisWork(p, callerFolder(p))
 	}
-	return 0, printSent(p, stdout, "sent", result, "review_request")
+	if o.flag("json") {
+		return 0, printJSON(stdout, withDocs{result, docs})
+	}
+	if err := printSent(p, stdout, "sent", result, "review_request"); err != nil {
+		return 0, err
+	}
+	return 0, printDocs(stdout, docs)
 }
