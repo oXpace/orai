@@ -139,13 +139,18 @@ jobs: lanes, resources and the summary task are in ` + "`orai job --help`" + `.
 
 documents that describe code (orai.toml only):
   [docs.owners]
-  "internal/cli/**" = ["docs/operations.md", "README.md"]
+  "internal/cli/**" = ["docs/operations.md#Setup", "README.md"]
   Each key is a git path pattern from the project folder, each value the documents
-  that describe what it matches. ` + "`orai doctor`" + ` (docs.stale) names a document whose
+  that describe what it matches: a file, or one section of it as FILE#HEADING (the
+  heading or its GitHub anchor; subsections belong to it). A section counts as updated
+  only when its own text changed. ` + "`orai doctor`" + ` (docs.stale) names a document whose
   paths changed, in commits or uncommitted, since the document last did. It is advice
   only. It clears once the document is committed again, or once a commit message ends
   with a line that says it was read and needs no correction:
-      git commit --trailer 'Docs-Checked: docs/operations.md'
+      git commit --trailer 'Docs-Checked: docs/operations.md#Setup'
+  A record of the file covers all its sections.
+  [docs]
+  ignore = ["**/*_test.go"]     # changes to these files ask nothing of a document
 
 examples:
   orai setup --role lead=codex --role dev=claude --role reviewer=claude

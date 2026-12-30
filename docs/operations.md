@@ -53,6 +53,7 @@ git add -A && git commit -m "Update Orai"
 
 | 대상 | 해야 할 일 |
 |---|---|
+| `[docs.owners]`에서 큰 문서를 가리키는 프로젝트 (선택) | `docs/operations.md#진단`처럼 절로 좁힌다. 파일만 적은 표는 그대로 동작한다. 처음 좁히면 그동안 가려져 있던 절이 한꺼번에 나올 수 있다. 읽고 고치거나 `Docs-Checked`로 기록한다 |
 | `[docs.owners]`를 쓰는 프로젝트 | `orai doctor`의 `docs.stale`이 not-checked로 바뀌면 이름 댄 패턴이나 문서를 `orai.toml`에서 고친다. 전에는 틀린 표도 정상으로 보였다. 종료 코드는 그대로다 |
 | `openspec/config.yaml`에 자기 `lifecycle:`이 있거나 Orai 동작을 preset으로 옮긴 프로젝트 | 아래 "OpenSpec" 절의 `orai-docs`를 다시 옮겨 적는다(`Docs-Checked` 안내가 더해졌다). Orai 블록을 쓰는 프로젝트는 `orai setup`이 고친다 |
 
@@ -326,7 +327,7 @@ orai setup --help                 # 옵션과 예시
 - 작업 폴더를 생략하면 프로젝트의 첫 역할은 프로젝트 폴더(`.`)를, 그다음 역할부터는 `.worktrees/<이름>`을 쓴다. 직접 정하려면 `--role dev=claude:../app-dev`처럼 적는다. `:.`은 프로젝트 폴더를 함께 쓴다.
 - 새 역할마다 `orai.toml`에 `[roles.<이름>]`과 메일함이 생긴다. 역할 지침은 프로젝트가 쓴다: 필요하면 파일을 만들고 `guide = "<경로>"`를 적는다. `--preset manager-engineer`는 예시 지침을 한 번 만든다. Orai는 역할 지침에 쓰지 않는다. 역할 이름, 다른 역할, 리더, 작업 폴더는 세션 시작 문구가 알리고, 모든 역할이 지킬 규칙은 AGENTS.md의 Orai 블록과 스킬에 있다.
 - 이미 `orai.toml`이 있으면 새 역할의 표만 파일 끝에 덧붙인다. 원본은 `.orai/backups/`에 남는다. 이미 선언된 역할은 그대로 두고, provider가 다르면 충돌로 보고한 뒤 아무것도 바꾸지 않는다.
-- 세션을 열 때의 공통 단계(지침 읽기, Claude 역할의 `channel_ready`, 인계와 메시지 확인)는 세션 문구가 가리키는 `$orai` 스킬의 "세션 시작" 절에 있다. 일부 역할에만 필요한 단계는 역할 지침의 "세션 시작" 절에 둔다. `setup`은 Claude 역할의 지침에 이 절(`channel_ready` 호출)을 써 넣고, Codex 역할에는 넣지 않는다. 역할마다 세션을 열 때 할 일을 더 정하려면 이 절에 적는다. Codex 역할을 Claude로 바꿀 때는 따로 할 일이 없다(스킬이 Claude 역할에 `channel_ready`를 부르게 한다). Claude 역할을 Codex로 바꿀 때는 이 절을 지운다.
+- 세션을 열 때의 공통 단계(지침 읽기, Claude 역할의 `channel_ready`, 인계와 메시지 확인)는 세션 문구가 가리키는 `$orai` 스킬의 "세션 시작" 절에 있다. 일부 역할에만 필요한 단계는 역할 지침의 "세션 시작" 절에 둔다. 이 절은 프로젝트가 쓴다. provider를 바꿀 때 따로 할 일은 없다(스킬이 Claude 역할에만 `channel_ready`를 부르게 한다).
 - 역할 지침(`.agents/roles/`)은 0.10.0부터 저장소로 공유한다. `setup`은 지침을 git에서 빼지 않고, 아직 커밋하지 않은 공유 역할 지침이 있으면 `git add <경로>` 명령을 알린다(커밋은 사람이 한다). `orai.local.toml`에만 선언한 역할의 지침은 `.git/info/exclude`의 Orai 블록으로 뺀다. 0.9 이전에 만든 프로젝트는 `setup` 뒤 `.agents/.gitignore`의 `/roles/` 블록이 비고 지침이 untracked로 보인다. 컴퓨터마다 내용이 달랐다면 먼저 커밋하는 쪽의 내용이 공유본이 되므로, 커밋 전에 팀이 내용을 맞춘다. 지침을 계속 컴퓨터마다 두려면 그 역할을 `orai.local.toml`로 옮긴다.
 - 역할 이름을 바꾸거나 역할을 없앨 때는 `orai.toml`의 `[roles.<이름>]` 표를 직접 고치거나 지운 뒤 `orai setup`을 실행한다. 새 이름의 메일함이 만들어진다. 예전 이름의 메일함과 지침 파일, 저장된 대화는 지우지 않는다. `orai doctor`가 `roles.leftover`로 남은 것과 받지 않은 메시지 수, 그 메시지가 있는 `inbox/new` 폴더, 지울 `rm -r` 명령을 알려 준다. 받지 않은 메시지나 저장된 대화가 있으면 degraded이고, 비어 있으면 정보(Optional)로만 나온다. 필요한 메시지를 읽은 뒤 직접 정리한다. 이름을 바꾼 역할은 새 대화로 시작한다. 프리셋으로 만든 프로젝트도 이 방법으로 원하는 구성으로 바꾼다.
 - 별도 작업 폴더를 쓰는 역할은 `setup`이 git worktree로 만든다(대화형·비대화형 같음). 브랜치는 `orai/<이름>`: 로컬 브랜치가 있으면 그것, `origin/orai/<이름>`이 있으면 그것을 추적, 둘 다 없으면 HEAD에서 새로. 첫 커밋 전이면 만들지 않고 알리며, 커밋 뒤 `orai setup`이 만든다. 추가한 worktree는 백업 실행에 남아 `orai setup --restore`가 되돌린다(변경이 없을 때만, 브랜치는 남긴다). 이 컴퓨터에서 한 번도 시작하지 않은 역할은 선택 항목으로, 시작한 적이 있는데 폴더가 없어진 역할은 문제로 나온다.
@@ -400,9 +401,9 @@ worktree = ".worktrees/scratch"
 port = 18401                   # 이 컴퓨터에서 포트가 겹칠 때
 ```
 
-- **우선순위**: 로컬이 이긴다. 표(`[roles.dev]`, `[integrations.shelf.collections]` 등)는 같은 이름의 표와 합치고, 그 밖의 값은 통째로 대신한다. 설정에 목록 값은 없다.
+- **우선순위**: 로컬이 이긴다. 표(`[roles.dev]`, `[integrations.shelf.collections]` 등)는 같은 이름의 표와 합치고, 그 밖의 값은 목록도 통째로 대신한다.
 - **경로**: 어느 파일에 적든 프로젝트 폴더 기준이다.
-- **정할 수 없는 것**: `schema`, `name`, `session`. 프로젝트 ID, 색인 이름, 메일함 경로가 여기서 나온다.
+- **정할 수 있는 것**: `leader`, `roles`, `integrations`, `jobs`. `schema`, `name`, `session`은 프로젝트 ID, 색인 이름, 메일함 경로가 여기서 나오고 `[docs]`는 프로젝트가 함께 쓰므로 정할 수 없다.
 - **지우기**: 로컬 파일로 공유 선언을 지우거나 끌 수는 없다. 더하거나 바꾸기만 한다. 쓰지 않는 역할은 그대로 둬도 `orai doctor`가 문제로 세지 않는다.
 - **오류**: `orai.toml`은 혼자서도 유효해야 한다. 겹친 결과가 잘못되면 명령이 설정 오류(종료 코드 2)로 멈추고 `orai.local.toml`을 짚는다. 조용히 무시하지 않는다.
 - **적용 값 확인**: `orai doctor`의 `project` 항목이 로컬 파일이 정한 키를 나열한다. `orai status`는 역할마다 적용 중인 `provider`, `worktree`, `model`, `effort`와, 그중 로컬 파일이 정한 것(`local`)을 보여 준다. `orai <역할> --dry-run`은 실제 실행 명령을 보여 준다.
@@ -424,7 +425,7 @@ port = 18401                   # 이 컴퓨터에서 포트가 겹칠 때
    - `CLAUDE.md`: 없을 때만 `@AGENTS.md`로 만든다.
    - 역할 지침: `--preset`으로 더한 역할의 예시 지침만 한 번 만든다. 이전 버전이 지침 끝에 넣은 Orai 블록이 있으면 백업한 뒤 걷어낸다. 그 밖에는 역할 지침을 쓰지 않는다.
    - shelf에 등록한 폴더가 없으면 `docs/README.md` 시작 페이지를 만든다. `openspec/` 아래 폴더에는 시작 페이지 대신 빈 `.gitkeep`을 둔다(OpenSpec이 읽는 폴더다).
-   - `[integrations.openspec]`이 있고 `openspec/config.yaml`이 없으면 테스트 우선 시작 규칙으로 만든다. OpenSpec이 이 파일의 `context`, `rules`, `operations`를 모든 워크플로 지시에 넣는다. 이후로는 프로젝트 소유라 다시 쓰지 않는다.
+   - `[integrations.openspec]`이 있고 `openspec/config.yaml`이 없으면 테스트 우선 시작 규칙으로 만든다. OpenSpec이 이 파일의 `context`, `rules`, `operations`를 모든 워크플로 지시에 넣는다. 이후로는 프로젝트 소유이고, `setup`은 `# orai:begin` 블록만 맞춘다(아래 "OpenSpec"의 lifecycle).
    - `.orai/project.json`을 기록한다.
    - 기존 파일을 바꿀 때는 원본을 `.orai/backups/<시각>/`에 먼저 저장한다.
 3. **메일함과 역할 작업 폴더** (역할이 있는 프로젝트): `.agent-mail/<session>`에 역할과 `user`의 메일함을 만든다. 기존 메일함이 있으면 없는 handle만 추가하고 메시지는 건드리지 않는다. 자기 작업 폴더가 없는 역할의 worktree를 만들고, 그 안에 `.miserc.local.toml`(역할 mise 환경 선택)을 둔다. 프로젝트에 mise 설정이 있으면 없는 `mise.<역할>.toml`을 틀로 만든다(커밋한다). `.gitignore` 블록에 `/.agent-mail/`, `/.miserc.local.toml`, 루트 안의 역할 worktree가 추가된다.
@@ -432,7 +433,7 @@ port = 18401                   # 이 컴퓨터에서 포트가 겹칠 때
 5. **OpenSpec**: `openspec` 2.0 이상이 설치돼 있고, `openspec/changes`가 없거나 이 컴퓨터에 OpenSpec 스킬(`~/.claude/skills/openspec`, `~/.agents/skills/openspec`)이 없으면 `openspec init --tools claude,codex --scope global --no-animation --no-copilot-cloud`을 실행한다. `openspec/specs`, `openspec/changes`를 만들고 OpenSpec 스킬을 사용자 폴더에 한 벌 깐다(프로젝트에는 깔지 않는다). 기존 `config.yaml`은 그대로 둔다. 프로젝트에 OpenSpec 스킬이 있거나 `config.yaml`이 `skillsScope: project`면 전역 init은 실행하지 않는다(그 스킬을 지우기 때문이다). `openspec/changes`가 없으면 `openspec init --tools none`으로 폴더만 만든다.
 6. **역할 환경**: mise가 있으면, 프로젝트의 mise 설정이 신뢰되지 않았을 때 프로젝트 폴더에서 `mise trust`를 한 번 실행하고(linked worktree는 신뢰를 이어받는다), 자기 worktree를 가진 역할마다 그 안에서 `mise install`을 실행한다.
 7. **shelf**: 내장 검색이면 아무것도 실행하지 않는다. QMD를 켰고 설치돼 있으며 문서가 있으면 색인이 없을 때 `orai shelf init`을, 있으면 `orai shelf recover`를 실행한다. 두 경우 모두 서버를 시작하고 검증한다.
-8. **코드 그래프**: CodeGraph가 설치돼 있고 색인이 없으면 `codegraph init`을 실행한다.
+8. **코드 그래프**: CodeGraph가 설치돼 있으면 `orai code init`과 같은 일을 한다. 색인이 없는 checkout에 만들고, CodeGraph가 다시 지으라고 하는 색인은 다시 짓는다.
 9. **진단**: `orai doctor`와 같은 형식으로 문제 항목과 남은 조치(Next steps)만 보여준다.
 
 설치하지 못한 도구의 단계는 건너뛰고 이유를 출력한다. 도구 단계가 실패하면 종료 코드 1로 끝난다.
@@ -755,17 +756,24 @@ smoke_symbol = "ValidateSaved"                  # 색인에 반드시 있어야 
 
 **낡은 지침(`guidance`).** AGENTS.md의 Orai 블록, 스킬 파일이 실행 중인 Orai가 만들 내용과 다르거나, 역할 지침에 이전 버전의 Orai 블록이 남아 있으면 degraded이고 그 파일을 알린다. Orai를 올린 뒤나 생성 파일을 손으로 고쳤을 때 나온다. `orai setup`이 그 파일과 블록만 다시 쓰고 원본을 `.orai/backups/`에 남긴다.
 
-**문서 낡음(`docs.stale`).** `orai.toml`의 `[docs.owners]`가 경로 패턴(git glob, 프로젝트 폴더 기준)마다 그것을 설명하는 문서를 적는다. doctor는 문서마다 마지막으로 커밋된 뒤 그 경로를 바꾼 커밋 수와 커밋하지 않은 변경을 보고, 있으면 Optional에 문서와 경로를 보인다. 문서 자신에 커밋하지 않은 수정이 있으면 고치는 중으로 보고 알리지 않는다. 참고용이라 종료 코드를 바꾸지 않고, 문서를 다시 커밋하거나 확인을 기록하면 사라진다. 맞는 파일이 없는 패턴, 없거나 커밋되지 않은 문서는 not-checked로 이름을 보이고 나머지는 비교한다. 저장소가 아니거나 얕은 clone이면 전체가 not-checked다. 표가 없으면 not-checked와 함께 적는 법을 알린다. 표의 형식은 `orai setup --help`의 "documents that describe code"에 있고, 이 저장소의 `orai.toml`이 예다. GitHub CODEOWNERS가 경로 패턴으로 검토자를 정하는 것과 같은 모양이며, 사람 대신 문서를 가리킨다.
+**문서 낡음(`docs.stale`).** `orai.toml`의 `[docs.owners]`가 경로 패턴(git glob, 프로젝트 폴더 기준)마다 그것을 설명하는 문서를 적는다. doctor는 문서마다 마지막으로 커밋된 뒤 그 경로를 바꾼 커밋 수와 커밋하지 않은 변경을 보고, 있으면 Optional에 문서와 경로를 보인다. 문서 자신에 커밋하지 않은 수정이 있으면 고치는 중으로 보고 알리지 않는다. 참고용이라 종료 코드를 바꾸지 않고, 문서를 다시 커밋하거나 확인을 기록하면 사라진다. 맞는 파일이 없는 패턴, 없거나 커밋되지 않은 문서는 not-checked로 이름을 보이고 나머지는 비교한다. 저장소가 아니거나 얕은 clone이면 전체가 not-checked다. 표가 없으면 not-checked와 함께 적는 법을 알린다. 표의 형식은 `orai setup --help`의 "documents that describe code"에 있고, 이 저장소의 `orai.toml`이 예다. GitHub CODEOWNERS가 경로 패턴으로 검토자를 정하는 것과 같은 모양이며, 사람 대신 문서를 가리킨다. doctor는 worktree에서 실행해도 프로젝트 폴더(main checkout)의 문서와 이력을 본다.
 
 ```toml
+[docs]
+ignore = ["**/*_test.go"]
+
 [docs.owners]
-"internal/cli/**" = ["docs/operations.md", "README.md"]
+"internal/cli/doctor.go" = ["docs/operations.md#진단", "README.md"]
 ```
 
-문서를 읽어 보니 고칠 것이 없으면 커밋 메시지에 `Docs-Checked: <문서>`를 남긴다. 그 커밋까지의 변경은 확인한 것으로 본다. 문서마다 한 줄이다.
+- **절**: `문서#제목`은 그 제목부터 같거나 높은 단계의 다음 제목 앞까지(하위 절 포함)다. 그 절의 글이 바뀐 커밋만 갱신으로 본다. 다른 절을 고치거나 절의 자리만 옮긴 커밋은 갱신이 아니다. 큰 문서는 절로 적어야 다른 절의 수정이 낡은 절을 가리지 않는다.
+- **제목 적는 법**: 문서에 적힌 제목이나 GitHub 앵커를 쓴다. 대소문자와 백틱·괄호 같은 기호의 차이는 무시하고, 일부만 적은 것은 맞지 않는다. `#`으로 시작하는 제목만 읽고 코드 블록 안은 건너뛴다. 맞는 제목이 없거나 둘 이상이면 not-checked로 알린다. 제목을 바꾸면 표도 고친다.
+- **빼는 경로**: `[docs]`의 `ignore`에 맞는 파일의 변경은 세지 않는다. 테스트처럼 문서가 설명하지 않는 파일을 적는다.
+
+문서를 읽어 보니 고칠 것이 없으면 커밋 메시지에 `Docs-Checked: <알린 이름>`을 남긴다. 그 커밋까지의 변경은 확인한 것으로 본다. `문서#제목`은 그 절만, `문서`는 그 문서의 모든 절을 확인한 것이다. 이름마다 한 줄이다.
 
 ```sh
-git commit --trailer 'Docs-Checked: docs/operations.md' --trailer 'Docs-Checked: README.md'
+git commit --trailer 'Docs-Checked: docs/operations.md#진단' --trailer 'Docs-Checked: README.md'
 git commit --allow-empty -m "Check documents" --trailer 'Docs-Checked: README.md'   # 커밋할 것이 없을 때
 ```
 
@@ -954,7 +962,7 @@ openspec validate --specs                    # 본 스펙 검증 (`orai doctor -
       instructions: |
         `orai doctor --json`에서 component가 `docs.stale`인 항목의 `detail`을 본다. 항목이나 `detail`이 없으면 넘어간다.
         `stale`: 문서마다 이 change가 바꾼 동작을 설명하는 문장을 찾아 이 change에서 고친다.
-        고칠 문장이 없으면 커밋 메시지의 마지막 문단에 `Docs-Checked: <문서>`를 남긴다(`git commit --trailer`, 문서마다 한 줄).
+        고칠 문장이 없으면 커밋 메시지의 마지막 문단에 `Docs-Checked: <알린 이름>`을 남긴다(`git commit --trailer`, 이름마다 한 줄).
         `unmatched`·`unchecked`: `orai.toml`의 `[docs.owners]`에서 틀린 경로를 고친다. 사용자에게 묻지 않는다.
   triggers:
     - on: change.apply.completed
@@ -984,6 +992,7 @@ orai code check    # 진단과 smoke 심볼 조회
 ```
 
 - 그래프는 checkout마다 따로 둔다(`.codegraph/`). 역할이 자기 worktree에서 고친 코드는 그 checkout의 그래프에만 반영되기 때문이다. `git worktree add`로 역할 작업 폴더나 하위 세션용 worktree를 새로 만들었으면 그 안에서 `orai code init`을 실행한다. 그래프가 있는 같은 저장소의 worktree 가운데 가장 적게 다른 것(바뀐 파일과 커밋하지 않은 파일 수가 가장 적은 것, 같으면 메인 checkout)의 그래프를 복사하고 `codegraph sync`로 맞춘다. 복사하는 것은 `codegraph.db`와 `codegraph.db-wal`뿐이다(원본 서버의 `writer.pid`·`daemon.pid`를 옮기면 복사본 서버가 auto-sync 없이 뜬다, 0.8.1에서 고침). 복사할 그래프가 없거나 복사본이 열리지 않으면 처음부터 만든다. 그래프가 있는지는 `.codegraph/codegraph.db`로 판단한다(`.codegraph/.gitignore`만 커밋된 폴더는 그래프가 아니다). `orai doctor`의 `codegraph.worktrees`가 빠진 곳을 알려 준다. 역할 세션의 `codegraph` 서버는 역할 worktree 경로로 시작하므로, 하위 세션이 자기 worktree를 물으려면 codegraph 도구 호출에 그 worktree의 절대경로를 `projectPath`로 넘긴다(`orai code init`이 끝에 알려 준다). `orai search --in code`는 현재 폴더를 쓰므로 따로 할 일이 없다.
+- CodeGraph를 올렸거나 색인이 끝나지 않아 CodeGraph가 재색인을 권하면, `orai code init`과 `orai setup`이 그 그래프를 다시 짓는다([진단](#진단)의 "CodeGraph 재색인 권고").
 - 역할 세션에는 그 역할의 작업 폴더에 그래프가 있을 때만 MCP 서버 `codegraph`가 연결된다(`codegraph serve --mcp --path <작업 폴더>`). 이 서버가 파일 변경을 감시해 그래프를 스스로 갱신한다.
 - Orai는 `codegraph install`을 실행하지 않고 전역 에이전트 설정을 바꾸지 않는다. 전역에 직접 등록한 `codegraph`가 따로 있으면 Orai가 넘긴 쪽이 쓰인다(Codex 0.171.0의 유효 설정, Claude Code 2.1.325의 비대화형 실행에서 확인. 역할 세션 TUI와, 전역 설정의 도구별 승인(`tools.*`)이 남는지는 미검증).
 - `orai search --in code`는 검색하는 위치에서 가장 가까운 그래프를 쓴다. 빈 검색이나 부정확한 호출 관계를 코드가 없다는 근거로 삼지 않는다.

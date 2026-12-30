@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/oXpace/orai/internal/config"
+	"github.com/oXpace/orai/internal/docowners"
 	"github.com/oXpace/orai/internal/project"
 )
 
@@ -138,8 +139,8 @@ func TestModuleMapNamesEveryPackage(t *testing.T) {
 	}
 }
 
-// [docs.owners] in this repository names paths and documents that exist. It need not
-// cover every package: one without a document that describes it is left out.
+// [docs.owners] in this repository names paths, documents and sections that exist. It need
+// not cover every package: one without a document that describes it is left out.
 func TestDocsOwnersNameWhatExists(t *testing.T) {
 	root := filepath.Join("..", "..")
 	c, err := config.Load(filepath.Join(root, project.ConfigName))
@@ -151,8 +152,12 @@ func TestDocsOwnersNameWhatExists(t *testing.T) {
 			t.Errorf("[docs.owners] %q matches nothing", pattern)
 		}
 		for _, doc := range docs {
-			if _, err := os.Stat(filepath.Join(root, doc)); err != nil {
+			file, heading, isSection := strings.Cut(doc, "#")
+			text, err := os.ReadFile(filepath.Join(root, file))
+			if err != nil {
 				t.Errorf("[docs.owners] %q names %s, which does not exist", pattern, doc)
+			} else if _, found := docowners.Section(string(text), heading); isSection && found != 1 {
+				t.Errorf("[docs.owners] %q names %s, which matches %d headings", pattern, doc, found)
 			}
 		}
 	}

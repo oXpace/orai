@@ -17,7 +17,7 @@ Orai는 Codex와 Claude Code 같은 코딩 에이전트 CLI를 **역할 세션**
 - **역할은 프로젝트가 정한다**: 이름·개수·provider를 `orai setup --role lead=codex --role dev=claude`처럼 고르고, 나중에도 같은 명령으로 추가한다.
 - **기본 역할 흐름**: `--preset manager-engineer`는 리더(기본은 사용자), 매니저, 엔지니어의 흐름을 지침으로 넣는다. 리더가 스펙을 정하고, 매니저가 `todo`로 배정하고, 엔지니어가 설계·테스트를 `review_request`로 검토받아 구현하고, 매니저가 검수한다. 정하기 어려운 것은 리더에게 `decision`으로 올린다.
 - **지침을 최신으로**: 버전을 올린 뒤 `orai doctor`가 낡은 지침(`guidance`)을 알리고, `orai setup`이 스킬과 AGENTS.md의 Orai 블록만 갱신한다. 역할 지침은 프로젝트가 쓰고 Orai는 고치지 않는다.
-- **문서를 기능에 맞게**: `orai.toml`의 `[docs.owners]`에 경로와 그것을 설명하는 문서를 적으면, 경로가 바뀌고 문서가 그대로일 때 `orai doctor`가 문서를 알린다. 읽어 보니 고칠 것이 없으면 커밋 메시지에 `Docs-Checked: <문서>`를 남긴다. OpenSpec change를 보관하기 전에도 확인한다.
+- **문서를 기능에 맞게**: `orai.toml`의 `[docs.owners]`에 경로와 그것을 설명하는 문서(또는 `문서#절`)를 적으면, 경로가 바뀌고 그 문서나 절이 그대로일 때 `orai doctor`가 문서를 알린다. 읽어 보니 고칠 것이 없으면 커밋 메시지에 `Docs-Checked: <문서>`를 남긴다. OpenSpec change를 보관하기 전에도 확인한다.
 - **진단**: `orai doctor`가 구성요소별 상태와, 남은 조치를 실행할 명령으로 순서대로 보여준다(`--json`은 기계용). 지운 역할이 남긴 메일함과 받지 않은 메시지도 알린다.
 - **플랫폼**: macOS(Apple Silicon)가 우선이고 그다음 Linux다. Windows는 예정이고 Intel Mac은 지원하지 않는다.
 
@@ -48,7 +48,7 @@ orai setup --dry-run --role lead=codex --role dev=claude   # 바뀔 내용만 �
 orai setup --role lead=codex --role dev=claude
 ```
 
-기존 파일은 덮어쓰지 않는다. Orai가 생성한 스킬 파일과 AGENTS.md 안의 Orai 블록만 최신으로 바꾸고 원본을 `.orai/backups/`에 남긴다. Git 저장소와 커밋은 건드리지 않는다. 충돌이 하나라도 있으면 아무것도 바꾸지 않고 목록을 보여준다. 터미널에서 실행하면 Orai 고정, 역할, 검색 엔진, 겹치는 외부 지침 정리, 예전 버전이 남긴 흔적 정리를 하나씩 묻는다(기본은 모두 그대로, 진행 전 요약 확인). 바꾼 실행은 `orai setup --backups`로 보고 `orai setup --restore <시각>`으로 되돌린다.
+기존 파일은 덮어쓰지 않는다. Orai가 생성한 스킬 파일과 AGENTS.md 안의 Orai 블록만 최신으로 바꾸고 원본을 `.orai/backups/`에 남긴다. Git 저장소와 커밋은 건드리지 않는다. 충돌이 하나라도 있으면 아무것도 바꾸지 않고 목록을 보여준다. 터미널에서 실행하면 Orai 고정, 역할, 검색 엔진, 겹치는 외부 지침 정리, 예전 버전이 남긴 흔적 정리를 하나씩 묻는다(기본은 추천 변경이고 사용자 폴더의 항목만 그대로 둔다. 진행 전에 요약을 확인한다). 바꾼 실행은 `orai setup --backups`로 보고 `orai setup --restore <시각>`으로 되돌린다.
 
 **setup이 프로젝트에 넣는 것** (새 프로젝트와 기존 프로젝트 모두)
 
@@ -103,6 +103,7 @@ orai review lead add-export                     # 커밋한 HEAD로 검토 요�
 orai job run check
 orai job show <job-ID>
 
+orai board         # 답할 요청, 멈춘 것, change 진행, job
 orai code sync     # 세션 밖에서 코드를 고친 뒤 바로 찾을 때
 orai status && orai doctor
 ```
