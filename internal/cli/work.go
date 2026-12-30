@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/oXpace/orai/internal/job"
@@ -107,6 +108,45 @@ func callerWorktree(p *project.Project) (string, error) {
 		return top, nil
 	}
 	return p.Root, nil
+}
+
+// callerFolder is p's folder in the worktree the caller is in, or p's own folder when the
+// caller is elsewhere or that worktree does not have the project.
+func callerFolder(p *project.Project) string {
+	top, err := callerWorktree(p)
+	if err != nil {
+		return p.Root
+	}
+	rel, err := filepath.Rel(project.WorktreeRoot(p.Root), p.Root)
+	if err != nil {
+		return p.Root
+	}
+	dir := filepath.Join(top, rel)
+	if _, err := os.Stat(filepath.Join(dir, project.ConfigName)); err != nil {
+		return p.Root
+	}
+	return dir
+}
+
+// withDocs is what a review request or a finished todo prints as JSON.
+type withDocs struct {
+	mail.SendResult
+	// DocsToCheck are the documents that describe what this work changed and that it
+	// neither updated nor recorded as checked.
+	DocsToCheck []string `json:"docs_to_check,omitempty"`
+}
+
+// printDocs names the documents to check in one line, when there are any.
+func printDocs(out io.Writer, docs []string) error {
+	if len(docs) == 0 {
+		return nil
+	}
+	more := ""
+	if len(docs) > remainingRows {
+		docs, more = docs[:remainingRows], fmt.Sprintf(" 외 %d건", len(docs)-remainingRows)
+	}
+	_, err := fmt.Fprintf(out, "문서 확인: %s%s. 이 작업이 바꾼 경로를 설명한다. 고치거나 Docs-Checked로 기록한다 → orai doctor\n", strings.Join(docs, ", "), more)
+	return err
 }
 
 // jobCites turns each --job ID into a line naming the job's task, result and whether its

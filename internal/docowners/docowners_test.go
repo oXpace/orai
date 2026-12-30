@@ -115,7 +115,7 @@ func TestUncommittedChangesCountUnlessTheDocumentHasThemToo(t *testing.T) {
 
 func check(t *testing.T, root string, o config.DocOwners) doctor.Check {
 	t.Helper()
-	return Check(&project.Project{Root: root, Config: &config.Config{DocOwners: o}})
+	return Check(&project.Project{Root: root, Config: &config.Config{DocOwners: o}}, root)
 }
 
 func TestCheckIsAdviceAndNeverChangesTheExitCode(t *testing.T) {

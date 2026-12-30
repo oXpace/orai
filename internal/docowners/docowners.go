@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/project"
 )
@@ -63,6 +64,11 @@ type Report struct {
 // cannot be compared is named and leaves the rest compared. An owned document may be a
 // section of a file ("docs/x.md#Heading"); changes to the paths in ignore do not count.
 func Find(root string, owners map[string][]string, ignore []string) (Report, error) {
+	return find(root, owners, ignore, nil)
+}
+
+// find is Find for the changes outside the history of the commits in bases.
+func find(root string, owners map[string][]string, ignore, bases []string) (Report, error) {
 	if shallow, err := gitIn(root, "rev-parse", "--is-shallow-repository"); err != nil {
 		return Report{}, fmt.Errorf("not a git checkout")
 	} else if shallow == "true" {
@@ -96,7 +102,7 @@ func Find(root string, owners map[string][]string, ignore []string) (Report, err
 	}
 	found, errs := each(docs, func(doc string) (Stale, error) {
 		file, _, _ := strings.Cut(doc, "#")
-		return compare(root, doc, byDoc[doc], ignore, histories[file])
+		return compare(root, doc, byDoc[doc], ignore, bases, histories[file])
 	})
 	for i, doc := range docs {
 		if errs[i] != nil {
@@ -134,7 +140,7 @@ func specs(pattern string, ignore []string) []string {
 }
 
 // compare is one document against its patterns; the error says why it cannot be made.
-func compare(root, doc string, patterns, ignore []string, h *history) (Stale, error) {
+func compare(root, doc string, patterns, ignore, bases []string, h *history) (Stale, error) {
 	s := Stale{Doc: doc}
 	file, heading, isSection := strings.Cut(doc, "#")
 	// Git still finds the last commit of a document that was renamed or deleted.
@@ -186,6 +192,7 @@ func compare(root, doc string, patterns, ignore []string, h *history) (Stale, er
 	if dirty != "" && !isSection {
 		return s, nil
 	}
+	covered = append(covered, bases...)
 	trailers := false
 	for _, pattern := range patterns {
 		n, err := commitsSince(root, covered, specs(pattern, ignore))
@@ -269,18 +276,88 @@ func checkedIn(root string, covered []string, doc string) ([]string, error) {
 	return commits, nil
 }
 
-// Check is the docs.stale line. It is advice and never changes doctor's exit code: a
+// table is the table of the checkout in dir, one of p's: its own orai.toml, whose
+// documents it names, or p's when dir is p's folder.
+func table(p *project.Project, dir string) (*config.Config, error) {
+	if dir == p.Root {
+		return p.Config, nil
+	}
+	return config.Load(filepath.Join(dir, project.ConfigName))
+}
+
+// InThisWork names the documents that describe what the work in dir, a checkout of p,
+// changed and that were neither updated nor recorded as checked since. The work is what
+// HEAD and the uncommitted changes have beyond the remote's default branch and, in a
+// worktree, beyond what the main checkout has checked out. With neither to compare with,
+// or when anything fails, it names nothing: this is a reminder, doctor says the rest.
+func InThisWork(p *project.Project, dir string) []string {
+	cfg, err := table(p, dir)
+	if err != nil || len(cfg.DocOwners) == 0 {
+		return nil
+	}
+	var bases []string
+	if base, err := gitIn(dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD^{commit}"); err == nil {
+		bases = append(bases, base)
+	}
+	if dir != p.Root {
+		if base, err := gitIn(p.Root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err == nil {
+			bases = append(bases, base)
+		}
+	}
+	if len(bases) == 0 {
+		return nil
+	}
+	// Only the patterns this work touched are worth comparing with their documents.
+	patterns := slices.Sorted(maps.Keys(cfg.DocOwners))
+	touched, _ := each(patterns, func(pattern string) (bool, error) {
+		n, err := commitsSince(dir, bases, specs(pattern, cfg.DocIgnore))
+		if err != nil || n > 0 {
+			return n > 0, err
+		}
+		dirty, err := gitIn(dir, append([]string{"status", "--porcelain", "--"}, specs(pattern, cfg.DocIgnore)...)...)
+		return dirty != "", err
+	})
+	owners := map[string][]string{}
+	for i, pattern := range patterns {
+		if touched[i] {
+			owners[pattern] = cfg.DocOwners[pattern]
+		}
+	}
+	if len(owners) == 0 {
+		return nil
+	}
+	r, err := find(dir, owners, cfg.DocIgnore, bases)
+	if err != nil {
+		return nil
+	}
+	var docs []string
+	for _, s := range r.Stale {
+		docs = append(docs, s.Doc)
+	}
+	return docs
+}
+
+// Check is the docs.stale line for the checkout in dir, one of p's: a role edits code and
+// documents in its own worktree. It is advice and never changes doctor's exit code: a
 // stale document is a healthy line with a next step, and a table that names what is not
 // there, or anything else that keeps a comparison from being made, is "not checked".
-func Check(p *project.Project) doctor.Check {
-	owners := p.Config.DocOwners
+func Check(p *project.Project, dir string) doctor.Check {
+	in := ""
+	if dir != p.Root {
+		in = " (in " + dir + ")"
+	}
+	cfg, err := table(p, dir)
+	if err != nil {
+		return doctor.New(Component, doctor.NotChecked, "cannot compare"+in+": "+err.Error(), "")
+	}
+	owners := cfg.DocOwners
 	if len(owners) == 0 {
 		return doctor.New(Component, doctor.NotChecked, "orai.toml has no [docs.owners]",
 			"to be told when code changes and the documents that describe it do not, map paths to documents under [docs.owners] in orai.toml (`orai setup --help`)")
 	}
-	r, err := Find(p.Root, owners, p.Config.DocIgnore)
+	r, err := Find(dir, owners, cfg.DocIgnore)
 	if err != nil {
-		return doctor.New(Component, doctor.NotChecked, "cannot compare: "+err.Error(), "")
+		return doctor.New(Component, doctor.NotChecked, "cannot compare"+in+": "+err.Error(), "")
 	}
 	status := doctor.Healthy
 	var reasons, steps []string
@@ -310,7 +387,7 @@ func Check(p *project.Project) doctor.Check {
 	if len(reasons) == 0 {
 		reasons = append(reasons, "owned documents were updated or checked after their paths changed")
 	}
-	return doctor.New(Component, status, strings.Join(reasons, "; "), strings.Join(steps, "; ")).
+	return doctor.New(Component, status, strings.Join(reasons, "; ")+in, strings.Join(steps, "; ")).
 		WithDetail(map[string]any{"stale": r.Stale, "unmatched": r.Unmatched, "unchecked": r.Unchecked})
 }
 

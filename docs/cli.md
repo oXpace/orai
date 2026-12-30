@@ -303,6 +303,7 @@ line, the state line), you write only the content.
 
 After done, reject, block and a verdict (orai review), the requests still open for you and
 your open handoffs follow (3 of each, oldest first), so work put aside is not forgotten.
+After done, documents this work left unchecked are named too (see `orai review --help`).
 BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
 The answers are status messages whose second line
 is 상태: 수락|반려|막힘|완료. `orai send --kind todo` still works, and is the way to
@@ -337,6 +338,10 @@ verdict; Orai writes the format.
   approve <ID>          approve a received review request (body optional)
   changes <ID>          ask for changes; the body says what must change
 
+A review of HEAD also names (문서 확인, docs_to_check with --json) the documents [docs.owners]
+maps to what this work changed and that it neither updated nor recorded as checked. This
+work is what origin's default branch, and the main checkout, do not have. It is a
+reminder: the request is sent either way.
 BODY - reads the body from stdin (a quoted heredoc). Outside a role session add --as user.
 Verdicts are review_response messages whose second
 line is 판정: 승인|수정 요청. A role named approve or changes is reached with
@@ -750,7 +755,7 @@ docs.stale names documents, or sections of them, whose [docs.owners] paths chang
 updated or checked (git history and uncommitted changes), patterns that match no file,
 and documents or headings it cannot compare; it never changes the exit code. A document that needs
 no correction is recorded as checked by a `Docs-Checked: <document>` line in the last
-paragraph of a commit message.
+paragraph of a commit message. In a role's worktree it compares that worktree.
 
 What --deep verifies is set in orai.toml:
   [integrations.shelf.smoke]      lex / vec: two queries; expect: the document
