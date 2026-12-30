@@ -151,7 +151,7 @@ func runTodo(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		if err := printSent(p, stdout, "replied", result, ""); err != nil || action == "accept" {
 			return 0, err
 		}
-		if err := printDocs(stdout, docs); err != nil {
+		if err := printDocs(p, stdout, docs); err != nil {
 			return 0, err
 		}
 		return 0, printRemaining(p, root, me, stdout)
@@ -256,7 +256,7 @@ func sentOutcome(p *project.Project, me string, result mail.SendResult, err erro
 	missing := result.Delivery.Undelivered()
 	fmt.Fprintf(stdout, "partly %s %s (thread %s): delivered to %s, not to %s (%s)\n", verb, result.ID, result.Thread,
 		strings.Join(d.Delivered, ", "), strings.Join(missing, ", "), d.Error)
-	_, err = fmt.Fprintf(stdout, "nothing is sent again; send to %s once the problem is fixed (`orai todo --batch` sends a todo only to who did not get it)\n", strings.Join(missing, ","))
+	_, err = fmt.Fprintf(stdout, "nothing is sent again; send to %s once the problem is fixed (`%s` sends a todo only to who did not get it)\n", strings.Join(missing, ","), p.Next.Command("orai todo --batch"))
 	return code, err
 }
 

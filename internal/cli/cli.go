@@ -139,7 +139,7 @@ func dispatch(argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, er
 				// Text by default: each role's table, as `orai status <role>` shows it.
 				names := p.Config.RoleNames()
 				if len(names) == 0 {
-					fmt.Fprintln(stdout, "no roles in orai.toml; `orai setup --role NAME=PROVIDER` adds one")
+					fmt.Fprintln(stdout, p.Next.Guidance("no roles in orai.toml; `orai setup --role NAME=PROVIDER` adds one"))
 					return 0, nil
 				}
 				if err := runtime.StatusRoles(p, stdout); err != nil {
@@ -257,7 +257,30 @@ func withProject(argv []string, spec map[string]bool, fn func(*project.Project, 
 	if err != nil {
 		return exitUsage, err
 	}
-	return fn(p, o)
+	p.Next = project.NextAt(o.get("project"), p.Root)
+	code, err := fn(p, o)
+	return code, guided(p, err)
+}
+
+// guidedError is an error whose message names commands to run on p.
+type guidedError struct {
+	error
+	text string
+}
+
+func (e guidedError) Error() string { return e.text }
+func (e guidedError) Unwrap() error { return e.error }
+
+// guided rewrites the commands an error names; a usage line stays as it is.
+func guided(p *project.Project, err error) error {
+	var usage *UsageError
+	if err == nil || errors.As(err, &usage) {
+		return err
+	}
+	if text := p.Next.Guidance(err.Error()); text != err.Error() {
+		return guidedError{err, text}
+	}
+	return err
 }
 
 // terminalIn and terminalOut report whether setup talks to a person: a character

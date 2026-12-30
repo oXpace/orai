@@ -201,9 +201,9 @@ func Run(p *project.Project, o Options, pinned string, toolSpecs []string, runni
 	}
 	if o.Check {
 		if code == 1 {
-			fmt.Fprintln(out, "An upgrade is available: orai upgrade")
+			fmt.Fprintln(out, "An upgrade is available: "+p.Next.Command("orai upgrade"))
 		} else if code == 0 {
-			fmt.Fprintln(out, "Up to date (mise holds a release for 24 hours; `orai upgrade --check --now` looks past that)")
+			fmt.Fprintln(out, p.Next.Guidance("Up to date (mise holds a release for 24 hours; `orai upgrade --check --now` looks past that)"))
 		}
 		return code, nil
 	}
@@ -211,7 +211,7 @@ func Run(p *project.Project, o Options, pinned string, toolSpecs []string, runni
 		return 1, fmt.Errorf("mise %s exited with %d", strings.Join(args, " "), code)
 	}
 	if o.DryRun {
-		fmt.Fprintln(out, "Then: orai setup (the upgraded orai), which ends with the diagnosis.")
+		fmt.Fprintln(out, "Then: "+p.Next.Command("orai setup")+" (the upgraded orai), which ends with the diagnosis.")
 		return 0, nil
 	}
 	if o.Tools && slices.ContainsFunc(specs, tools.OpenSpec.Installs) {

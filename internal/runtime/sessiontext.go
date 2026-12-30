@@ -107,7 +107,9 @@ var GuidanceStale = func(p *project.Project) bool {
 	return scaffold.Diagnose(p.Root).Status != doctor.Healthy
 }
 
-const staleGuidance = "지침이 이 Orai 버전과 다름 → orai setup (생성한 부분만 고친다)"
+func staleGuidance(p *project.Project) string {
+	return "지침이 이 Orai 버전과 다름 → " + p.Next.Command("orai setup") + " (생성한 부분만 고친다)"
+}
 
 // RecoveryContext is what the SessionStart hook adds after a compaction, which dropped
 // most of the conversation: who the role is, where, and the inbox at a glance. A start

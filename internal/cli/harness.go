@@ -38,6 +38,7 @@ func mailIdentity(o options, required bool) (*project.Project, string, int, erro
 				return nil, "", exitUsage, usagef("a role session cannot act on another project")
 			}
 		}
+		p.Next = project.NextAt(o.get("project"), p.Root)
 		if o.has("as") {
 			return nil, "", 1, errors.New("an Orai role cannot override its messaging identity")
 		}
@@ -59,9 +60,11 @@ func mailIdentity(o options, required bool) (*project.Project, string, int, erro
 	if err != nil {
 		return nil, "", exitUsage, err
 	}
+	p.Next = project.NextAt(o.get("project"), p.Root)
 	if !o.has("as") {
 		return p, "", 0, nil
 	}
+	p.Next.User = true
 	return p, config.UserHandle, 0, nil
 }
 
@@ -200,7 +203,7 @@ func runSearch(argv []string, stdout io.Writer) (int, error) {
 	if o.flag("json") {
 		return status, printJSON(stdout, result)
 	}
-	search.Render(stdout, result)
+	search.Render(stdout, result, p.Next)
 	return status, nil
 }
 
@@ -239,7 +242,8 @@ func runRead(argv []string, stdout io.Writer) (int, error) {
 			}
 			fmt.Fprintf(stdout, "== %s (lines %d-%d of %d) ==\n%s", filepath.ToSlash(rel), text.from, text.to, text.total, text.body)
 			if text.to < text.total {
-				fmt.Fprintf(stdout, "… %d more lines: orai read %s:%d-%d\n", text.total-text.to, filepath.ToSlash(rel), text.to+1, min(text.total, text.to+readMaxLines))
+				fmt.Fprintf(stdout, "… %d more lines: %s\n", text.total-text.to,
+					p.Next.Command(fmt.Sprintf("orai read %s:%d-%d", filepath.ToSlash(rel), text.to+1, min(text.total, text.to+readMaxLines))))
 			}
 			continue
 		}
@@ -249,7 +253,7 @@ func runRead(argv []string, stdout io.Writer) (int, error) {
 		message, err := mail.Root(p.MailRoot()).Show(me, ref)
 		switch {
 		case errors.Is(err, mail.ErrNotReceived):
-			return 1, fmt.Errorf("%s has not been received yet; `orai inbox %s` receives it (once) and prints it", ref, ref)
+			return 1, fmt.Errorf("%s has not been received yet; `%s` receives it (once) and prints it", ref, p.Next.Command("orai inbox "+ref))
 		case errors.Is(err, mail.ErrNotFound):
 			return 1, fmt.Errorf("%s: no such file in the project and no such message in %s's mailbox", ref, me)
 		case err != nil:

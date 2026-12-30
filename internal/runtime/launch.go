@@ -240,7 +240,7 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	pending, _ := pendingCount(root, role.Name)
 	screen.started(p, role, savedID, pending, added)
 	if GuidanceStale(p) {
-		screen.warn(staleGuidance)
+		screen.warn(staleGuidance(p))
 	}
 	for _, note := range configNotes {
 		screen.warn(note)

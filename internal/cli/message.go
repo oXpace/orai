@@ -16,7 +16,7 @@ import (
 )
 
 // alreadyReceivedNotice is what `orai msg inbox <ID>` says for a message received before.
-const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: orai msg inbox <ID> --again"
+const alreadyReceivedNotice = "This message was already received, so it is not shown again and must not be processed a second time. To read it again on purpose: "
 
 var msgHelp = `usage: orai inbox [ID...] [--again] [--json] [--as user]
        orai inbox --all [--limit N] [--json]
@@ -108,7 +108,7 @@ Output is text: each message as ` + "`orai read`" + ` shows one, and one line pe
 // inboxOne receives one message by ID: the record `--json` prints and a function that
 // prints it as text. A message received before is reported as such (a late
 // notification), without its body unless again.
-func inboxOne(root mail.Root, me, id string, again bool) (any, func(io.Writer) error, error) {
+func inboxOne(next project.Next, root mail.Root, me, id string, again bool) (any, func(io.Writer) error, error) {
 	result, err := root.Read(me, id)
 	if err != nil {
 		return nil, nil, err
@@ -121,13 +121,13 @@ func inboxOne(root mail.Root, me, id string, again bool) (any, func(io.Writer) e
 			ReceivedAt      string      `json:"received_at,omitempty"`
 			Notice          string      `json:"notice"`
 			Header          mail.Header `json:"header"`
-		}{true, result.ReceivedAt, alreadyReceivedNotice, result.Header}, func(w io.Writer) error { return printAlreadyReceived(w, result) }, nil
+		}{true, result.ReceivedAt, alreadyReceivedNotice + next.Command("orai msg inbox <ID> --again"), result.Header}, func(w io.Writer) error { return printAlreadyReceived(w, next, result) }, nil
 	}
 	return result, func(w io.Writer) error {
 		if err := printMessage(w, result.Header, result.Body, ""); err != nil {
 			return err
 		}
-		printCloseWith(w, result.Header, result.Body)
+		printCloseWith(w, next, result.Header, result.Body)
 		return nil
 	}, nil
 }
@@ -291,7 +291,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			if o.flag("peek") || o.flag("headers") || hasLimit {
 				return 1, errors.New("an inbox ID cannot be combined with --headers or --limit")
 			}
-			record, show, err := inboxOne(root, me, o.args[0], o.flag("again"))
+			record, show, err := inboxOne(p.Next, root, me, o.args[0], o.flag("again"))
 			if err != nil {
 				return 1, err
 			}
@@ -309,7 +309,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			status := 0
 			var records []any
 			for i, id := range o.args {
-				record, show, err := inboxOne(root, me, id, o.flag("again"))
+				record, show, err := inboxOne(p.Next, root, me, id, o.flag("again"))
 				if err != nil {
 					status = 1
 					record = map[string]string{"id": id, "error": err.Error()}
@@ -344,7 +344,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 				return 1, err
 			}
 			if !o.flag("json") {
-				if err := printPeek(stdout, items); err != nil {
+				if err := printPeek(stdout, p.Next, items); err != nil {
 					return 1, err
 				}
 				return 0, printUnanswered(stdout, p, root, me)
@@ -359,7 +359,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			return 1, err
 		}
 		if !o.flag("json") {
-			if err := printDrained(stdout, result, limit); err != nil {
+			if err := printDrained(stdout, p.Next, result, limit); err != nil {
 				return 1, err
 			}
 			return 0, printUnanswered(stdout, p, root, me)
@@ -423,7 +423,7 @@ func runMessage(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		result, err := work.Reply(root, me, o.args[0], body, o.get("kind"), replyLockPath(p, me))
 		var answered *work.AnsweredError
 		if errors.As(err, &answered) {
-			return exitUsage, usagef("%v. To change the decision, send the new one: %s", err, changeDecision(answered.Request))
+			return exitUsage, usagef("%v. To change the decision, send the new one: %s", err, p.Next.Command(changeDecision(answered.Request)))
 		}
 		if err != nil {
 			return 1, retiredErr(p, err)

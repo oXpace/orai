@@ -259,7 +259,7 @@ func SlotAdvice(p *project.Project, path, id string) string {
 	}
 	text := "held by " + held + "; if it must outlive the job, start it in the task with `orai job detach -- COMMAND`"
 	if id != "" {
-		text += "; to end it: orai job cancel " + id
+		text += "; to end it: " + p.Next.Command("orai job cancel "+id)
 	}
 	return text
 }

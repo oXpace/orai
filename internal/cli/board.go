@@ -10,6 +10,7 @@ import (
 	"github.com/oXpace/orai/internal/config"
 	"github.com/oXpace/orai/internal/job"
 	"github.com/oXpace/orai/internal/mail"
+	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/work"
 )
 
@@ -59,6 +60,7 @@ func runBoard(argv []string, stdout io.Writer) (int, error) {
 	}
 	if me == "" {
 		me = config.UserHandle
+		p.Next.User = true
 	}
 	now := time.Now()
 	var b board.Board
@@ -67,10 +69,13 @@ func runBoard(argv []string, stdout io.Writer) (int, error) {
 	} else {
 		b = board.Collect(p, me, now)
 	}
+	for i, r := range b.Stalled {
+		b.Stalled[i].Next = p.Next.Command(r.Next)
+	}
 	if o.flag("json") {
 		return 0, printJSON(stdout, b)
 	}
-	text := boardText(b, now, o.flag("changes"))
+	text := boardText(b, p.Next, now, o.flag("changes"))
 	if text == "" {
 		text = "볼 것이 없다: 열린 요청, 활성 변경, 도는 job, 최근 실패한 job 없음\n"
 		if o.flag("changes") {
@@ -85,11 +90,11 @@ func runBoard(argv []string, stdout io.Writer) (int, error) {
 }
 
 // boardText writes the groups that have something to show, a blank line between them.
-func boardText(b board.Board, now time.Time, all bool) string {
+func boardText(b board.Board, next project.Next, now time.Time, all bool) string {
 	var groups []string
 	cut := func(rows []string, more string) []string {
 		if !all && len(rows) > boardRows {
-			rows = append(rows[:boardRows:boardRows], fmt.Sprintf("외 %d건 → %s", len(rows)-boardRows, more))
+			rows = append(rows[:boardRows:boardRows], fmt.Sprintf("외 %d건 → %s", len(rows)-boardRows, next.Command(more)))
 		}
 		return rows
 	}
@@ -117,14 +122,10 @@ func boardText(b board.Board, now time.Time, all bool) string {
 		return rows
 	}
 
-	as := ""
-	if b.Me == config.UserHandle {
-		as = " --as user"
-	}
 	if b.Mine != nil {
 		title := count("내 차례", len(b.Mine.Requests))
 		if b.Mine.New != nil && *b.Mine.New > 0 {
-			title += fmt.Sprintf(" · 새 메시지 %d → orai inbox%s", *b.Mine.New, as)
+			title += fmt.Sprintf(" · 새 메시지 %d → %s", *b.Mine.New, next.Command("orai inbox"))
 		}
 		rows := list(b.Mine.Requests)
 		if len(rows) == 0 {
@@ -135,9 +136,9 @@ func boardText(b board.Board, now time.Time, all bool) string {
 		}
 		var notes []string
 		for _, h := range b.Mine.Handoffs {
-			notes = append(notes, fmt.Sprintf("인계  %s  %s%s → %s", mail.ShortID(h.ID), workName(h.Work), sinceText(h.Created, now), handoffCommand("show", h.Work)))
+			notes = append(notes, fmt.Sprintf("인계  %s  %s%s → %s", mail.ShortID(h.ID), workName(h.Work), sinceText(h.Created, now), next.Command(handoffCommand("show", h.Work))))
 		}
-		add(title, append(cut(rows, "orai inbox --open"+as), cut(notes, "orai handoff --list")...), board.GroupMine)
+		add(title, append(cut(rows, "orai inbox --open"), cut(notes, "orai handoff --list")...), board.GroupMine)
 	} else {
 		add("내 차례", nil, board.GroupMine)
 	}

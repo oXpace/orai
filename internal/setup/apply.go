@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/oXpace/orai/internal/backup"
+	"github.com/oXpace/orai/internal/project"
 	"github.com/oXpace/orai/internal/scaffold"
 	"github.com/oXpace/orai/internal/style"
 )
@@ -51,7 +52,7 @@ func Applicables(root string, leftovers []Leftover) (items []Applicable, interac
 // originals in one backup run (`orai setup --restore` undoes it). Items in the user's
 // folders need userScope. With dryRun it only shows what would be done. Nothing is
 // applied when an ID is unknown, needs the interactive setup, or needs userScope.
-func ApplyIDs(root, version string, ids []string, leftovers []Leftover, dryRun, userScope bool, out io.Writer) (int, error) {
+func ApplyIDs(root, version string, ids []string, leftovers []Leftover, dryRun, userScope bool, next project.Next, out io.Writer) (int, error) {
 	items, interactive := Applicables(root, leftovers)
 	byID := map[string]Applicable{}
 	var known []string
@@ -71,7 +72,7 @@ func ApplyIDs(root, version string, ids []string, leftovers []Leftover, dryRun, 
 		a, ok := byID[id]
 		switch {
 		case !ok && contains(interactive, id):
-			return 2, fmt.Errorf("%s needs an answer: run `orai setup` in a terminal for it", id)
+			return 2, fmt.Errorf("%s needs an answer: run `%s` in a terminal for it", id, next.Command("orai setup"))
 		case !ok:
 			return 2, fmt.Errorf("nothing to apply as %q here (applicable now: %s)", id, orNone(strings.Join(known, ", ")))
 		case a.User && !userScope:
@@ -109,7 +110,7 @@ func ApplyIDs(root, version string, ids []string, leftovers []Leftover, dryRun, 
 		return 1, err
 	}
 	if run.Stamp != "" {
-		fmt.Fprintf(out, "Originals are in .orai/backups/%s: `orai setup --restore %s` undoes this run.\n", run.Stamp, run.Stamp)
+		fmt.Fprintf(out, "Originals are in .orai/backups/%s: `%s` undoes this run.\n", run.Stamp, next.Command("orai setup --restore "+run.Stamp))
 	}
 	if failed {
 		return 1, nil

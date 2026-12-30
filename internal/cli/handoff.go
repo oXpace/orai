@@ -88,7 +88,7 @@ func runHandoff(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 				return 0, printJSON(stdout, all)
 			}
 			if len(all) == 0 {
-				_, err := fmt.Fprintln(stdout, "no handoff yet; `orai handoff <note>` leaves one")
+				_, err := fmt.Fprintln(stdout, p.Next.Guidance("no handoff yet; `orai handoff <note>` leaves one"))
 				return 0, err
 			}
 			for _, h := range all {
@@ -126,7 +126,7 @@ func runHandoff(argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
 			for _, h := range shown {
 				fmt.Fprintln(stdout, handoffLine(h))
 			}
-			_, err := fmt.Fprintln(stdout, "read one: orai handoff --show --work <NAME>")
+			_, err := fmt.Fprintln(stdout, "read one: "+p.Next.Command("orai handoff --show --work <NAME>"))
 			return 0, err
 		}
 		if o.flag("json") {

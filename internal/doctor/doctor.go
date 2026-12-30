@@ -82,6 +82,20 @@ func New(component, status, reason, next string) Check {
 func (c Check) WithCore() Check                        { c.Core = true; return c }
 func (c Check) WithDetail(detail map[string]any) Check { c.Detail = detail; return c }
 
+// Reword passes every check's next step through reword, the default one included.
+func Reword(checks []Check, reword func(string) string) []Check {
+	for i, c := range checks {
+		if c.NextAction == "" && needsAction(c) && reword(noFix) != noFix {
+			c.NextAction = noFix
+		}
+		checks[i].NextAction = reword(c.NextAction)
+	}
+	return checks
+}
+
+// noFix is the next step of a problem that names none.
+const noFix = "No automatic fix is known. The reason above is the tool's own error; `orai doctor --json` has the details"
+
 // Overall folds component states into one status and exit code.
 func Overall(checks []Check) (string, int) {
 	for _, c := range checks {
@@ -168,7 +182,7 @@ func Render(w io.Writer, checks []Check, all bool, label string) int {
 		switch {
 		case needsAction(c):
 			if c.NextAction == "" {
-				c.NextAction = "No automatic fix is known. The reason above is the tool's own error; `orai doctor --json` has the details"
+				c.NextAction = noFix
 			}
 			fixes = append(fixes, c)
 		case c.NextAction != "":

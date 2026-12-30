@@ -51,7 +51,7 @@ func only(names ...string) map[string]bool {
 
 func text(r Result) string {
 	var b bytes.Buffer
-	Render(&b, r)
+	Render(&b, r, project.Next{})
 	return b.String()
 }
 

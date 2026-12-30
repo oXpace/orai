@@ -32,10 +32,13 @@ var releaseVersion = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+$`)
 
 // ErrChanged is a settings file that changed after the questions read it: the answers
 // were given for what it held before, so nothing was changed.
-type ErrChanged struct{ Name string }
+type ErrChanged struct {
+	Name string
+	Next project.Next
+}
 
 func (e ErrChanged) Error() string {
-	return e.Name + " changed while setup was asking; nothing was changed. Run `orai setup` again"
+	return e.Name + " changed while setup was asking; nothing was changed. " + e.Next.Guidance("Run `orai setup` again")
 }
 
 // ErrCancelled is a cancel at the summary, or the input ending: nothing was changed.
@@ -57,6 +60,8 @@ type Guide struct {
 	Migrations func(root string) []Leftover
 	// Auto takes every default without asking: the non-interactive setup.
 	Auto bool
+	// Next writes the commands setup names to run next.
+	Next project.Next
 }
 
 // choose asks question with numbered options and returns the picked one (from 0). An
@@ -156,11 +161,11 @@ func readSettings(root string) []settingsFile {
 
 // unchanged is ErrChanged for the first settings file that no longer holds what this
 // round of questions read.
-func (a *answers) unchanged(root string) error {
+func (a *answers) unchanged(root string, next project.Next) error {
 	for i, now := range readSettings(root) {
 		was := a.read[i]
 		if (was.content == nil) != (now.content == nil) || !bytes.Equal(was.content, now.content) || was.failed != now.failed {
-			return ErrChanged{filepath.Base(now.path)}
+			return ErrChanged{filepath.Base(now.path), next}
 		}
 	}
 	return nil
@@ -420,7 +425,7 @@ func (g *Guide) summary(root string, a *answers, actions []scaffold.Action) {
 	if count == 0 {
 		fmt.Fprintln(g.Out, "  · nothing beyond what setup always checks")
 	}
-	fmt.Fprintln(g.Out, "Originals go to .orai/backups/<time>/; `orai setup --backups` lists them and `orai setup --restore <time>` undoes a run.")
+	fmt.Fprintln(g.Out, g.Next.Guidance("Originals go to .orai/backups/<time>/; `orai setup --backups` lists them and `orai setup --restore <time>` undoes a run."))
 	for _, note := range a.notes {
 		fmt.Fprintln(g.Out, "  ! "+note)
 	}
@@ -461,7 +466,7 @@ func RunGuided(root string, opts scaffold.Options, tools bool, g *Guide,
 	}
 	// The edits were made from what the questions read, so writing them over a file that
 	// someone changed since would lose that change (#234). Before anything is written.
-	if err := a.unchanged(root); err != nil {
+	if err := a.unchanged(root, g.Next); err != nil {
 		return 1, err
 	}
 	out := g.Out
@@ -545,14 +550,14 @@ func RunGuided(root string, opts scaffold.Options, tools bool, g *Guide,
 			}
 			a.notes = append(a.notes, note)
 		}
-		code, err := finish(root, tools, out, steps, diagnose, a.notes)
+		code, err := finish(root, g.Next, tools, out, steps, diagnose, a.notes)
 		return code, err
 	}()
 	if closeErr := run.Close(); err == nil && closeErr != nil {
 		err = closeErr
 	}
 	if run.Stamp != "" {
-		fmt.Fprintf(out, "This run is kept as %s: `orai setup --restore %s` undoes it.\n", run.Stamp, run.Stamp)
+		fmt.Fprintf(out, "This run is kept as %s: `%s` undoes it.\n", run.Stamp, g.Next.Command("orai setup --restore "+run.Stamp))
 	}
 	if failed && code == 0 {
 		code = 1

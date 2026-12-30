@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/oXpace/orai/internal/codegraph"
 	"github.com/oXpace/orai/internal/config"
@@ -97,21 +98,28 @@ func runDoctor(argv []string, stdout io.Writer) (int, error) {
 	context := map[string]any{}
 	header := "No Orai project here: " + target
 	p, err := project.Load(target)
+	next := project.Next{}
+	if err == nil {
+		next = project.NextAt(o.get("project"), p.Root)
+		p.Next = next
+	} else if abs, absErr := filepath.Abs(target); absErr == nil {
+		next = project.NextAt(o.get("project"), abs)
+	}
 	var cfgErr *config.Error
 	switch {
 	case project.IsNotFound(err):
 		checks = []doctor.Check{doctor.New("project", doctor.NotConfigured, err.Error(),
 			"`orai setup` (add roles with --role NAME=PROVIDER; see `orai setup --help`)").WithCore()}
 	case errors.As(err, &cfgErr):
-		next := "Fix orai.toml; the message names the key"
+		fix := "Fix orai.toml; the message names the key"
 		if located, lerr := project.Locate(target); lerr == nil {
 			for _, l := range migrate.Find(located) {
 				if l.Owner == "project" && l.Apply != nil {
-					next += "; or `orai setup` converts it (" + l.Plan + "), keeping a backup"
+					fix += "; or `orai setup` converts it (" + l.Plan + "), keeping a backup"
 				}
 			}
 		}
-		checks = []doctor.Check{doctor.New("project", doctor.Blocked, err.Error(), next).WithCore()}
+		checks = []doctor.Check{doctor.New("project", doctor.Blocked, err.Error(), fix).WithCore()}
 	case err != nil:
 		return 1, err
 	default:
@@ -119,11 +127,12 @@ func runDoctor(argv []string, stdout io.Writer) (int, error) {
 		context = map[string]any{"project": p.Root, "deep": deep}
 		header = "Orai project: " + p.Root
 	}
+	checks = doctor.Reword(checks, next.Guidance)
 	if o.flag("json") {
 		return doctor.Report(stdout, checks, context), nil
 	}
 	fmt.Fprintf(stdout, "%s (orai %s)\n\n", header, version.String())
 	code := doctor.Render(stdout, checks, true, "Status")
-	fmt.Fprintln(stdout, "\nDetails as JSON: `orai doctor --json`. What each mark means: `orai doctor --help`.")
+	fmt.Fprintln(stdout, next.Guidance("\nDetails as JSON: `orai doctor --json`. What each mark means: `orai doctor --help`."))
 	return code, nil
 }

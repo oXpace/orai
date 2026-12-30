@@ -80,10 +80,13 @@ func Run(p *project.Project, o Options) Result {
 		r.Sources = append(r.Sources, docs(p, o, explicit("docs"), &r))
 	}
 	if want("mail") {
-		r.Sources = append(r.Sources, mailbox(o, explicit("mail"), &r))
+		r.Sources = append(r.Sources, mailbox(p, o, explicit("mail"), &r))
 	}
 	if want("code") {
 		r.Sources = append(r.Sources, code(p, o, explicit("code"), &r))
+	}
+	for i := range r.Sources {
+		r.Sources[i].Fix = p.Next.Guidance(r.Sources[i].Fix)
 	}
 	return r
 }
@@ -122,19 +125,19 @@ func docs(p *project.Project, o Options, asked bool, r *Result) Source {
 		src.Notes = append(src.Notes, note+". Ask again with --also '<the same question in other words>'")
 	}
 	if out.Missing != "" {
-		src.Notes = append(src.Notes, out.Missing+": orai doctor")
+		src.Notes = append(src.Notes, out.Missing+": "+p.Next.Command("orai doctor"))
 	}
 	if out.Skipped > 0 {
 		src.Notes = append(src.Notes, fmt.Sprintf("%d document(s) are in paths QMD does not index (node_modules, vendor, dist, build, dot names) and were not searched: use rg for those", out.Skipped))
 	}
 	if n := len(out.Stale); n > 0 {
-		src.Notes = append(src.Notes, fmt.Sprintf("%d document(s) changed since the last sync, so the index may be behind (%s): orai shelf sync",
-			n, strings.Join(first(out.Stale, 3), ", ")))
+		src.Notes = append(src.Notes, fmt.Sprintf("%d document(s) changed since the last sync, so the index may be behind (%s): %s",
+			n, strings.Join(first(out.Stale, 3), ", "), p.Next.Command("orai shelf sync")))
 	}
 	return src
 }
 
-func mailbox(o Options, asked bool, r *Result) Source {
+func mailbox(p *project.Project, o Options, asked bool, r *Result) Source {
 	if o.Mailbox == nil {
 		return skipped("mail", "outside a role session no mailbox is read", "add --as user to search the user's mailbox", asked)
 	}
@@ -145,7 +148,8 @@ func mailbox(o Options, asked bool, r *Result) Source {
 	r.Mail, r.Pending = found.Found, found.Pending
 	src := Source{Name: "mail", State: "ok", Detail: fmt.Sprintf("%s mailbox, %d messages, keyword", o.Mailbox.Me, found.Scanned)}
 	if found.Pending > 0 {
-		src.Notes = append(src.Notes, fmt.Sprintf("%d message(s) not received yet also match; their bodies are not shown: orai inbox lists them, orai inbox <ID> opens one", found.Pending))
+		src.Notes = append(src.Notes, fmt.Sprintf("%d message(s) not received yet also match; their bodies are not shown: %s lists them, %s opens one",
+			found.Pending, p.Next.Command("orai inbox"), p.Next.Command("orai inbox <ID>")))
 	}
 	return src
 }
@@ -162,7 +166,7 @@ func code(p *project.Project, o Options, asked bool, r *Result) Source {
 	}
 	src := Source{Name: "code", State: "ok", Detail: "symbols (codegraph " + relative(p, folder) + ")"}
 	if out.Pending > 0 {
-		src.Notes = append(src.Notes, fmt.Sprintf("%d file(s) changed since the graph was synced: orai code sync", out.Pending))
+		src.Notes = append(src.Notes, fmt.Sprintf("%d file(s) changed since the graph was synced: %s", out.Pending, p.Next.Command("orai code sync")))
 	}
 	return src
 }
@@ -186,7 +190,7 @@ func first(items []string, n int) []string {
 
 // Render prints a result as text: one status line per source, then the hits grouped
 // by source, then the commands that open them.
-func Render(w io.Writer, r Result) {
+func Render(w io.Writer, r Result, commands project.Next) {
 	for _, s := range r.Sources {
 		line := s.Name + ": "
 		switch s.State {
@@ -233,7 +237,7 @@ func Render(w io.Writer, r Result) {
 		}
 		lastContext = h.Context
 		excerpt(w, h.Excerpt)
-		next = append(next, ref)
+		next = append(next, commands.Command("orai read "+ref))
 	}
 	for _, m := range r.Mail {
 		fmt.Fprintf(w, "\n[mail] %s  %s → %s  (%s, thread %s)\n", m.ID, m.From, strings.Join(m.To, ","), m.Box, m.Thread)
@@ -241,7 +245,7 @@ func Render(w io.Writer, r Result) {
 			fmt.Fprintln(w, "  subject: "+m.Subject)
 		}
 		excerpt(w, m.Excerpt)
-		next = append(next, m.ID)
+		next = append(next, commands.Command(commands.AsUser("orai read "+m.ID)))
 	}
 	for _, c := range r.Code {
 		ref := fmt.Sprintf("%s:%d", c.Path, c.Line)
@@ -255,7 +259,7 @@ func Render(w io.Writer, r Result) {
 		if c.Doc != "" {
 			fmt.Fprintln(w, "  "+lexical.Trim(strings.Join(strings.Fields(c.Doc), " "), 200))
 		}
-		next = append(next, ref)
+		next = append(next, commands.Command("orai read "+ref))
 	}
 	if len(next) == 0 {
 		fmt.Fprintln(w, "\nNo hits. An empty result does not show the thing is absent: try other words, or `rg` over the files.")
@@ -264,7 +268,7 @@ func Render(w io.Writer, r Result) {
 	if len(next) > 4 {
 		next = next[:4]
 	}
-	fmt.Fprintln(w, "\nopen: orai read "+strings.Join(next, " · orai read "))
+	fmt.Fprintln(w, "\nopen: "+strings.Join(next, " · "))
 }
 
 func excerpt(w io.Writer, text string) {
