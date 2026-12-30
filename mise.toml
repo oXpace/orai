@@ -27,11 +27,14 @@ description = "Build ./dist/orai for this machine"
 run = "go build -trimpath -o dist/orai ./cmd/orai"
 
 [tasks.compat]
-description = "Compatibility with real external tools; before a pull request that changes a format shared with them"
+description = "Compatibility with real external tools; before a pull request that changes a format or a contract shared with them"
 tools = { "go:github.com/avivsinai/agent-message-queue/cmd/amq" = "latest" }
 run = [
   # AMQ: both sides read and answer the same mailbox.
   "amq --version && go test -race -count=1 -v ./internal/mail -run RealAMQ",
+  # Codex: role sessions in the user's own codex, with an empty CODEX_HOME and a local fake
+  # model. Orai does not install Codex, so without one this says that nothing was checked.
+  "if command -v codex >/dev/null; then ORAI_REAL_CODEX=1 go test -count=1 -v ./cmd/orai -run RealCodex; else echo '! NOT CHECKED: codex is not on PATH, so nothing is known about role sessions in Codex'; fi",
 ]
 
 [tasks.vuln]
@@ -132,6 +135,7 @@ case "$macos" in
 esac
 mise run release-check "$v" || stop "release-check failed"
 mise run check || stop "check failed"
+command -v codex >/dev/null || stop "codex is not on PATH, so compat cannot check role sessions in it"
 mise run compat || stop "compat failed"
 mise run vuln || stop "vuln found a vulnerability or could not run"
 [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed during the checks"
