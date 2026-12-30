@@ -11,11 +11,11 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/oXpace/orai/internal/doctor"
 	"github.com/oXpace/orai/internal/project"
@@ -24,9 +24,10 @@ import (
 // Component is the doctor line.
 const Component = "docs.stale"
 
-// gitIn runs git in dir and returns its trimmed output; tests replace it.
-var gitIn = func(dir string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+// gitIn runs git in dir and returns its trimmed output. Several run at once, so none may
+// take the index lock to refresh it.
+func gitIn(dir string, args ...string) (string, error) {
+	out, err := exec.Command("git", append([]string{"--no-optional-locks", "-C", dir}, args...)...).Output()
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -59,78 +60,148 @@ type Report struct {
 // Find compares each owned document with its paths. A change counts as covered when the
 // document's last commit, or a commit that records it as checked (checkedIn), has it in
 // its history; a document with uncommitted changes of its own is being updated. What
-// cannot be compared is named and leaves the rest compared.
-func Find(root string, owners map[string][]string) (Report, error) {
+// cannot be compared is named and leaves the rest compared. An owned document may be a
+// section of a file ("docs/x.md#Heading"); changes to the paths in ignore do not count.
+func Find(root string, owners map[string][]string, ignore []string) (Report, error) {
 	if shallow, err := gitIn(root, "rev-parse", "--is-shallow-repository"); err != nil {
 		return Report{}, fmt.Errorf("not a git checkout")
 	} else if shallow == "true" {
 		return Report{}, fmt.Errorf("the checkout is shallow, so the history to compare with is missing")
 	}
 	r := Report{Stale: []Stale{}, Unmatched: []string{}, Unchecked: []Unchecked{}}
+	patterns := slices.Sorted(maps.Keys(owners))
 	byDoc := map[string][]string{}
-	for _, pattern := range slices.Sorted(maps.Keys(owners)) {
-		files, err := gitIn(root, "ls-files", "--cached", "--others", "--exclude-standard", "--", glob(pattern))
-		if err != nil {
-			return Report{}, fmt.Errorf("git ls-files %s: %v", pattern, err)
-		}
-		if files == "" {
-			r.Unmatched = append(r.Unmatched, pattern)
-		}
+	for _, pattern := range patterns {
 		for _, doc := range owners[pattern] {
 			byDoc[doc] = append(byDoc[doc], pattern)
 		}
 	}
-	for _, doc := range slices.Sorted(maps.Keys(byDoc)) {
-		s, err := compare(root, doc, byDoc[doc])
-		if err != nil {
-			r.Unchecked = append(r.Unchecked, Unchecked{Doc: doc, Reason: err.Error()})
-		} else if len(s.Paths) > 0 {
-			r.Stale = append(r.Stale, s)
+	docs := slices.Sorted(maps.Keys(byDoc))
+	files, fileErrs := each(patterns, func(pattern string) (string, error) {
+		return gitIn(root, append([]string{"ls-files", "--cached", "--others", "--exclude-standard", "--"}, specs(pattern, ignore)...)...)
+	})
+	for i, pattern := range patterns {
+		if fileErrs[i] != nil {
+			return Report{}, fmt.Errorf("git ls-files %s: %v", pattern, fileErrs[i])
+		} else if files[i] == "" {
+			r.Unmatched = append(r.Unmatched, pattern)
+		}
+	}
+	histories := map[string]*history{}
+	for _, doc := range docs {
+		file, _, _ := strings.Cut(doc, "#")
+		if histories[file] == nil {
+			histories[file] = &history{root: root, file: file}
+		}
+	}
+	found, errs := each(docs, func(doc string) (Stale, error) {
+		file, _, _ := strings.Cut(doc, "#")
+		return compare(root, doc, byDoc[doc], ignore, histories[file])
+	})
+	for i, doc := range docs {
+		if errs[i] != nil {
+			r.Unchecked = append(r.Unchecked, Unchecked{Doc: doc, Reason: errs[i].Error()})
+		} else if len(found[i].Paths) > 0 {
+			r.Stale = append(r.Stale, found[i])
 		}
 	}
 	return r, nil
 }
 
-func glob(pattern string) string { return ":(glob)" + pattern }
+// each runs f for every item, eight at a time: nearly all of the time is git starting.
+func each[T any](items []string, f func(string) (T, error)) ([]T, []error) {
+	out, errs := make([]T, len(items)), make([]error, len(items))
+	slots := make(chan struct{}, 8)
+	var all sync.WaitGroup
+	for i, item := range items {
+		slots <- struct{}{}
+		all.Go(func() {
+			defer func() { <-slots }()
+			out[i], errs[i] = f(item)
+		})
+	}
+	all.Wait()
+	return out, errs
+}
+
+// specs are the pathspecs of a pattern without the ignored paths.
+func specs(pattern string, ignore []string) []string {
+	out := []string{":(glob)" + pattern}
+	for _, skip := range ignore {
+		out = append(out, ":(glob,exclude)"+skip)
+	}
+	return out
+}
 
 // compare is one document against its patterns; the error says why it cannot be made.
-func compare(root, doc string, patterns []string) (Stale, error) {
+func compare(root, doc string, patterns, ignore []string, h *history) (Stale, error) {
 	s := Stale{Doc: doc}
+	file, heading, isSection := strings.Cut(doc, "#")
 	// Git still finds the last commit of a document that was renamed or deleted.
-	if _, err := os.Stat(filepath.Join(root, doc)); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return s, errors.New("does not exist")
-		}
-		return s, err
+	text, err := os.ReadFile(filepath.Join(root, file))
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, errors.New("does not exist")
+	} else if err != nil && isSection {
+		return s, err // a document may be a folder, but a folder has no sections
 	}
-	covered, err := updatesOf(root, doc)
+	section := ""
+	if isSection {
+		var found int
+		if section, found = Section(string(text), heading); found == 0 {
+			return s, errors.New("has no such heading")
+		} else if found > 1 {
+			return s, fmt.Errorf("matches %d headings", found)
+		}
+	}
+	dirty, err := gitIn(root, "status", "--porcelain", "--", file)
+	if err != nil {
+		return s, fmt.Errorf("git status: %v", err)
+	}
+	var covered []string
+	if isSection {
+		if dirty != "" {
+			committed, was := false, ""
+			err := versions(root, []string{"HEAD:./" + file}, func(_ int, text string) {
+				committed = true
+				was, _ = Section(text, heading)
+			})
+			if err != nil {
+				return s, err
+			} else if !committed {
+				return s, errors.New("is not committed")
+			} else if was != section {
+				return s, nil
+			}
+		}
+		covered, err = h.updates(heading)
+	} else {
+		covered, err = updatesOf(root, file)
+	}
 	if err != nil {
 		return s, fmt.Errorf("git log: %v", err)
 	}
 	if len(covered) == 0 {
 		return s, errors.New("is not committed")
 	}
-	if dirty, err := gitIn(root, "status", "--porcelain", "--", doc); err != nil {
-		return s, fmt.Errorf("git status: %v", err)
-	} else if dirty != "" {
+	if dirty != "" && !isSection {
 		return s, nil
 	}
 	trailers := false
 	for _, pattern := range patterns {
-		n, err := commitsSince(root, covered, pattern)
+		n, err := commitsSince(root, covered, specs(pattern, ignore))
 		if err == nil && n > 0 && !trailers {
 			// Read only when there is something to clear, once per document.
 			trailers = true
 			var checked []string
 			if checked, err = checkedIn(root, covered, doc); err == nil && len(checked) > 0 {
 				covered = append(covered, checked...)
-				n, err = commitsSince(root, covered, pattern)
+				n, err = commitsSince(root, covered, specs(pattern, ignore))
 			}
 		}
 		if err != nil {
 			return s, fmt.Errorf("git: %v", err)
 		}
-		dirty, err := gitIn(root, "status", "--porcelain", "--", glob(pattern))
+		dirty, err := gitIn(root, append([]string{"status", "--porcelain", "--"}, specs(pattern, ignore)...)...)
 		if err != nil {
 			return s, fmt.Errorf("git status %s: %v", pattern, err)
 		}
@@ -160,12 +231,12 @@ func updatesOf(root, doc string) ([]string, error) {
 	return strings.Fields(out), err
 }
 
-// commitsSince counts the commits that touch pattern and are in no covered commit's
-// history. Commits on merged branches need no order between them this way. Merges are
+// commitsSince counts the commits that touch what specs match and are in no covered
+// commit's history. Commits on merged branches need no order between them this way. Merges are
 // left out: what they bring in is counted by its own commits.
-func commitsSince(root string, covered []string, pattern string) (int, error) {
+func commitsSince(root string, covered, specs []string) (int, error) {
 	args := append([]string{"rev-list", "--count", "--no-merges", "HEAD", "--not"}, covered...)
-	count, err := gitIn(root, append(args, "--", glob(pattern))...)
+	count, err := gitIn(root, append(append(args, "--"), specs...)...)
 	if err != nil {
 		return 0, err
 	}
@@ -173,7 +244,8 @@ func commitsSince(root string, covered []string, pattern string) (int, error) {
 }
 
 // CheckedTrailer records in a commit message that a document was read against the code up
-// to that commit and needed no change. Git reads trailers from the last paragraph only.
+// to that commit and needed no change; the record of a file covers its sections. Git
+// reads trailers from the last paragraph only.
 const CheckedTrailer = "Docs-Checked"
 
 // checkedIn lists the commits whose trailers record doc as checked, leaving out those in
@@ -188,7 +260,7 @@ func checkedIn(root string, covered []string, doc string) ([]string, error) {
 	for _, entry := range strings.Split(out, "\x1e") {
 		sha, values, _ := strings.Cut(entry, "\n")
 		for _, value := range strings.Split(values, "\n") {
-			if value = strings.TrimSpace(value); value != "" && path.Clean(value) == path.Clean(doc) {
+			if value = strings.TrimSpace(value); value != "" && covers(value, doc) {
 				commits = append(commits, sha)
 				break
 			}
@@ -206,7 +278,7 @@ func Check(p *project.Project) doctor.Check {
 		return doctor.New(Component, doctor.NotChecked, "orai.toml has no [docs.owners]",
 			"to be told when code changes and the documents that describe it do not, map paths to documents under [docs.owners] in orai.toml (`orai setup --help`)")
 	}
-	r, err := Find(p.Root, owners)
+	r, err := Find(p.Root, owners, p.Config.DocIgnore)
 	if err != nil {
 		return doctor.New(Component, doctor.NotChecked, "cannot compare: "+err.Error(), "")
 	}

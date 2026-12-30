@@ -592,13 +592,18 @@ jobs: lanes, resources and the summary task are in `orai job --help`.
 
 documents that describe code (orai.toml only):
   [docs.owners]
-  "internal/cli/**" = ["docs/operations.md", "README.md"]
+  "internal/cli/**" = ["docs/operations.md#Setup", "README.md"]
   Each key is a git path pattern from the project folder, each value the documents
-  that describe what it matches. `orai doctor` (docs.stale) names a document whose
+  that describe what it matches: a file, or one section of it as FILE#HEADING (the
+  heading or its GitHub anchor; subsections belong to it). A section counts as updated
+  only when its own text changed. `orai doctor` (docs.stale) names a document whose
   paths changed, in commits or uncommitted, since the document last did. It is advice
   only. It clears once the document is committed again, or once a commit message ends
   with a line that says it was read and needs no correction:
-      git commit --trailer 'Docs-Checked: docs/operations.md'
+      git commit --trailer 'Docs-Checked: docs/operations.md#Setup'
+  A record of the file covers all its sections.
+  [docs]
+  ignore = ["**/*_test.go"]     # changes to these files ask nothing of a document
 
 examples:
   orai setup --role lead=codex --role dev=claude --role reviewer=claude
@@ -741,9 +746,9 @@ openspec.schema and openspec.lifecycle appear when openspec/config.yaml names a 
 of its own or links presets: a schema OpenSpec cannot find, presets it cannot read,
 and changes that Orai's lifecycle actions do not reach. --deep also validates
 openspec/schemas.
-docs.stale names documents whose [docs.owners] paths changed after they were last
+docs.stale names documents, or sections of them, whose [docs.owners] paths changed after they were last
 updated or checked (git history and uncommitted changes), patterns that match no file,
-and documents it cannot compare; it never changes the exit code. A document that needs
+and documents or headings it cannot compare; it never changes the exit code. A document that needs
 no correction is recorded as checked by a `Docs-Checked: <document>` line in the last
 paragraph of a commit message.
 

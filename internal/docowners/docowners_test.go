@@ -27,6 +27,15 @@ func write(t *testing.T, root, rel, text string) {
 	}
 }
 
+func show(t *testing.T, root, rel string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 func commit(t *testing.T, root, msg string) {
 	t.Helper()
 	git(t, root, "add", "-A")
@@ -56,7 +65,7 @@ var owners = map[string][]string{"src/cli/**": {"docs/cli.md"}}
 // staleIn is what Find reports in a table it can compare as a whole.
 func staleIn(t *testing.T, root string, owners map[string][]string) []Stale {
 	t.Helper()
-	r, err := Find(root, owners)
+	r, err := Find(root, owners, nil)
 	if err != nil || len(r.Unmatched) != 0 || len(r.Unchecked) != 0 {
 		t.Fatalf("report=%+v err=%v", r, err)
 	}

@@ -74,6 +74,7 @@ type OpenSpec struct{ Telemetry bool }
 // DocOwners maps a path pattern (a git glob from the project root, such as
 // "internal/cli/**") to the documents that describe what it matches: when the paths
 // change and the documents do not, doctor names the documents ([docs.owners]).
+// A document may name one section: "docs/operations.md#Heading".
 type DocOwners map[string][]string
 
 // OpenSpecDir is where OpenSpec keeps the project's specs and changes, and SpecsDir the
@@ -95,6 +96,7 @@ type Config struct {
 	Codegraph *Codegraph
 	OpenSpec  *OpenSpec
 	DocOwners DocOwners // nil when orai.toml has no [docs.owners]
+	DocIgnore []string  // path patterns whose changes ask nothing of a document ([docs] ignore)
 	Jobs      *Jobs     // nil when orai.toml has no [jobs]
 	// LocalFile is the local settings file that was applied over orai.toml ("" when
 	// there is none), and LocalKeys the settings it set, as dotted paths such as
@@ -183,39 +185,57 @@ func parseRole(name string, value any) (Role, error) {
 	return role, nil
 }
 
-// parseDocs reads [docs]: owners maps path patterns to the documents that describe them.
-func parseDocs(value any) (DocOwners, error) {
-	d, err := table(value, "docs", "owners")
+// parseDocs reads [docs]: owners maps path patterns to the documents that describe them,
+// and ignore lists path patterns whose changes do not count.
+func parseDocs(value any) (DocOwners, []string, error) {
+	d, err := table(value, "docs", "owners", "ignore")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	var ignore []string
+	if raw, ok := d["ignore"]; ok {
+		items, isList := raw.([]any)
+		if !isList {
+			return nil, nil, errorf("docs.ignore must be a list of path patterns, such as [\"**/*_test.go\"]")
+		}
+		for _, item := range items {
+			pattern, err := relative(item, "docs.ignore", true)
+			if err != nil {
+				return nil, nil, err
+			}
+			ignore = append(ignore, pattern)
+		}
 	}
 	raw, ok := d["owners"]
 	if !ok {
-		return nil, nil
+		return nil, ignore, nil
 	}
 	owners, isTable := raw.(map[string]any)
 	if !isTable {
-		return nil, errorf("docs.owners must be a table of \"path pattern\" = [\"document\", ...]")
+		return nil, nil, errorf("docs.owners must be a table of \"path pattern\" = [\"document\", ...]")
 	}
 	out := DocOwners{}
 	for pattern, list := range owners {
 		where := "docs.owners." + quoteKey(pattern)
 		if _, err := relative(pattern, where, true); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		items, isList := list.([]any)
 		if !isList || len(items) == 0 {
-			return nil, errorf("%s must be a list of documents, such as [\"README.md\"]", where)
+			return nil, nil, errorf("%s must be a list of documents, such as [\"README.md\"]", where)
 		}
 		for _, item := range items {
 			doc, err := relative(item, where, true)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
+			}
+			if file, heading, isSection := strings.Cut(doc, "#"); isSection && (file == "" || strings.TrimSpace(heading) == "") {
+				return nil, nil, errorf("%s: %q must be a document or a section of one, such as \"docs/guide.md#Heading\"", where, doc)
 			}
 			out[pattern] = append(out[pattern], doc)
 		}
 	}
-	return out, nil
+	return out, ignore, nil
 }
 
 // validate checks a decoded declaration (one file, or two already merged).
@@ -308,7 +328,7 @@ func validate(raw map[string]any) (*Config, error) {
 		}
 	}
 	if raw, ok := t["docs"]; ok {
-		if cfg.DocOwners, err = parseDocs(raw); err != nil {
+		if cfg.DocOwners, cfg.DocIgnore, err = parseDocs(raw); err != nil {
 			return nil, err
 		}
 	}

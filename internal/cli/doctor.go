@@ -50,9 +50,9 @@ openspec.schema and openspec.lifecycle appear when openspec/config.yaml names a 
 of its own or links presets: a schema OpenSpec cannot find, presets it cannot read,
 and changes that Orai's lifecycle actions do not reach. --deep also validates
 openspec/schemas.
-docs.stale names documents whose [docs.owners] paths changed after they were last
+docs.stale names documents, or sections of them, whose [docs.owners] paths changed after they were last
 updated or checked (git history and uncommitted changes), patterns that match no file,
-and documents it cannot compare; it never changes the exit code. A document that needs
+and documents or headings it cannot compare; it never changes the exit code. A document that needs
 no correction is recorded as checked by a ` + "`Docs-Checked: <document>`" + ` line in the last
 paragraph of a commit message.
 

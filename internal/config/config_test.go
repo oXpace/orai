@@ -491,6 +491,10 @@ func TestDocOwnersMapPatternsToDocuments(t *testing.T) {
 		"[docs.owners]\n\"../a\" = [\"README.md\"]\n": "inside the project root",
 		"[docs.owners]\n\"a/**\" = [\"/etc/x.md\"]\n": "relative to the project root",
 		"[docs]\nowner = 1\n":                         "owner",
+		"[docs.owners]\n\"a/**\" = [\"x.md#\"]\n":     "a section of one",
+		"[docs.owners]\n\"a/**\" = [\"#Heading\"]\n":  "a section of one",
+		"[docs]\nignore = \"**/*_test.go\"\n":         "docs.ignore must be a list",
+		"[docs]\nignore = [\"../x\"]\n":               "inside the project root",
 	} {
 		if _, err := config.Parse([]byte("schema = 2\nname = \"x\"\n" + text)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: err = %v, want %q", text, err, want)
@@ -498,6 +502,13 @@ func TestDocOwnersMapPatternsToDocuments(t *testing.T) {
 	}
 	if _, err := config.Overlay([]byte("schema = 2\nname = \"x\"\n"), []byte("[docs.owners]\n\"a\" = [\"b.md\"]\n")); err == nil {
 		t.Error("orai.local.toml set [docs.owners]")
+	}
+}
+
+func TestDocOwnersNameSectionsAndIgnoredPaths(t *testing.T) {
+	cfg, err := config.Parse([]byte("schema = 2\nname = \"x\"\n[docs]\nignore = [\"**/*_test.go\"]\n[docs.owners]\n\"a/**\" = [\"docs/x.md#진단 (`doctor`)\"]\n"))
+	if err != nil || len(cfg.DocIgnore) != 1 || cfg.DocIgnore[0] != "**/*_test.go" || cfg.DocOwners["a/**"][0] != "docs/x.md#진단 (`doctor`)" {
+		t.Fatalf("%+v %v", cfg, err)
 	}
 }
 
