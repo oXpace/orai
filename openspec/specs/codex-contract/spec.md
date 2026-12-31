@@ -7,7 +7,7 @@ Codex가 바뀌어 역할 세션이 깨지는 것을, 배포하기 전에 실제
 ## Requirements
 
 ### Requirement: 실제 Codex에서 역할 세션의 계약을 검사한다
-`mise run compat`은 PATH의 Codex를 `orai <역할>`로 띄워, 새 대화와 이어가기, `/clear`, `Esc`, 알림에서 대화 기록과 신원이 맞는지 검사해야 한다(SHALL). 로그인 없이 돌아야 하고(MUST), 사용자의 `~/.codex`, 실행 중인 Codex, 공용 daemon을 쓰거나 바꾸지 않아야 한다(MUST NOT). 띄운 프로세스는 끝날 때 남기지 않는다(MUST NOT).
+`mise run compat`은 PATH의 Codex를 `orai <역할>`로 띄워, 새 대화와 이어가기, `/clear`, `Esc`, 알림에서 대화 기록과 신원이 맞는지, 답하지 않은 요청의 턴 끝 알림이 한 번만 가고 다음 턴이 그대로 끝나는지 검사해야 한다(SHALL). 로그인 없이 돌아야 하고(MUST), 사용자의 `~/.codex`, 실행 중인 Codex, 공용 daemon을 쓰거나 바꾸지 않아야 한다(MUST NOT). 띄운 프로세스는 끝날 때 남기지 않는다(MUST NOT).
 
 #### Scenario: 계약이 맞는다
 - **GIVEN** 지원하는 Codex가 PATH에 있다

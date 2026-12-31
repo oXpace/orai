@@ -193,7 +193,7 @@
 - **THEN** A는 전문으로 나와 받은 것이 되고, B는 `already received`, C는 찾을 수 없다고 나오며 종료 코드는 1이다
 
 ### Requirement: 닫히지 않은 요청을 다시 찾는다
-`orai inbox --open`은 자기 메일함에서 받은 요청(kind question, todo, review_request와 결정 요청) 가운데 닫히지 않은 것을, `--open --sent`는 자기가 보낸 요청 가운데 닫히지 않은 것을 보여 줘야 한다(SHALL). 메시지를 받음 처리하거나 본문을 보여 주거나 다른 역할의 메일함을 읽지 않아야 한다(MUST). 요청은 기대한 답(question에는 answer, review_request에는 판정 줄이나 review_response, todo에는 원본 형식과 상관없이 마지막 상태 줄이 `상태: 완료`·`상태: 반려`인 회신)이나 처리 표시로만 닫힌다. 진행 상황 회신(`상태: 수락`, `상태: 막힘`)으로는 닫히지 않고, 그 상태가 목록의 상태로 보여야 한다(SHALL). 상태 줄 없는 status 답장만 받은 todo는 상태를 확인하지 못했다고 표시한다.
+`orai inbox --open`은 자기 메일함에서 받은 요청(kind question, todo, review_request와 결정 요청) 가운데 닫히지 않은 것을, `--open --sent`는 자기가 보낸 요청 가운데 닫히지 않은 것을 보여 줘야 한다(SHALL). 메시지를 받음 처리하거나 본문을 보여 주거나 다른 역할의 메일함을 읽지 않아야 한다(MUST). 요청은 기대한 답(question에는 answer, review_request에는 판정 줄이나 review_response, todo에는 원본 형식과 상관없이 마지막 상태 줄이 `상태: 완료`·`상태: 반려`인 회신)이나 처리 표시로만 닫힌다. 진행 상황 회신(`상태: 수락`, `상태: 막힘`)으로는 닫히지 않고, 그 상태가 목록의 상태로 보여야 한다(SHALL). 받은 쪽이 요청자에게 닫지 않는 회신(진행 상황, 되묻기, 이탈 이유, 판정 줄 없는 회신)만 보냈으면 답이 없다고 하지 않고, 답했다는 것과 아직 기다리는 것을 함께 보여야 한다(MUST): question은 `답함, 최종 답 대기`, 결정 요청은 `답함, 결정 대기`, review_request는 `답함, 판정 대기`, 상태 줄 없는 todo는 `답 있음, 상태 미확인`. `답 없음`은 받은 쪽이 아무 회신도 하지 않은 요청에만 쓴다. 글과 `--json`, 보낸 쪽과 받은 쪽이 같은 말을 쓴다.
 
 #### Scenario: 읽은 질문 뒤에 참고 메시지가 왔다
 - **GIVEN** 받은 question 하나를 `orai inbox <ID>`로 읽었고, 같은 thread의 참고 메시지도 받았으며, 질문에는 답하지 않았다
@@ -224,6 +224,21 @@
 - **GIVEN** 보낸 todo에 `상태: 막힘` 회신만 왔다
 - **WHEN** 양쪽이 `orai inbox --open`과 `orai inbox --open --sent`를 실행한다
 - **THEN** 그 todo가 두 목록에 `막힘`으로 있다
+
+#### Scenario: 진행 상황만 보낸 결정 요청
+- **GIVEN** lead가 받은 결정 요청에 `orai reply <ID> --kind status '비용을 알아본다'`로만 답했다
+- **WHEN** lead가 `orai inbox --open`을, 보낸 dev가 `orai inbox --open --sent`를 실행한다
+- **THEN** 두 목록에 그 요청이 `답함, 결정 대기`로 있다
+
+#### Scenario: 되물은 질문
+- **GIVEN** 받은 question에 `orai reply <ID> --kind question`으로 되물었다
+- **WHEN** `orai inbox --open --json`을 실행한다
+- **THEN** 그 요청의 `status`가 `답함, 최종 답 대기`다
+
+#### Scenario: 다른 사람이 가리켰다
+- **GIVEN** 요청을 받지 않은 역할이 그 요청을 `refs`로 가리키는 메시지를 요청자에게 보냈다
+- **WHEN** 요청자가 `orai inbox --open --sent`를 실행한다
+- **THEN** 그 요청은 `답 없음`이다
 
 ### Requirement: 답 없이 처리한 요청을 목록에서 뺀다
 `orai inbox --close <ID>...`는 주어진 요청을 닫힌 것으로 이 컴퓨터의 로컬 상태에 기록해야 하고, 아무에게도 메시지를 보내지 않아야 한다(MUST). 기본은 받은 요청이고 `--sent`면 보낸 요청이다. 그 방향의 요청이 아닌 ID는 거부한다. 같은 ID를 다시 닫아도 기록은 하나다. ID 대신 조건(`--before`, `--since`, `--kind`, `--thread`)을 주면 그 조건에 맞는 열린 요청을 모두 닫아야 하고, `--dry-run`이면 대상과 건수만 보이고 아무것도 바꾸지 않아야 한다(MUST). ID와 조건을 함께 주거나 둘 다 없으면 거부한다. 0.10.0의 `--close=<ID>`도 받는다.

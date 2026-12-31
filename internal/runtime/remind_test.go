@@ -27,9 +27,9 @@ func newReminding(t *testing.T) reminding {
 		t.Fatal(err)
 	}
 	f.state(t, map[string]any{"status": "running", "captured_at": 1.0})
-	saved := remindLimit
-	remindLimit = 10 * time.Second // a busy test machine is not what is tested
-	t.Cleanup(func() { remindLimit = saved })
+	saved := RemindLimit
+	RemindLimit = 10 * time.Second // a busy test machine is not what is tested
+	t.Cleanup(func() { RemindLimit = saved })
 	return reminding{f, root}
 }
 
@@ -185,12 +185,12 @@ func TestTheTurnEndsWhenTheReminderCannotBeSure(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { openedRequests = read })
 	openedRequests = func(p *project.Project, role string) ([]work.Request, error) { <-release; return nil, nil }
-	remindLimit = 50 * time.Millisecond
+	RemindLimit = 50 * time.Millisecond
 	if got := r.stop(t, nil); got != "" {
 		t.Fatalf("a slow mailbox: %q", got)
 	}
 	close(release)
-	openedRequests, remindLimit = read, 10*time.Second
+	openedRequests, RemindLimit = read, 10*time.Second
 	if err := os.WriteFile(r.files.Reminded(), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}

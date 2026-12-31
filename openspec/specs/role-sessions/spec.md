@@ -567,7 +567,7 @@ Codex 역할은 새 대화와 재개 모두 `--no-daemon`으로 실행해야 한
 - **THEN** provider 인자에 `--no-daemon`이 있고, SessionStart hook은 이번 실행의 nonce로 신원을 기록한다
 
 ### Requirement: 알림을 받지 못하는 까닭을 보인다
-실행 중인 역할의 알림이 준비되지 않았으면 `orai status`는 알림 항목에 까닭을 보이고 `--json`의 `not_ready`에 `reason`, `detail`, `since`를 넣어야 한다(SHALL). 까닭은 hook이 돌지 않음(`hook_not_run`), 이번 실행에서 hook이 거부함(`hook_refused`), 마지막 알림 실패(`delivery_failed`), 알림 연결 대기(`notifier_waiting`)다. `orai doctor`는 그 상태가 1분 이상 이어진 역할을 degraded로 알리고 그 역할 터미널에서 할 일을 적어야 한다(SHALL). 일시정지와 대기 채널은 각자의 안내를 따른다.
+실행 중인 역할의 알림이 준비되지 않았으면 `orai status`는 알림 항목에 까닭을 보이고 `--json`의 `not_ready`에 `reason`, `detail`, `since`를 넣어야 한다(SHALL). 까닭은 hook이 돌지 않음(`hook_not_run`), 이번 실행에서 hook이 거부함(`hook_refused`), 마지막 알림 실패(`delivery_failed`), 알림 연결 대기(`notifier_waiting`), Claude Code가 알림을 버림(`channel_off`)이다. `orai doctor`는 그 상태가 1분 이상 이어진 역할과, 기다려도 달라지지 않는 `channel_off`인 역할을 degraded로 알리고 그 역할 터미널에서 할 일을 적어야 한다(SHALL). 일시정지와 대기 채널은 각자의 안내를 따른다.
 
 #### Scenario: hook이 돌지 않은 Codex 역할
 - **GIVEN** 연 지 2분이 지났고 SessionStart hook이 돌지 않은 Codex 역할
@@ -608,3 +608,60 @@ Codex 역할은 새 대화와 재개 모두 `--no-daemon`으로 실행해야 한
 #### Scenario: 스킬의 서명 안내
 - **WHEN** 생성된 `SKILL.md`의 "보내기" 절을 읽는다
 - **THEN** 이슈·PR·댓글 끝의 서명 형식이 있다
+
+### Requirement: Claude Code가 알림을 버리는 환경을 알린다
+Claude Code가 channel 알림을 버리게 하는 환경변수가 켜져 있으면 `orai <역할>`의 시작 화면은 변수 이름과 알림이 오지 않는다는 것을 경고해야 한다(SHALL). 그 실행의 알림은 준비된 것으로 보이지 않아야 하고(MUST NOT), `channel_ready`의 결과는 역할에게 `orai inbox`로 확인하라고 알려야 한다(SHALL). Claude Code 설정 파일의 `env`에 있는 변수도 실행 뒤에는 같은 방식으로 알린다. Orai는 사용자의 환경변수를 바꾸지 않아야 한다(MUST NOT).
+
+대상은 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_TELEMETRY`(비어 있지 않으면 `0`이어도), `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`, `DISABLE_GROWTHBOOK`, `DO_NOT_TRACK`(참일 때)이다.
+
+#### Scenario: 알림을 끄는 변수로 실행
+- **GIVEN** 셸에 `DISABLE_TELEMETRY=0`이 있다
+- **WHEN** Claude 역할을 `orai <역할> -q`로 연다
+- **THEN** `DISABLE_TELEMETRY` 때문에 알림을 받지 않는다는 경고가 나오고 역할은 열린다
+
+#### Scenario: 실행 중인 역할의 상태
+- **GIVEN** Claude Code 설정 파일의 `env`에 `DISABLE_TELEMETRY`가 있고 Claude 역할이 실행 중이다
+- **WHEN** `orai status <역할>`과 `orai doctor`를 실행한다
+- **THEN** 알림 항목은 `준비 안 됨 · Claude Code가 알림을 받지 않음: DISABLE_TELEMETRY`이고, doctor는 바로 degraded로 알리며 그 변수 없이 다시 열라고 안내한다
+
+#### Scenario: 꺼진 값
+- **GIVEN** `DO_NOT_TRACK=0`이 있다
+- **WHEN** Claude 역할을 연다
+- **THEN** 경고하지 않고 알림은 평소처럼 준비된다
+
+### Requirement: 답하지 않은 요청을 턴 끝에 한 번 알린다
+역할의 턴이 정상으로 끝날 때(Stop hook), 그 역할이 받아 열어 보고 아무 답도 하지 않은 열린 요청(질문, 결정 요청, todo, 검토 요청)이 있으면 Orai는 턴을 한 번 이어 그 요청을 알려야 한다(SHALL). 알림은 요청마다 ID, 보낸 역할, 종류, 경과 시간, 종류에 맞는 답하는 명령을 담고, 셋이 넘으면 나머지는 건수와 `orai inbox --open`으로 담는다. 제목과 본문은 담지 않고(MUST NOT), 사용자의 승인이 아니라고 밝혀야 한다(MUST). 안내한 명령은 그대로 실행되어야 한다(MUST).
+
+수락, 막힘, 진행 상황, 되묻기를 포함해 답을 하나라도 보낸 요청, 아직 받지 않은 메시지, 자기에게 남긴 메모, 닫기로 표시했거나 보낸 쪽이 정리한 요청, 상시 지시와 인계, 만든 지 14일이 넘은 요청은 알리지 않아야 한다(MUST NOT). 역할이 아닌 `user`에게는 알리지 않는다.
+
+같은 요청은 새 대화나 다시 연 실행에서도 두 번 알리지 않아야 한다(MUST NOT). 알림으로 이어진 턴은 다시 잇지 않아야 한다(MUST NOT). 메일함을 0.5초 안에 읽지 못하거나, 알린 것을 기록하지 못하거나, 서브에이전트나 다른 실행·대화의 hook이면 알리지 않고 턴을 그대로 끝내야 한다(MUST).
+
+#### Scenario: 열어 보고 답하지 않았다
+- **GIVEN** dev가 lead에게 질문을 보냈고 lead가 `orai inbox`로 열었다
+- **WHEN** lead가 답하지 않고 턴을 끝낸다
+- **THEN** 턴이 한 번 이어지고, lead는 질문 ID, dev, 경과 시간과 `orai reply` 명령을 본다
+
+#### Scenario: 그래도 답하지 않았다
+- **GIVEN** 위 알림을 받은 lead
+- **WHEN** 답하지 않고 다시 턴을 끝내거나, `/clear`나 재시작 뒤 턴을 끝낸다
+- **THEN** 턴이 그대로 끝나고 같은 요청을 다시 알리지 않는다
+
+#### Scenario: 이미 답을 보냈다
+- **GIVEN** lead가 todo를 수락했고 질문에는 진행 상황만 보냈다
+- **WHEN** lead의 턴이 끝난다
+- **THEN** 둘 다 알리지 않는다
+
+#### Scenario: 받지 않은 새 메시지
+- **GIVEN** lead에게 온 질문을 lead가 아직 받지 않았다
+- **WHEN** lead의 턴이 끝난다
+- **THEN** 턴이 그대로 끝난다. 새 메시지 알림이 따로 간다
+
+#### Scenario: 여러 건이 밀려 있다
+- **GIVEN** 열어 보고 답하지 않은 요청이 다섯 건 있다
+- **WHEN** lead의 턴이 끝난다
+- **THEN** 세 건은 하나씩, 나머지 두 건은 건수로 한 번에 알리고, 다섯 건 모두 다시 알리지 않는다
+
+#### Scenario: 메일함을 읽지 못한다
+- **GIVEN** 메일함이나 기록을 읽지 못한다
+- **WHEN** lead의 턴이 끝난다
+- **THEN** 오류 없이 턴이 끝난다
