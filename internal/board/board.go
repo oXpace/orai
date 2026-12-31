@@ -220,6 +220,11 @@ func status(s string) string {
 	case work.NoAnswer, work.Unverified, work.States["accept"], work.States["block"]:
 		return s
 	}
+	for _, replied := range work.Replied {
+		if s == replied {
+			return s
+		}
+	}
 	return work.Unverified
 }
 

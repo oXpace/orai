@@ -172,7 +172,10 @@ stdin), --body, --file, or piped stdin; it is sent as written, never run.
                         A request closes only with the answer it asks for: an answer to
                         a question or a decision (orai reply); a todo's latest 상태 line
                         완료 or 반려 (orai todo done|reject, whatever the todo's format);
-                        a review verdict. 수락 and 막힘 are shown, and close nothing
+                        a review verdict. 수락 and 막힘 are shown, and close nothing.
+                        So is any other reply (progress, a question back, a deviation):
+                        답함, 최종 답|결정|판정 대기; a todo then shows 답 있음, 상태 미확인.
+                        답 없음 means nothing was answered
   inbox --open --sent   the requests you sent that wait for an answer. A todo or review
                         request sent to several closes when each recipient has closed it;
                         until then the status gives each recipient's state (--json:
@@ -211,6 +214,8 @@ stdin), --body, --file, or piped stdin; it is sent as written, never run.
   reply <ID> --deviation REASON
                         tell the requester why you will not do it as asked: a status reply
                         labelled deviation, REASON as its subject. The request stays open
+  After a reply, the requests still open for you and your open handoffs follow (3 of
+  each, oldest first), as after orai todo done. Not with --json
   A due follow-up (orai todo|review --follow-up) becomes a notice in your inbox when the
   role's notifier or orai inbox next looks
   send a,b --thread T   one message to several recipients; --thread is required

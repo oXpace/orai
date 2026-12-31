@@ -600,3 +600,63 @@ func TestReviewOfAnotherCommitOrTarget(t *testing.T) {
 		t.Fatalf("next round: %+v %q", next.Header, next.Body)
 	}
 }
+
+// 시나리오: 진행 상황만 보냈다 / 되물었다 / 이탈 이유 / 다른 사람의 답 — a reply that does not
+// close a request says so on both sides, in the same words.
+func TestARepliedRequestSaysWhatItStillWaitsFor(t *testing.T) {
+	root := newRoot(t)
+	send := func(kind, thread, body string) string {
+		t.Helper()
+		sent, err := root.Send("manager", []string{"engineer"}, body, mail.SendOptions{Kind: kind, Thread: thread})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sent.ID
+	}
+	reply := func(id string, opt mail.SendOptions) {
+		t.Helper()
+		if _, err := root.ReplyWith("engineer", id, "진행 중", opt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, question := mail.SendOptions{Kind: "status"}, mail.SendOptions{Kind: "question"}
+	deviation := mail.SendOptions{Kind: "status", Labels: []string{DeviationLabel}}
+	want := map[string]string{}
+	for _, opt := range []mail.SendOptions{status, question, deviation} {
+		for _, r := range []struct{ kind, thread, body, status string }{
+			{"question", "q/1", "왜?", "답함, 최종 답 대기"},
+			{"decision", "decision/db", "어느 쪽?", "답함, 결정 대기"},
+			{"review_request", "change/x", "change: x commit: abc1234", "답함, 판정 대기"},
+			{"review_request", "", "봐 주세요", "답함, 판정 대기"},
+			{"todo", "todo/a", "todo: a", Unverified},
+		} {
+			id := send(r.kind, r.thread, r.body)
+			reply(id, opt)
+			want[id] = r.status
+		}
+	}
+	untouched := send("question", "q/2", "읽기만 했다")
+	want[untouched] = NoAnswer
+	// A message of someone who was not asked does not answer for the one who was.
+	if _, err := root.Send("user", []string{"manager"}, "참고", mail.SendOptions{Kind: "status", Refs: []string{untouched}}); err != nil {
+		t.Fatal(err)
+	}
+	for who, sent := range map[string]bool{"engineer": false, "manager": true} {
+		got := openIDs(t, root, who, sent, nil)
+		for id, status := range want {
+			if got[id] != status {
+				t.Errorf("%s (sent %v): %s is %q, want %q", who, sent, mail.ShortID(id), got[id], status)
+			}
+		}
+	}
+
+	// Several recipients: each one's own state.
+	both, err := root.Send("manager", []string{"engineer", "user"}, "change: y commit: abc1234", mail.SendOptions{Kind: "review_request", Thread: "change/y"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply(both.ID, status)
+	if got := openIDs(t, root, "manager", true, nil)[both.ID]; got != "2명 중 0명 닫힘 · engineer 답함, 판정 대기 · user 답 없음" {
+		t.Errorf("several: %q", got)
+	}
+}
