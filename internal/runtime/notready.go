@@ -23,6 +23,7 @@ const (
 	HookRefused     = "hook_refused"     // it answered, and its conversation was not taken
 	DeliveryFailed  = "delivery_failed"  // the last notification failed
 	NotifierWaiting = "notifier_waiting" // the Codex notifier or Claude channel has not started or said it is ready
+	ChannelOff      = "channel_off"      // Claude Code drops the channel; Detail names the variables that make it
 )
 
 // NotReadyGrace is how long after its start a role may be not ready without a warning:
@@ -30,7 +31,9 @@ const (
 const NotReadyGrace = time.Minute
 
 // Lasting reports whether the role should have been ready by now.
-func (n *NotReady) Lasting(now time.Time) bool { return now.Sub(n.Since) >= NotReadyGrace }
+func (n *NotReady) Lasting(now time.Time) bool {
+	return n.Reason == ChannelOff || now.Sub(n.Since) >= NotReadyGrace // nothing to wait for
+}
 
 // Text is the reason as status and the sending commands show it.
 func (n *NotReady) Text() string {
@@ -39,6 +42,7 @@ func (n *NotReady) Text() string {
 		HookRefused:     "hook이 신원 기록을 거부함",
 		DeliveryFailed:  "알림 실패",
 		NotifierWaiting: "알림 연결이 아직 준비되지 않음",
+		ChannelOff:      "Claude Code가 알림을 받지 않음",
 	}[n.Reason]
 	if n.Detail != "" {
 		detail, _, _ := strings.Cut(n.Detail, "\n")
@@ -55,6 +59,8 @@ func notReady(files state.RoleFiles, provider string, current, delivery map[stri
 	}
 	thisRun := delivery["nonce"] == current["nonce"]
 	switch {
+	case thisRun && str(delivery, "off_by") != "":
+		n.Reason, n.Detail = ChannelOff, str(delivery, "off_by")
 	case thisRun && delivery["last_error"] != nil:
 		n.Reason, n.Detail = DeliveryFailed, fmt.Sprint(delivery["last_error"])
 	case current["captured_at"] == nil:
@@ -84,6 +90,9 @@ func notReadyAdvice(name, provider string, n *NotReady) string {
 	switch {
 	case n.Reason == HookNotRun && provider == "codex":
 		return fmt.Sprintf("In the %s terminal, trust Orai's SessionStart hook in /hooks and send a first message; if that does not help, %s", name, reopen)
+	case n.Reason == ChannelOff:
+		return fmt.Sprintf("To get notifications, quit %s and open it with `orai %s` without %s (shell, mise environment, or `env` in Claude Code's settings); as it is, have it run `orai inbox`",
+			name, name, n.Detail)
 	case n.Reason == NotifierWaiting && provider == "claude":
 		return fmt.Sprintf("In the %s terminal, check in /mcp that the orai channel is connected; if that does not help, %s", name, reopen)
 	}

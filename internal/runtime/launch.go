@@ -248,6 +248,11 @@ func Launch(p *project.Project, roleName string, fresh, dry, quiet bool, out, no
 	if envWarning != "" {
 		screen.warn(envWarning)
 	}
+	if role.Provider == "claude" {
+		if off := providers.ChannelsOffBy(env); off != "" {
+			screen.warn(off + "가 켜져 있어 Claude Code가 새 메시지 알림을 받지 않음 → 알림을 받으려면 이 변수 없이 다시 실행")
+		}
+	}
 	// The orai on PATH may be a version manager's shim (mise links it to mise itself), so
 	// a different path proves nothing: ask it which version it runs.
 	if !sameFile(hookOrai, Executable()) {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -320,4 +321,37 @@ func TestNotifyingChannelShowsUserMail(t *testing.T) {
 	}
 	s.in.Close()
 	<-s.done
+}
+
+// Claude Code drops what the channel sends when its feature flags are off, so the channel
+// is not ready, announces nothing and says why; the user's own notices still come.
+func TestAChannelClaudeDropsIsNotReady(t *testing.T) {
+	shown := make(chan struct{}, 8)
+	s := startWith(t, func(c *Channel) {
+		c.OffBy = "DISABLE_TELEMETRY"
+		c.UserNotice = &providers.UserNotice{Files: state.RoleFiles{Dir: c.StateDir, Role: "user"}, Provider: "claude", Nonce: c.Nonce,
+			Pending: func() ([]string, error) { return []string{"2026-12-31T00-00-00.000Z_pid1_aaaaaaaa"}, nil },
+			Show:    func(string, string) error { shown <- struct{}{}; return nil }}
+	})
+	if value := s.waitState("off_by", "DISABLE_TELEMETRY"); value["ready"] != false {
+		t.Fatalf("before channel_ready: %v", value)
+	}
+	s.initialize()
+	reply := s.rpc("tools/call", map[string]any{"name": "channel_ready"}, 9)
+	data, _ := json.Marshal(reply)
+	if !strings.Contains(string(data), "DISABLE_TELEMETRY") || !strings.Contains(string(data), "orai inbox") {
+		t.Fatalf("channel_ready: %s", data)
+	}
+	s.mail.set([]string{"one"}, nil)
+	select {
+	case <-shown:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the user's mail was not shown")
+	}
+	if line := s.next(500 * time.Millisecond); line != nil {
+		t.Fatalf("announced into a dropped channel: %v", line)
+	}
+	if value, _ := state.ReadJSON(s.state); value["ready"] != false || value["notified"] != nil {
+		t.Fatalf("state: %v", value)
+	}
 }

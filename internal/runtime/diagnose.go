@@ -203,7 +203,9 @@ func deliveryCheck(p *project.Project, role config.Role, detail map[string]any, 
 			DeliveryFailed:  "the last notification failed",
 			NotifierWaiting: "its notifier is not ready",
 		}[n.Reason]
-		if n.Detail != "" {
+		if n.Reason == ChannelOff {
+			reason = "Claude Code drops them because " + n.Detail + " is set"
+		} else if n.Detail != "" {
 			reason += " (" + n.Detail + ")"
 		}
 		return doctor.New("role."+name, doctor.Degraded,

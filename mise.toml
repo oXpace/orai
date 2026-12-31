@@ -35,6 +35,9 @@ run = [
   # Codex: role sessions in the user's own codex, with an empty CODEX_HOME and a local fake
   # model. Orai does not install Codex, so without one this says that nothing was checked.
   "if command -v codex >/dev/null; then ORAI_REAL_CODEX=1 go test -count=1 -v ./cmd/orai -run RealCodex; else echo '! NOT CHECKED: codex is not on PATH, so nothing is known about role sessions in Codex'; fi",
+  # Claude Code: the same in the user's own claude, with an empty home and config folder. Its
+  # channels need feature flags from the internet: without them the notices are NOT CHECKED.
+  "if command -v claude >/dev/null; then ORAI_REAL_CLAUDE=1 go test -count=1 -v ./cmd/orai -run RealClaude; else echo '! NOT CHECKED: claude is not on PATH, so nothing is known about role sessions in Claude Code'; fi",
 ]
 
 [tasks.vuln]
@@ -135,8 +138,12 @@ case "$macos" in
 esac
 mise run release-check "$v" || stop "release-check failed"
 mise run check || stop "check failed"
-command -v codex >/dev/null || stop "codex is not on PATH, so compat cannot check role sessions in it"
-mise run compat || stop "compat failed"
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+mise run compat 2>&1 | tee "$log" || stop "compat failed"
+# mise shows each command it runs ("[compat] $ …"), and those hold the words too.
+unchecked=$(grep -vF '$ ' "$log" | grep 'NOT CHECKED' || true)
+[ -z "$unchecked" ] || stop "compat left a contract unchecked (NOT CHECKED above)"
 mise run vuln || stop "vuln found a vulnerability or could not run"
 [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed during the checks"
 gh release create "$v" -R "$repo" --target "$sha" --title "$v" --notes-file "$notes"

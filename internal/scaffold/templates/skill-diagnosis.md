@@ -33,6 +33,7 @@
 | 생성 파일이나 설정이 어긋났다 | `orai setup` (바꿀 내용을 먼저 보려면 `orai setup --dry-run`) |
 | `orai status`에 `마지막 턴 끊김`·`마지막 턴 실패`가 있다 | 그 역할의 턴이 끊긴 채다. 사용자에게 알린다. 다시 보내지 않는다 |
 | `orai status`에 `준비 안 됨 · <까닭>`이 있거나, 보낸 뒤 `gets no notification`이 나온다 | 메시지는 메일함에 남아 있다. 다시 보내지 않는다. 사용자에게 `orai doctor`의 `role.<역할>` 안내를 전한다 |
+| `channel_ready`가 알림이 오지 않는다고 답했다 | 사용자에게 변수 이름을 알린다. 일을 하나 마칠 때마다 `orai inbox`를 실행한다 |
 | 역할의 mise 환경을 읽지 못한다(`role.<역할>.env`) | 프로젝트 폴더에서 `mise trust`, `mise.<역할>.toml`을 확인한 뒤 `orai doctor` |
 | 새 Orai가 나왔다(`orai.version`) | 역할 세션 밖에서 `orai upgrade`. 역할 세션은 사용자에게 알린다 |
 | job 슬롯이 오래 잡혀 있다 | `orai job list`로 쥔 job을 찾아 `orai job cancel <ID>` |
