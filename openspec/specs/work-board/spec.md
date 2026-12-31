@@ -83,6 +83,11 @@ board는 메시지를 받거나 닫거나 보내지 않고, 알림 기록과 fol
 - **WHEN** `orai board`와 `orai board --json`을 실행한다
 - **THEN** 제목, 본문, 그 임의의 글이 출력에 없고 todo의 상태는 `답 있음, 상태 미확인`이다
 
+#### Scenario: 되묻기만 한 요청
+- **GIVEN** lead가 받은 결정 요청에 되묻는 질문만 보냈다
+- **WHEN** lead가 `orai board`와 `orai board --json`을 실행한다
+- **THEN** 그 요청의 상태가 `orai inbox --open`과 같은 `답함, 결정 대기`다
+
 ### Requirement: 변경 묶음은 역할 worktree의 change를 보인다
 OpenSpec을 쓰면 `변경`은 역할 worktree마다 `openspec list --json`이 내는 활성 change의 이름, 완료한 task 수/전체 task 수(셀 과제가 없으면 `과제 없음`), 역할을 보여야 하고(SHALL), 모두 체크했지만 보관하지 않은 change를 `보관 전`으로 보여야 한다(MUST). 같은 폴더는 한 번만 읽고, 이름과 진행이 같으면 역할을 한 줄에 묶고 다르면 따로 보인다. 제목 줄은 change 수, 남은 task 수, 보관 전 수를 보인다. `orai board --changes`는 `변경` 묶음만 전부 나열해야 한다(SHALL). 역할이 없으면 프로젝트 폴더를 읽는다.
 

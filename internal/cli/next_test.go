@@ -8,9 +8,11 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
+	"github.com/oXpace/orai/internal/runtime"
 	"github.com/oXpace/orai/internal/state"
 )
 
@@ -194,6 +196,9 @@ func TestPrintedCommandsStayShortInTheProject(t *testing.T) {
 // 시나리오: 안내한 명령을 그대로 실행한다 — every command the Stop hook's reminder names
 // answers the request it is about, so nothing is left without an answer.
 func TestTheRemindersCommandsAnswerTheRequest(t *testing.T) {
+	saved := runtime.RemindLimit
+	runtime.RemindLimit = 10 * time.Second // a busy test machine is not what is tested
+	t.Cleanup(func() { runtime.RemindLimit = saved })
 	quoted := regexp.MustCompile("`(orai [^`]+)`")
 	for _, request := range []struct{ kind, thread, body string }{
 		{"question", "q/1", "왜?"},

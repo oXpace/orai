@@ -126,10 +126,13 @@ func TestRoleRecordsFollowARenameAndAreNotLeftovers(t *testing.T) {
 	p, _ := retiredDev(t)
 	dev, engineer := p.RoleFiles("dev"), p.RoleFiles("engineer")
 	os.WriteFile(dev.Notified(), []byte(`{"id":"x"}`+"\n"), 0o600)
+	if err := state.WriteJSON(dev.Reminded(), map[string]any{"x": 1.0}); err != nil {
+		t.Fatal(err)
+	}
 	recordHookRun(dev, "claude", time.Now())
 	recordHookRun(engineer, "claude", time.Now())
 	recordHookRun(p.RoleFiles("lead"), "codex", time.Now())
-	if c, _ := leftover(p); strings.Contains(c.Reason, "hook") || strings.Contains(c.Reason, "notified") {
+	if c, _ := leftover(p); strings.Contains(c.Reason, "hook") || strings.Contains(c.Reason, "notified") || strings.Contains(c.Reason, "reminded") {
 		t.Fatalf("records read as leftovers: %s", c.Reason)
 	}
 	var out bytes.Buffer
@@ -138,6 +141,9 @@ func TestRoleRecordsFollowARenameAndAreNotLeftovers(t *testing.T) {
 	}
 	if _, err := os.Stat(engineer.Notified()); err != nil {
 		t.Fatal("ledger not carried")
+	}
+	if value, _ := state.ReadJSON(engineer.Reminded()); value["x"] == nil {
+		t.Fatal("reminded requests not carried")
 	}
 	if !strings.Contains(out.String(), "kept .orai/roles/dev.hook.json") {
 		t.Fatalf("own hook record: %s", out.String())

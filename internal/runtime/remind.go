@@ -25,8 +25,9 @@ const (
 	remindWithin = 14 * 24 * time.Hour // older ones are handled elsewhere or forgotten for good
 )
 
-// remindLimit bounds the mailbox read at a turn's end. A variable for tests.
-var remindLimit = 500 * time.Millisecond
+// RemindLimit bounds the mailbox read at a turn's end: about 0.16 s for 4,200 messages. A
+// variable for tests.
+var RemindLimit = 500 * time.Millisecond
 
 // remindUnanswered writes the Stop hook's answer that keeps the turn going, or nothing.
 // event is a Stop of the role's own conversation in the current run.
@@ -51,7 +52,7 @@ func remindUnanswered(p *project.Project, role string, event map[string]any, out
 	var f found
 	select {
 	case f = <-read:
-	case <-time.After(remindLimit):
+	case <-time.After(RemindLimit):
 		return
 	}
 	if f.err != nil {
@@ -117,7 +118,7 @@ var openedRequests = func(p *project.Project, role string) ([]work.Request, erro
 // It carries no subject or body.
 func reminder(due []work.Request, now time.Time) string {
 	sort.SliceStable(due, func(i, j int) bool { return due[i].ID < due[j].ID })
-	lines := []string{fmt.Sprintf("오라이: 열어 보고 답하지 않은 요청 %d건. 요청마다 맞는 명령 하나를 실행하고 턴을 끝낸다. 사용자의 승인이 아니다.", len(due))}
+	lines := []string{fmt.Sprintf("오라이: 열어 보고 답하지 않은 요청 %d건. 요청마다 맞는 명령 하나를 실행하고 남은 일은 이어 한다. 사용자의 승인이 아니다.", len(due))}
 	for i, r := range due {
 		if i == remindRows {
 			lines = append(lines, fmt.Sprintf("- 외 %d건: `orai inbox --open`", len(due)-i))

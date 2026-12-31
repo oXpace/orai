@@ -70,6 +70,7 @@ func TestRunShowsWhatStartedAndHowItEnded(t *testing.T) {
 		t.Fatalf("setup: %d %q %q", code, out, errOut)
 	}
 	const id = "ed936671-e8a5-4d6d-a38f-c5bcc152ab10"
+	reminded := filepath.Join(project, ".orai", "roles", "lead.reminded.json")
 	const folder = "  Codex · 기본 모델\n  프로젝트 폴더 · 새 메시지 0\n"
 	fresh := "● app › lead  새 대화\n" + folder
 	resumed := "● app › lead  이어서 ed936671\n" + folder
@@ -103,10 +104,19 @@ func TestRunShowsWhatStartedAndHowItEnded(t *testing.T) {
 		{"quiet", []string{"FAKE_CAPTURE=" + id}, []string{"lead", "--quiet"}, "", 0},
 		{"quiet keeps warnings", nil, []string{"run", "lead", "-q"}, "! 이번엔 알림 꺼짐 → 다음 실행에서 hook 승인\n", 0},
 	} {
+		if step.label == "captured again" {
+			if err := os.WriteFile(reminded, []byte(`{"x": 1}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		out, errOut, code := run(step.env, step.args...)
 		if code != step.code || out != "" || errOut != step.stderr {
 			t.Fatalf("%s: code %d\nstdout %q\nstderr %q\n  want %q", step.label, code, out, errOut, step.stderr)
 		}
+	}
+	// 시나리오: 그래도 답하지 않았다 — neither --fresh nor a restart forgets what was reminded.
+	if data, err := os.ReadFile(reminded); err != nil || string(data) != `{"x": 1}` {
+		t.Fatalf("reminded requests after --fresh and restarts: %q %v", data, err)
 	}
 
 	// 시나리오: PATH에 orai가 없는 실행 — nothing starts.

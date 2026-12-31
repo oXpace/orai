@@ -20,6 +20,7 @@
 ### Modified Capabilities
 
 - `role-sessions`: 답하지 않은 요청을 턴 끝에 한 번 알린다
+- `codex-contract`, `claude-contract`: 계약 검사가 이 알림을 본다
 
 ## Impact
 

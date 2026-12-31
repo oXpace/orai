@@ -158,7 +158,7 @@
 - **THEN** 아무것도 보내지 않고 종료 코드 2로 끝난다
 
 ### Requirement: 회신 뒤 남은 일을 보인다
-`orai todo done|reject|block`과 `orai review approve|changes`는 보낸 결과 뒤에 자기가 받아 닫지 않은 요청(종류, 짧은 ID, 보낸 쪽, 상태)과 자기의 열린 인계(작업 이름, 첫 줄, 읽고 끝내는 명령)를 오래된 것부터 각각 셋까지, 나머지는 건수와 볼 명령으로 붙여야 한다(SHALL). 둘 다 없으면 아무것도 붙이지 않는다. 읽지 못하면 `확인 못 함`과 이유를 적고 종료 코드는 0이어야 한다(MUST). `--json` 출력에는 넣지 않는다.
+`orai todo done|reject|block`, `orai review approve|changes`, `orai reply`(`--thread`, `--deviation`, `--as user` 포함)는 보낸 결과 뒤에 자기가 받아 닫지 않은 요청(종류, 짧은 ID, 보낸 쪽, 상태)과 자기의 열린 인계(작업 이름, 첫 줄, 읽고 끝내는 명령)를 오래된 것부터 각각 셋까지, 나머지는 건수와 볼 명령으로 붙여야 한다(SHALL). 둘 다 없으면 아무것도 붙이지 않는다. 읽지 못하면 `확인 못 함`과 이유를 적고 종료 코드는 0이어야 한다(MUST). `--json` 출력에는 넣지 않는다.
 
 #### Scenario: 하던 todo로 돌아간다
 - **GIVEN** 역할이 todo A를 수락하고 A의 인계를 남긴 뒤 검토 요청 B를 받았다
@@ -179,6 +179,16 @@
 - **GIVEN** 닫기 표시 파일이 깨졌다
 - **WHEN** 검토 요청에 판정을 보낸다
 - **THEN** 회신은 보내지고 `남은 일: 확인 못 함`이 나오며 종료 코드는 0이다
+
+#### Scenario: 회신 뒤 남은 일
+- **GIVEN** 사용자가 받은 질문 A와 B가 열려 있다
+- **WHEN** `orai reply A '답' --as user`를 실행한다
+- **THEN** 보낸 결과 뒤에 B가 있고 A는 없다. 안내하는 명령에는 `--as user`가 있다
+
+#### Scenario: 답했지만 닫지 않았다
+- **GIVEN** 받은 결정 요청 A가 하나 있다
+- **WHEN** `orai reply A --kind question '비용은?'`으로 되묻는다
+- **THEN** 남은 일에 A가 `답함, 결정 대기`로 있다
 
 ### Requirement: 이번 작업에서 확인하지 않은 문서를 보인다
 HEAD를 검토해 달라는 `orai review`와 `orai todo done`은 보낸 결과 뒤에, 이번 작업이 바꾼 경로를 설명하는데 고치지도 확인을 기록하지도 않은 문서를 한 줄로 이름 대야 한다(SHALL). `--json`은 `docs_to_check`에 모두 싣는다. 이번 작업은 원격 기본 브랜치에도, 역할 worktree면 main checkout이 체크아웃한 커밋에도 없는 커밋과 커밋하지 않은 변경이다. 보내기를 막거나 종료 코드를 바꾸지 않아야 하고(MUST NOT), 기준을 정하지 못하거나 비교에 실패하면 아무것도 보이지 않는다.

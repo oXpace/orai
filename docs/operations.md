@@ -49,6 +49,14 @@ git add -A && git commit -m "Update Orai"
 - 같은 저장소를 쓰는 다른 사람은 변경을 받은 뒤 `mise install`과 `orai setup`을 실행한다.
 - 되돌리려면 `mise use github:oXpace/orai@<이전 번호>`와 `orai setup`. `mise upgrade`는 이전 버전을 24시간 남겨 두므로 바로 돌아간다. 문제가 풀리면 `mise use github:oXpace/orai`로 다시 latest를 따른다.
 
+### 0.20.1 → 0.21.0
+
+| 대상 | 해야 할 일 |
+|---|---|
+| 생성 스킬 | `orai upgrade`가 이어서 실행하는 `orai setup`이 갱신한다. 커밋하고 실행 중인 역할을 다시 연다 |
+| 답하지 않은 요청이 쌓인 역할 | 첫 턴 끝에 한 번에 알린다(셋은 이름, 나머지는 건수). 다른 경로로 끝낸 요청은 `orai inbox --close <ID>`로 미리 닫아도 된다 |
+| 텔레메트리나 기능 플래그를 끈 컴퓨터의 Claude 역할 | 전에는 알림이 오지 않아도 `준비됨`으로 보였다. 이제 변수 이름과 함께 `준비 안 됨`으로 보이고 `orai doctor`의 종료 코드가 1이 된다. 그 변수를 빼고 다시 연다 |
+
 ### 0.20.0 → 0.20.1
 
 | 대상 | 해야 할 일 |
