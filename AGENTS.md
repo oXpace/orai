@@ -21,7 +21,7 @@
 | 정적 검사·포맷 | `mise run lint` (gofmt, go vet), `mise run fmt` |
 | 테스트 | `mise run test` (race 검사기, 빌드한 바이너리의 종단 테스트 포함) |
 | 정적 검사와 테스트 | `mise run check` |
-| 호환성 검증 | `mise run compat` (실제 AMQ와의 메일함 호환, 실제 Codex에서 역할 세션의 계약. `amq`는 mise가 이 task에만 설치하고, Codex는 PATH의 설치본을 쓴다. Codex가 없으면 `NOT CHECKED`를 찍고 확인하지 않는다) |
+| 호환성 검증 | `mise run compat` (실제 AMQ와의 메일함 호환, 실제 Codex와 Claude Code에서 역할 세션의 계약. `amq`는 mise가 이 task에만 설치하고, 나머지는 PATH의 설치본을 쓴다. 없거나 확인하지 못하면 `NOT CHECKED`를 찍는다) |
 | 알려진 취약점 | `mise run vuln` (govulncheck. Orai가 부르는 코드에 걸린 것만 실패한다. Release 게시 전에 돌고 CI에는 없다) |
 | 빌드 | `mise run build` → `dist/orai` |
 | 릴리스 압축 빌드 | `mise run dist X.Y.Z` → `dist/*.tar.gz`, `dist/SHA256SUMS` (CI는 `check`와 이것을 실행한다) |
@@ -30,7 +30,7 @@
 | 태그 전 릴리스 점검 | `mise run release-check X.Y.Z` |
 | 확인 뒤 Release 게시 | `mise run release X.Y.Z <노트 파일>` (배포 지시가 있을 때만) |
 
-PR을 올리기 전에 맥에서 `mise run check`를 통과시킨다. `internal/mail`이나 메시지 형식, Codex에 넘기는 인자·설정·hook·`codex queue`를 바꾼 PR은 `mise run compat`도 통과시킨다. CI에는 AMQ와 Codex가 없어 그 테스트를 건너뛴다.
+PR을 올리기 전에 맥에서 `mise run check`를 통과시킨다. `internal/mail`이나 메시지 형식, Codex·Claude Code에 넘기는 인자·설정·hook·알림을 바꾼 PR은 `mise run compat`도 통과시킨다. CI에는 AMQ, Codex, Claude Code가 없어 그 테스트를 건너뛴다.
 
 외부 의존성을 늘리지 않는다(현재 `BurntSushi/toml`, `fsnotify`). 테스트에서 바꿔 끼워야 하는 동작은 패키지 수준 함수 변수로 노출한다.
 

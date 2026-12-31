@@ -38,6 +38,9 @@ type Channel struct {
 	// UserNotice, when set, shows the user mailbox's new mail on the desktop; only the
 	// channel that notifies for its role runs it.
 	UserNotice *providers.UserNotice
+	// OffBy names the variables that make Claude Code drop this channel's notifications
+	// (providers.ChannelsOffBy): then it announces nothing and is never recorded as ready.
+	OffBy string
 
 	out       io.Writer
 	outMu     sync.Mutex
@@ -73,6 +76,8 @@ func FromEnv(version string) (*Channel, error) {
 	root := mail.Root(os.Getenv("ORAI_MAIL_ROOT"))
 	return &Channel{
 		Role: role, Nonce: nonce, Version: version, StateDir: dir,
+		// Claude Code starts its servers with the `env` of its settings files too.
+		OffBy: providers.ChannelsOffBy(os.Environ()),
 		Pending: func() ([]string, error) {
 			if root == "" {
 				return nil, fmt.Errorf("ORAI_MAIL_ROOT is not set")
@@ -113,7 +118,10 @@ func (c *Channel) writeState() {
 	if c.lastError != nil {
 		lastError = *c.lastError
 	}
-	value := map[string]any{"nonce": c.Nonce, "pid": os.Getpid(), "ready": c.ready, "last_error": lastError}
+	value := map[string]any{"nonce": c.Nonce, "pid": os.Getpid(), "ready": c.ready && c.OffBy == "", "last_error": lastError}
+	if c.OffBy != "" {
+		value["off_by"] = c.OffBy
+	}
 	if len(c.notified) > 0 {
 		notified := map[string]any{}
 		for id, at := range c.notified {
@@ -350,6 +358,10 @@ func (c *Channel) dispatch(line []byte) {
 			return
 		}
 		text := "Orai channel ready."
+		if c.OffBy != "" {
+			text = "Orai channel connected, but Claude Code drops its notifications because " + c.OffBy + " is set. " +
+				"이 세션에는 새 메시지 알림이 오지 않는다. 사용자에게 알리고, 일을 마칠 때마다 `orai inbox`로 확인하라."
+		}
 		if !c.isOwner() {
 			// A result, not an error: an error invites the model to call again. The person
 			// reading this conversation sees at once why no notification arrives here.
@@ -392,6 +404,16 @@ func (c *Channel) poll(ctx context.Context) {
 			c.writeState()
 			c.release()
 			c.setStandby("not the current run")
+			continue
+		}
+		if c.OffBy != "" {
+			// Reading still turns due follow-ups into messages and finds mailbox errors.
+			if _, err := c.Pending(); err != nil {
+				c.setError(err.Error())
+				continue
+			}
+			c.setError("")
+			c.UserNotice.Step()
 			continue
 		}
 		ids, fresh, err := providers.Fresh(c.Pending, announced)

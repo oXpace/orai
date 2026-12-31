@@ -96,6 +96,10 @@ func TestRunShowsWhatStartedAndHowItEnded(t *testing.T) {
 		{"claude without capture", nil, []string{"dev"},
 			"● app › dev  새 대화\n  Claude · 기본 모델\n  프로젝트 폴더 · 새 메시지 0\n" +
 				"○ app › dev 종료\n! 이어갈 수 없음 → orai dev --fresh\n", 0},
+		// 시나리오: 알림을 끄는 변수로 실행
+		{"claude drops the channel", []string{"DISABLE_TELEMETRY=0"}, []string{"dev", "--fresh", "-q"},
+			"! DISABLE_TELEMETRY가 켜져 있어 Claude Code가 새 메시지 알림을 받지 않음 → 알림을 받으려면 이 변수 없이 다시 실행\n" +
+				"! 이어갈 수 없음 → orai dev --fresh\n", 0},
 		{"quiet", []string{"FAKE_CAPTURE=" + id}, []string{"lead", "--quiet"}, "", 0},
 		{"quiet keeps warnings", nil, []string{"run", "lead", "-q"}, "! 이번엔 알림 꺼짐 → 다음 실행에서 hook 승인\n", 0},
 	} {

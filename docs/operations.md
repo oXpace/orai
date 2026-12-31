@@ -1021,7 +1021,8 @@ orai code check    # 진단과 smoke 심볼 조회
 | Codex가 hook 신뢰를 다시 묻는다 | `/hooks`에서 명령을 확인하고 신뢰한다. Codex는 Orai가 넘긴 hook의 신뢰를 컴퓨터에 하나만 저장하고 그 hash에 명령이 들어간다(Codex 0.171.0에서 확인). 0.10.0부터 명령이 버전·프로젝트와 무관한 고정 문자열이라 0.10.0으로 올린 뒤 한 번만 묻는다 |
 | `/clear` 했는데 다음 실행이 이전 대화로 재개된다 | Codex는 clear 뒤 첫 입력이 있었는지와 `/hooks` 신뢰를, Claude는 SessionStart hook 오류를 확인한다 |
 | 세션 ID 미수집 | Codex `/hooks` 신뢰, Claude SessionStart hook 오류를 확인한 뒤 `--fresh` |
-| `준비 안 됨 · <까닭>`, 보낸 뒤 `<역할> is running but gets no notification` | 메시지는 메일함에 남아 있고 준비되면 알린다. 다시 보내지 않는다. `hook이 아직 돌지 않음`: Codex는 `/hooks` 신뢰를 확인하고 첫 입력을 보낸다. `hook이 신원 기록을 거부함`·`알림 실패`: 뒤에 붙은 오류를 보고 그 역할을 끝낸 뒤 `orai <역할>`로 다시 연다. `알림 연결이 아직 준비되지 않음`: Claude는 `/mcp`에서 orai 채널을 확인한다. 연 지 1분이 지나면 `orai doctor`가 `role.<역할>`을 degraded로 알린다 |
+| `준비 안 됨 · <까닭>`, 보낸 뒤 `<역할> is running but gets no notification` | 메시지는 메일함에 남아 있고 준비되면 알린다. 다시 보내지 않는다. `hook이 아직 돌지 않음`: Codex는 `/hooks` 신뢰를 확인하고 첫 입력을 보낸다. `hook이 신원 기록을 거부함`·`알림 실패`: 뒤에 붙은 오류를 보고 그 역할을 끝낸 뒤 `orai <역할>`로 다시 연다. `알림 연결이 아직 준비되지 않음`: Claude는 `/mcp`에서 orai 채널을 확인한다. `Claude Code가 알림을 받지 않음: <변수>`: 아래 행을 본다. 연 지 1분이 지나면 `orai doctor`가 `role.<역할>`을 degraded로 알린다 |
+| `Claude Code가 알림을 받지 않음: <변수>`, 시작할 때 `<변수>가 켜져 있어 …` | Claude Code가 기능 플래그를 받지 않아 channel 알림을 버린다. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`·`DISABLE_TELEMETRY`는 `0`이어도, `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`·`DISABLE_GROWTHBOOK`·`DO_NOT_TRACK`은 참일 때 그렇다. 셸, 역할 mise 환경, Claude Code 설정 파일의 `env`에서 그 변수를 뺀 뒤 역할을 다시 연다. 그대로 쓰려면 역할에게 `orai inbox`를 실행하게 한다. Orai는 이 변수를 바꾸지 않는다 |
 | Claude 알림 준비 안 됨 | channel 동의·MCP 연결·`channel_ready` 호출 여부를 `orai status`로 확인. 초기 연결 중 잠깐 `no MCP server configured`가 보일 수 있다. 알림 항목에 `같은 역할의 채널 N개 대기 (pid …)`가 있으면 같은 역할의 Claude 대화가 둘 이상 떠 있고 알림은 그중 하나로만 간다. 그 역할의 Claude를 모두 끈 뒤 `orai <역할>`로 한 번만 다시 연다 |
 | `알렸지만 받지 않음 N건` | Orai가 알림을 보냈지만 역할이 아직 `orai inbox <ID>`로 받지 않았다. 알림이 대화에 보였는지는 Orai가 알 수 없다. 그 역할 터미널에서 진행 중인 턴이나 열린 대화상자를 확인하고 `orai inbox`를 실행한다. 10분이 지나면 `orai doctor`가 `role.<역할>`을 degraded로 알린다 |
 | `마지막 턴 끊김 (…)`·`마지막 턴 실패 (…)` | 그 역할의 마지막 턴이 끊겼거나(괄호 안은 Claude hook 값 그대로: 누가·왜·어디서. Codex는 시각만) API 오류로 끝났고, 그 뒤 정상으로 끝난 턴이 없다. 사람이 끊었으면 의도한 것이다. 그 역할 터미널에서 이어서 할 일을 입력하거나 `orai inbox`로 남은 메시지를 받게 한다. Orai는 다시 깨우지 않는다. Claude Code 2.1.335 미만은 hook이 없어 표시되지 않고 `orai doctor`의 `tool.claude`가 degraded다. Codex는 Orai의 Interrupt·Stop hook을 신뢰해야 표시되고(`hook.codex`), 모델 요청이 오류로 끝난 턴은 hook이 없어 표시되지 않는다 |
@@ -1054,25 +1055,26 @@ orai code check    # 진단과 smoke 심볼 조회
 mise run check           # gofmt + go vet + test
 mise run test            # race 검사기, 빌드한 바이너리를 checkout 밖에서 실행하는 종단 테스트 포함
                          # (AMQ가 설치돼 있으면 메일함 양방향 호환 테스트도 실행)
-mise run compat          # 호환성 검증: 실제 AMQ 최신판과 메일함 양방향 호환, 실제 Codex에서 역할 세션의 계약
-                         # (internal/mail이나 Codex에 넘기는 것을 바꾸면 PR 전에)
+mise run compat          # 호환성 검증: 실제 AMQ 최신판과 메일함 양방향 호환, 실제 Codex와 Claude Code에서 역할 세션의 계약
+                         # (internal/mail이나 Codex·Claude Code에 넘기는 것을 바꾸면 PR 전에)
 mise run vuln            # 알려진 취약점 검사 (govulncheck, Release 게시 전에 자동으로 돈다)
 mise run dist 0.0.0-ci   # 릴리스 압축 3개와 SHA256SUMS (CI는 check와 이것을 실행)
 ```
 
 테스트는 실제 역할 세션, 실제 프로젝트 메일함, `8181` 서버를 건드리지 않는다. fake provider와 fixture로 통과한 것을 실제 provider 동작으로 기록하지 않는다.
 
-`mise run compat`의 Codex 검사(`cmd/orai/codex_test.go`, macOS)는 PATH의 실제 Codex TUI를 `orai <역할>`로 띄운다. 모델은 로컬 가짜 서버이고 `HOME`과 `CODEX_HOME`은 빈 임시 폴더라 로그인이 필요 없고, `~/.codex`와 실행 중인 Codex를 건드리지 않는다.
+`mise run compat`의 Codex 검사(`cmd/orai/codex_test.go`, macOS)는 PATH의 실제 Codex TUI를 `orai <역할>`로 띄운다. 모델은 로컬 가짜 서버이고 `HOME`과 `CODEX_HOME`은 빈 임시 폴더라 로그인이 필요 없고, `~/.codex`와 실행 중인 Codex를 건드리지 않는다. Claude Code 검사(`cmd/orai/claude_test.go`)도 같은 방식이고 `CLAUDE_CONFIG_DIR`과 가짜 API 키를 쓴다. Claude Code가 시작할 때 부르는 `security`는 PATH 앞에 둔 대역이 받아 거절하므로 키체인에 닿지 않는다. 대역이 불리지 않으면 검사를 멈춘다.
 
 | 보는 것 | 통과 조건 |
 |---|---|
-| 새 대화 | hook 신뢰 화면을 넘기면 SessionStart hook이 대화를 기록한다. 모델이 실행한 명령이 이 역할·프로젝트·실행의 환경을 가진다 |
-| 알림 | 보낸 메시지의 ID가 `codex queue`를 거쳐 모델 입력에 들어온다 |
+| 새 대화 | hook 신뢰 화면(Codex)이나 개발용 channel 확인 화면(Claude Code)을 넘기면 SessionStart hook이 대화를 기록한다. 모델이 실행한 명령이 이 역할·프로젝트·실행의 환경을 가진다 |
+| 알림 | 보낸 메시지의 ID가 `codex queue`나 channel을 거쳐 모델 입력에 들어온다 |
+| 알림을 끄는 변수 (Claude Code) | 다섯 변수마다 Claude Code가 channel을 버리고 `orai status`가 그 이름을 보인다 |
 | `Esc`와 정상 종료 | Interrupt hook이 끊긴 턴을 기록하고 Stop hook이 지운다 |
 | `/clear` | 새 대화로 기록이 바뀌고 실행과 신원은 그대로이며 알림이 새 대화로 간다 |
 | 종료와 이어가기 | 실행이 끝나면 남는 프로세스가 없다. 다시 열면 같은 대화가 새 실행의 신원으로 이어진다 |
 
-Codex가 없으면 `NOT CHECKED`를 찍는다. 통과가 아니다. 진짜 모델의 판단, 로그인, 공용 daemon을 쓰는 다른 Codex와 함께 도는 상황은 보지 않는다.
+Codex나 Claude Code가 없으면 `NOT CHECKED`를 찍는다. Claude Code의 알림은 인터넷에서 기능 플래그를 받아야 켜지므로, 받지 못하면 알림만 `NOT CHECKED`다. 통과가 아니며 `mise run release`는 게시하지 않는다. 진짜 모델의 판단, 로그인, 공용 daemon을 쓰는 다른 Codex와 함께 도는 상황은 보지 않는다.
 
 ### 실제 파일럿 (계정·호스트 준비 후)
 

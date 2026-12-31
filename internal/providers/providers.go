@@ -271,6 +271,31 @@ func CodexArgs(role config.Role, sessionID, prompt, root string) []string {
 
 const ChannelServer = "orai"
 
+// ChannelsOffBy names the variables of env (NAME=value; the last of a name counts) that
+// make Claude Code drop channel notifications, "" for none. Channels need the feature flags
+// it fetches, and each of these turns the fetching off: two when set to anything at all,
+// even 0, the others when true. Claude Code tells the channel nothing about it.
+func ChannelsOffBy(env []string) string {
+	values := map[string]string{}
+	for _, kv := range env {
+		name, value, _ := strings.Cut(kv, "=")
+		values[name] = value
+	}
+	var off []string
+	for _, name := range []string{"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY"} {
+		if values[name] != "" {
+			off = append(off, name)
+		}
+	}
+	for _, name := range []string{"CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "DISABLE_GROWTHBOOK", "DO_NOT_TRACK"} {
+		switch strings.ToLower(values[name]) {
+		case "1", "true", "yes", "on":
+			off = append(off, name)
+		}
+	}
+	return strings.Join(off, ", ")
+}
+
 // ClaudeArgs binds a new UUID (newID) for a fresh conversation or resumes sessionID.
 func ClaudeArgs(role config.Role, sessionID, newID, prompt, hook, root string, servers map[string]map[string]any,
 	displayName string, channel []string) ([]string, string) {

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -86,5 +87,40 @@ func TestNotReadyRoleSaysWhy(t *testing.T) {
 	deliver(true, nil)
 	if got := reason(); got != "" {
 		t.Fatalf("ready: %q", got)
+	}
+}
+
+// A channel Claude Code drops is never ready: status names the variable, and doctor says
+// so at once, not after the grace.
+func TestADroppedChannelIsNotReadyAtOnce(t *testing.T) {
+	f := newFixture(t)
+	role := f.p.Config.Roles["lead"]
+	role.Guide, role.Provider = "", "claude"
+	f.p.Config.Roles["lead"] = role
+	lock, err := state.RoleLock(f.files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	transcript := filepath.Join(f.p.Root, "transcript.jsonl")
+	if err := os.WriteFile(transcript, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.state(t, map[string]any{"provider": "claude", "status": "running", "captured_at": 1.0, "transcript": transcript})
+	if err := state.WriteJSON(f.files.ClaudeChannel(), map[string]any{"nonce": "run-one", "ready": false,
+		"last_error": nil, "off_by": "DO_NOT_TRACK"}); err != nil {
+		t.Fatal(err)
+	}
+	item := SessionState(f.p, role)
+	if item.DeliveryReady || item.NotReady == nil || item.NotReady.Reason != ChannelOff || !item.NotReady.Lasting(time.Now()) {
+		t.Fatalf("%+v", item.NotReady)
+	}
+	var out strings.Builder
+	if err := StatusRole(f.p, "lead", &out); err != nil || !strings.Contains(out.String(), "준비 안 됨 · Claude Code가 알림을 받지 않음: DO_NOT_TRACK") {
+		t.Fatalf("status: %v\n%s", err, out.String())
+	}
+	check := roleCheck(t, f, "lead")
+	if check.Status != doctor.Degraded || !strings.Contains(check.Reason, "DO_NOT_TRACK") || !strings.Contains(check.NextAction, "without DO_NOT_TRACK") {
+		t.Fatalf("doctor: %+v", check)
 	}
 }
