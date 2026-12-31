@@ -98,7 +98,9 @@ func capture(p *project.Project, in io.Reader, out io.Writer) error {
 	}
 	switch str(event, "hook_event_name") {
 	case "Interrupt", "StopFailure", "Stop":
-		recordTurn(p.RoleFiles(roleName), nonce, event)
+		if recordTurn(p.RoleFiles(roleName), nonce, event) && str(event, "hook_event_name") == "Stop" {
+			remindUnanswered(p, roleName, event, out)
+		}
 		return nil
 	case "SessionStart":
 	default:
@@ -172,18 +174,18 @@ func capture(p *project.Project, in io.Reader, out io.Writer) error {
 // recordTurn keeps how the role's last turn was cut (Interrupt, StopFailure) and clears
 // it when a later turn ends normally (Stop). Only the current run's recorded session
 // counts; anything else is ignored without an error, as Claude would show one at every
-// turn end.
-func recordTurn(files state.RoleFiles, nonce string, event map[string]any) {
+// turn end. It reports whether the event counted.
+func recordTurn(files state.RoleFiles, nonce string, event map[string]any) bool {
 	current, _ := state.ReadJSON(files.State())
 	sid, err := CanonicalUUID(str(event, "session_id"))
 	if current == nil || err != nil || str(current, "nonce") != nonce || str(current, "status") != "running" ||
 		str(current, "session_id") != sid {
-		return
+		return false
 	}
 	name := str(event, "hook_event_name")
 	if name == "Stop" {
 		_ = os.Remove(files.Turn())
-		return
+		return true
 	}
 	cut := map[string]any{"event": name, "session_id": sid, "at": float64(time.Now().Unix())}
 	for _, key := range []string{"source", "reason", "via", "error"} {
@@ -192,6 +194,7 @@ func recordTurn(files state.RoleFiles, nonce string, event map[string]any) {
 		}
 	}
 	_ = state.WriteJSON(files.Turn(), cut)
+	return true
 }
 
 // TurnCut is the role's last cut turn, with the hook's values as given.

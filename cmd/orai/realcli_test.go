@@ -26,12 +26,26 @@ const waitLimit = 30 * time.Second
 // text since the model last said anything, and the last command's output.
 type modelRequest struct{ all, user, output string }
 
-// Words of a prompt that tell the fake model what to do: run identityCmd, never answer.
+// Words of a prompt that tell the fake model what to do: run identityCmd, never answer,
+// open the mail and say no more.
 const (
 	askEnv      = "CHECK-ENV"
 	askHang     = "HANG-HERE"
+	askOpen     = "OPEN-MAIL"
 	identityCmd = `echo "role=$ORAI_ROLE; me=$AM_ME; project=$ORAI_PROJECT; nonce=$ORAI_RUN_NONCE;"`
 )
+
+// asked is what the last of those words in text wants: a command to run, or no answer. A
+// cut turn leaves its message without an answer, so the last one counts. at is its place.
+func asked(text string) (command string, hang bool, at int) {
+	at = -1
+	for word, run := range map[string]string{askEnv: identityCmd, askOpen: "orai inbox --all", askHang: ""} {
+		if i := strings.LastIndex(text, word); i > at {
+			at, command, hang = i, run, word == askHang
+		}
+	}
+	return command, hang, at
+}
 
 // requestLog keeps what a fake model was asked.
 type requestLog struct {
@@ -253,6 +267,36 @@ func (c *realRole) checkNotice(term *terminal, when string) {
 		})
 		return ok
 	})
+}
+
+// checkReminder has the model open its mail and end the turn without a word to who asked:
+// the Stop hook keeps the turn going once, and the next Stop ends it.
+func (c *realRole) checkReminder(term *terminal) {
+	c.t.Helper()
+	const head = "열어 보고 답하지 않은 요청"
+	reminded := func(r modelRequest) bool { return strings.Contains(r.user, head) }
+	from := c.model.count()
+	c.submit(term, askOpen, "the Stop hook keeps the turn going with the unanswered requests", func() bool {
+		_, ok := c.model.after(from, reminded)
+		return ok
+	})
+	if len(c.record("lead.reminded.json")) == 0 {
+		c.t.Error("the reminder left no record")
+	}
+	term.ended(3 * time.Second) // time for a turn that does not end to come back
+	c.checkIdentity(term, "after the reminder")
+	term.ended(3 * time.Second)
+	c.model.mu.Lock()
+	defer c.model.mu.Unlock()
+	count := 0
+	for _, r := range c.model.requests[from:] {
+		if reminded(r) {
+			count++
+		}
+	}
+	if count != 1 {
+		c.t.Errorf("the reminder reached the model %d times, not once", count)
+	}
 }
 
 func (c *realRole) session() string {

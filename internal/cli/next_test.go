@@ -11,6 +11,7 @@ import (
 
 	"github.com/oXpace/orai/internal/mail"
 	"github.com/oXpace/orai/internal/project"
+	"github.com/oXpace/orai/internal/state"
 )
 
 // Contract tests for fix-setup-and-message-guidance: 안내한 명령은 그대로 붙여 넣어도 같은 대상에
@@ -187,5 +188,50 @@ func TestPrintedCommandsStayShortInTheProject(t *testing.T) {
 	}
 	if r := run("", "status", "dev"); strings.Contains(r.out, "--project") {
 		t.Fatalf("status: %+v", r)
+	}
+}
+
+// 시나리오: 안내한 명령을 그대로 실행한다 — every command the Stop hook's reminder names
+// answers the request it is about, so nothing is left without an answer.
+func TestTheRemindersCommandsAnswerTheRequest(t *testing.T) {
+	quoted := regexp.MustCompile("`(orai [^`]+)`")
+	for _, request := range []struct{ kind, thread, body string }{
+		{"question", "q/1", "왜?"},
+		{"decision", "decision/db", "어느 쪽?"},
+		{"todo", "todo/a", "todo: a"},
+		{"review_request", "change/x", "change: x commit: abc1234"},
+	} {
+		for i := 0; ; i++ {
+			p, root := boardProject(t)
+			sent := send(t, root, "dev", "lead", request.kind, request.thread, request.body)
+			const sid = "ed936671-e8a5-4d6d-a38f-c5bcc152ab10"
+			if err := state.WriteJSON(p.RoleFiles("lead").State(), map[string]any{"provider": "codex", "nonce": "n1",
+				"status": "running", "session_id": sid}); err != nil {
+				t.Fatal(err)
+			}
+			asRole(t, p, "lead")
+			t.Setenv("ORAI_RUN_NONCE", "n1")
+			if r := run("", "inbox", "--all"); r.code != 0 {
+				t.Fatalf("inbox: %+v", r)
+			}
+			r := run(`{"hook_event_name":"Stop","session_id":"`+sid+`","stop_hook_active":false}`, "_capture")
+			var answer struct{ Reason string }
+			if err := json.Unmarshal([]byte(r.out), &answer); r.code != 0 || err != nil {
+				t.Fatalf("Stop: %+v %v", r, err)
+			}
+			commands := quoted.FindAllStringSubmatch(after(t, answer.Reason, mail.ShortID(sent.ID), "\n"), -1)
+			if i == len(commands) {
+				if i < 2 {
+					t.Fatalf("%s: %q", request.kind, answer.Reason)
+				}
+				break
+			}
+			if r := paste(t, commands[i][1]); r.code != 0 {
+				t.Errorf("%s: %s: %+v", request.kind, commands[i][1], r)
+			}
+			if r := run("", "inbox", "--open"); r.code != 0 || strings.Contains(r.out, "답 없음") {
+				t.Errorf("%s: after %s: %+v", request.kind, commands[i][1], r)
+			}
+		}
 	}
 }

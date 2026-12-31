@@ -31,7 +31,7 @@ func (e *MigrationError) Error() string { return e.msg }
 func refuse(format string, args ...any) error { return &MigrationError{fmt.Sprintf(format, args...)} }
 
 // stateFiles are a role's saved conversation and notification state, then its records
-// (notified ledger and its rotated copy, last hook run); the lock is not carried (it is
+// (notified ledger and its rotated copy, last hook run, cut turn, reminded requests); the lock is not carried (it is
 // only a lock).
 func stateFiles(p *project.Project, role string) []string {
 	f := p.RoleFiles(role)
@@ -39,7 +39,7 @@ func stateFiles(p *project.Project, role string) []string {
 }
 
 func recordFiles(f state.RoleFiles) []string {
-	return []string{f.Notified(), f.Notified() + ".1", f.Hook(), f.Turn()}
+	return []string{f.Notified(), f.Notified() + ".1", f.Hook(), f.Turn(), f.Reminded()}
 }
 
 // isRecord reports a record file: a rename keeps the new name's own instead of refusing.

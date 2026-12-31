@@ -143,6 +143,10 @@ func (f RoleFiles) Hook() string { return filepath.Join(f.Dir, f.Role+".hook.jso
 // later turn of the same session ends normally (Stop).
 func (f RoleFiles) Turn() string { return filepath.Join(f.Dir, f.Role+".turn.json") }
 
+// Reminded lists the open requests the Stop hook already reminded the role of (ID → Unix
+// seconds); it outlives runs, /clear and --fresh, so none is named twice.
+func (f RoleFiles) Reminded() string { return filepath.Join(f.Dir, f.Role+".reminded.json") }
+
 // ChannelLock is held by the one Claude channel that notifies for the role.
 func (f RoleFiles) ChannelLock() string { return filepath.Join(f.Dir, f.Role+".channel.lock") }
 
