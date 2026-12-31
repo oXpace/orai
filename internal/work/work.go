@@ -482,6 +482,16 @@ const (
 	Undelivered = "배달 안 됨"
 )
 
+// Replied are the statuses of a request answered only by what does not close it
+// (progress, a question back, a deviation), by kind: what it still waits for. A todo
+// says so with its state line, or is Unverified.
+var Replied = map[string]string{
+	"question":       "답함, 최종 답 대기",
+	"decision":       "답함, 결정 대기",
+	"review_request": "답함, 판정 대기",
+	"todo":           Unverified,
+}
+
 // closingLabels are the labels AMQ's owner answers close a request with
 // (internal/thread/obligation.go, OwnerCloses), by request kind.
 var closingLabels = map[string][]string{
@@ -516,8 +526,8 @@ func IsRequest(h mail.Header) bool {
 // question; a decision or an answer to a request for a decision; a verdict line to a review request in the format `orai review` writes (a
 // review_response to a free-form one); a latest state line of 완료 or 반려 to a todo,
 // whatever the todo's own format (the line `orai todo done|reject` writes). Progress
-// (수락, 막힘) closes nothing and is shown as the status; a todo answered only by status
-// mail without a state line is shown as Unverified. A todo or review request sent to
+// (수락, 막힘) closes nothing and is shown as the status; a request answered only by a
+// reply that does not close it is shown as Replied. A todo or review request sent to
 // several recipients is judged per recipient, counting only the answers each one sent,
 // and closes when every recipient has closed it. closed are the requests marked handled
 // on this computer (`orai inbox --close`) for this direction. No message is moved and
@@ -742,10 +752,10 @@ func requestStatus(m mail.Message, answers []mail.Message) (status string, close
 		if state != "" {
 			return state, false, at
 		}
-		for _, a := range answers {
-			if a.Header.Kind == "status" {
-				return Unverified, false, at
-			}
+	}
+	for _, a := range answers {
+		if contains(m.Header.To, a.Header.From) && contains(a.Header.To, m.Header.From) {
+			return Replied[m.Header.Kind], false, at
 		}
 	}
 	return NoAnswer, false, at

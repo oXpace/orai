@@ -101,3 +101,46 @@ func TestAnswerShowsWhatRemains(t *testing.T) {
 		t.Fatalf("unreadable marks: %+v", r)
 	}
 }
+
+// A reply shows what remains as todo done does (0.21.0): a request answered only with
+// progress stays in it, and board uses the same words.
+func TestReplyShowsWhatRemains(t *testing.T) {
+	p, root := boardProject(t)
+	pick := send(t, root, "dev", "lead", "decision", "decision/db", "어느 쪽?")
+	ask := send(t, root, "dev", "lead", "question", "q/1", "왜?")
+	asRole(t, p, "lead")
+	waiting := mail.ShortID(pick.ID) + "  from dev  decision/db  답함, 결정 대기"
+	for _, args := range [][]string{
+		{"reply", pick.ID, "비용을 알아본다", "--kind", "status"},
+		{"reply", pick.ID, "비용은?", "--kind", "question"},
+		{"reply", pick.ID, "다른 안", "--deviation"},
+	} {
+		r := run("", args...)
+		if r.code != 0 || !strings.Contains(r.out, "남은 일:\n") || !strings.Contains(r.out, waiting) || !strings.Contains(r.out, mail.ShortID(ask.ID)+"  from dev  q/1  답 없음") {
+			t.Fatalf("%v: %+v", args, r)
+		}
+	}
+	text, b := lookBoard(t)
+	if !strings.Contains(text, "답함, 결정 대기") || len(b.Mine.Requests) != 2 || b.Mine.Requests[1].Status != "답함, 결정 대기" {
+		t.Fatalf("board: %+v\n%s", b.Mine, text)
+	}
+	if r := run("", "reply", pick.ID, "진행 중", "--kind", "status", "--json"); r.code != 0 || !json.Valid([]byte(r.out)) || strings.Contains(r.out, "남은 일") {
+		t.Fatalf("--json: %+v", r)
+	}
+	if r := run("", "reply", "--thread", "q/1", "이래서"); r.code != 0 || strings.Contains(r.out, mail.ShortID(ask.ID)+"  from") || !strings.Contains(r.out, waiting) {
+		t.Fatalf("--thread: %+v", r)
+	}
+	if r := run("", "reply", pick.ID, "1번"); r.code != 0 || strings.Contains(r.out, "남은 일") {
+		t.Fatalf("nothing left: %+v", r)
+	}
+
+	// The user's commands reach the user's mailbox when pasted.
+	clearEnv(t)
+	var last mail.SendResult
+	for i := range remainingRows + 2 {
+		last = send(t, root, "lead", "user", "question", fmt.Sprintf("q/u%d", i), "왜?")
+	}
+	if r := run("", "reply", last.ID, "이래서", "--as", "user"); r.code != 0 || !strings.Contains(r.out, "외 1건 → orai inbox --open --as user") {
+		t.Fatalf("user: %+v", r)
+	}
+}
