@@ -74,14 +74,13 @@ func (m *fakeModel) respond(w http.ResponseWriter, r *http.Request) {
 	event("response.created", map[string]any{"response": map[string]any{"id": id}})
 	item := map[string]any{"type": "message", "role": "assistant", "id": "msg_" + id,
 		"content": []any{map[string]any{"type": "output_text", "text": "ok"}}}
-	// A cut turn leaves its message without an answer, so the later of the two counts.
-	hang, env := strings.LastIndex(req.user, askHang), strings.LastIndex(req.user, askEnv)
-	if len(body.Tools) > 0 && hang > env {
+	command, hang, _ := asked(req.user)
+	if len(body.Tools) > 0 && hang {
 		<-r.Context().Done() // Codex drops the connection when the turn is interrupted
 		return
 	}
-	if len(body.Tools) > 0 && env > hang {
-		args, _ := json.Marshal(map[string]any{"cmd": identityCmd})
+	if len(body.Tools) > 0 && command != "" {
+		args, _ := json.Marshal(map[string]any{"cmd": command})
 		item = map[string]any{"type": "function_call", "id": "fc_" + id, "call_id": "call_" + id,
 			"name": "exec_command", "arguments": string(args)}
 	}
@@ -222,6 +221,9 @@ func TestRoleSessionInRealCodex(t *testing.T) {
 	}
 	c.checkIdentity(term, "after resuming")
 	c.checkNotice(term, "after resuming")
-	c.stop(term)
 	step("resume: same conversation, new run's identity")
+
+	c.checkReminder(term)
+	step("the Stop hook keeps a turn going once for unanswered requests")
+	c.stop(term)
 }

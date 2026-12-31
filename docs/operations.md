@@ -457,7 +457,7 @@ orai status                # 역할마다 실행 여부, 대화, 알림 준비, 
 orai status <role>         # 그 역할의 상태 항목표
 ```
 
-**Codex 역할의 설정 파일.** Codex 역할을 실행하면 Orai가 main checkout의 `.codex/config.toml`에 SessionStart hook(이름 `Orai session context`)과 Interrupt·Stop hook(`Orai turn record`, 끊긴 턴 기록)을, 역할 작업 폴더의 `.codex/config.toml`에 추론 강도와 MCP 서버를 표식 블록(`# orai:begin …`~`# orai:end`)으로 쓴다. 블록 밖의 줄은 바꾸지 않는다. 처음 한 번 Codex가 `/hooks`에서 이 hook들을 검토하라고 묻는다. SessionStart를 신뢰해야 대화가 기록되고 알림이 오고, Interrupt·Stop을 신뢰해야 `orai status`가 끊긴 턴을 보인다(`orai doctor`의 `hook.codex`가 확인한다). 프로젝트를 Codex에서 신뢰하지 않으면 Codex가 이 파일을 읽지 않는다. 저장소가 `.codex/config.toml`을 추적하면 Orai는 쓰지 않고 실행을 멈춘다. 추적을 끊고(`git rm --cached .codex/config.toml`) 무시 목록에 넣은 뒤 다시 실행한다. 같은 키를 그 파일이 이미 정하면 그 값을 두고 실행 안내에 경고한다. 역할은 `--no-daemon`으로 실행하므로 Codex 공유 app-server daemon이 떠 있어도 그 서버에 붙지 않고 자기 서버로 돈다.
+**Codex 역할의 설정 파일.** Codex 역할을 실행하면 Orai가 main checkout의 `.codex/config.toml`에 SessionStart hook(이름 `Orai session context`)과 Interrupt·Stop hook(`Orai turn record`, 끊긴 턴 기록과 답하지 않은 요청 알림)을, 역할 작업 폴더의 `.codex/config.toml`에 추론 강도와 MCP 서버를 표식 블록(`# orai:begin …`~`# orai:end`)으로 쓴다. 블록 밖의 줄은 바꾸지 않는다. 처음 한 번 Codex가 `/hooks`에서 이 hook들을 검토하라고 묻는다. SessionStart를 신뢰해야 대화가 기록되고 알림이 오고, Interrupt·Stop을 신뢰해야 `orai status`가 끊긴 턴을 보이고 턴 끝에 답하지 않은 요청을 알린다(`orai doctor`의 `hook.codex`가 확인한다). 프로젝트를 Codex에서 신뢰하지 않으면 Codex가 이 파일을 읽지 않는다. 저장소가 `.codex/config.toml`을 추적하면 Orai는 쓰지 않고 실행을 멈춘다. 추적을 끊고(`git rm --cached .codex/config.toml`) 무시 목록에 넣은 뒤 다시 실행한다. 같은 키를 그 파일이 이미 정하면 그 값을 두고 실행 안내에 경고한다. 역할은 `--no-daemon`으로 실행하므로 Codex 공유 app-server daemon이 떠 있어도 그 서버에 붙지 않고 자기 서버로 돈다.
 
 실행하면 stderr에 세 줄, 끝나면 이어가는 명령이 나온다. 실행 중에는 provider 화면이 시작 안내를 가릴 수 있어 경고는 끝난 뒤에 낸다.
 
@@ -1026,6 +1026,7 @@ orai code check    # 진단과 smoke 심볼 조회
 | Claude 알림 준비 안 됨 | channel 동의·MCP 연결·`channel_ready` 호출 여부를 `orai status`로 확인. 초기 연결 중 잠깐 `no MCP server configured`가 보일 수 있다. 알림 항목에 `같은 역할의 채널 N개 대기 (pid …)`가 있으면 같은 역할의 Claude 대화가 둘 이상 떠 있고 알림은 그중 하나로만 간다. 그 역할의 Claude를 모두 끈 뒤 `orai <역할>`로 한 번만 다시 연다 |
 | `알렸지만 받지 않음 N건` | Orai가 알림을 보냈지만 역할이 아직 `orai inbox <ID>`로 받지 않았다. 알림이 대화에 보였는지는 Orai가 알 수 없다. 그 역할 터미널에서 진행 중인 턴이나 열린 대화상자를 확인하고 `orai inbox`를 실행한다. 10분이 지나면 `orai doctor`가 `role.<역할>`을 degraded로 알린다 |
 | `마지막 턴 끊김 (…)`·`마지막 턴 실패 (…)` | 그 역할의 마지막 턴이 끊겼거나(괄호 안은 Claude hook 값 그대로: 누가·왜·어디서. Codex는 시각만) API 오류로 끝났고, 그 뒤 정상으로 끝난 턴이 없다. 사람이 끊었으면 의도한 것이다. 그 역할 터미널에서 이어서 할 일을 입력하거나 `orai inbox`로 남은 메시지를 받게 한다. Orai는 다시 깨우지 않는다. Claude Code 2.1.335 미만은 hook이 없어 표시되지 않고 `orai doctor`의 `tool.claude`가 degraded다. Codex는 Orai의 Interrupt·Stop hook을 신뢰해야 표시되고(`hook.codex`), 모델 요청이 오류로 끝난 턴은 hook이 없어 표시되지 않는다 |
+| 역할이 턴을 끝내려다 `오라이: 열어 보고 답하지 않은 요청 N건`을 받고 이어 한다 | 정상이다. 받아서 연 요청에 아무 답도 하지 않으면 요청마다 한 번 알린다. 답이나 진행 상황을 보내면 된다. 다른 경로로 끝낸 요청은 `orai inbox --close <ID>`로 닫는다. 받지 않은 메시지, 상시 지시, 인계, 14일 넘은 요청은 알리지 않는다 |
 | Codex 역할 화면에 `Hook failed` · `hook exited with code 1`, `orai status`에 세션이 `starting`으로 남음 | Orai 0.15.3 이하의 Codex 역할이 다른 실행이 띄운 공유 daemon에 붙어 옛 run nonce로 hook이 돈 것이다. Orai를 0.15.4 이상으로 올리고 역할을 다시 연다. 올리기 전이면 역할을 끝내고 `codex app-server daemon stop` 뒤 다시 연다(같은 daemon을 쓰는 다른 Codex 터미널 세션도 끊긴다) |
 | Codex 역할 이어가기가 `Cannot confirm --add-dir in the current workspace before resuming.`로 끝난다 | Orai 0.15.1 이하와 Codex 0.178.0 이상의 조합이다. Orai를 0.15.2 이상으로 올린다(`orai upgrade`). 대화는 그대로 남아 있으므로 `--fresh`는 필요 없다 |
 | Codex queue 오류 | `orai status`의 `last_error`를 확인한다. 실패하는 동안에도 메시지는 메일함에 남는다 |
@@ -1071,6 +1072,7 @@ mise run dist 0.0.0-ci   # 릴리스 압축 3개와 SHA256SUMS (CI는 check와 �
 | 알림 | 보낸 메시지의 ID가 `codex queue`나 channel을 거쳐 모델 입력에 들어온다 |
 | 알림을 끄는 변수 (Claude Code) | 다섯 변수마다 Claude Code가 channel을 버리고 `orai status`가 그 이름을 보인다 |
 | `Esc`와 정상 종료 | Interrupt hook이 끊긴 턴을 기록하고 Stop hook이 지운다 |
+| 답하지 않은 요청 | 메시지를 열기만 하고 턴을 끝내면 Stop hook의 알림이 모델에 한 번 들어오고, 다음 턴은 그대로 끝난다 |
 | `/clear` | 새 대화로 기록이 바뀌고 실행과 신원은 그대로이며 알림이 새 대화로 간다 |
 | 종료와 이어가기 | 실행이 끝나면 남는 프로세스가 없다. 다시 열면 같은 대화가 새 실행의 신원으로 이어진다 |
 

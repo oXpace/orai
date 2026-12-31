@@ -361,6 +361,13 @@ Pockets를 저장소 안 Python 런처에서 Orai 0.3.0으로 옮겼다. 사용�
 - 맥 실험(Apple Silicon 32GiB, macOS 27.2, 스크래치 폴더): 한 프로세스가 flock 파일 셋을 LOCK_NB로 잡았다 놓기를 2000번 반복해도 실패 없음. 자식이 물려받은 자원 자리는 `lsof`에 보이고 부모가 닫아도 자식이 끝날 때까지 잡을 수 없다. `kern.memorystatus_vm_pressure_level`은 메모리를 채우는 프로세스 둘로 1 → 2(약 3초, 여유 30%) → 4(약 10초, 여유 18%), 끝내자 1초 안에 1.
 - #82(Claude 채널이 둘 생겨 알림이 엉뚱한 대화로 감)는 0.10~0.12의 채널 잠금·nonce 확인으로 원인을 고쳤고, 세 역할 실확인은 #169로 옮겨 닫았다.
 
+## 0.21.0: 답이 빠지지 않게 (2026-12-31)
+
+- 턴 끝 알림(#228): 역할이 열어 보고 아무 답도 하지 않은 요청을 Stop hook이 요청마다 한 번 알리고 턴을 잇는다. 2026-12-15의 "Stop hook으로 깨우지 않는다"는 결정을 사용자가 바꿨다(2026-12-31). 그때는 알림 속 요청과 회신이 섞이는 문제라 묶음으로 풀었지만, 이미 연 요청은 알림이 더 가지 않아 답이 빠진 것을 아무도 모른다. #228의 여러 요청에 한꺼번에 답하기는 넣지 않았다. change `remind-unanswered-at-turn-end`.
+  - 맥 실험(가짜 모델, Codex 0.180.0과 Claude Code 2.1.358): `{"decision":"block","reason":…}`의 reason이 모델에 들어가고, 이어진 턴의 Stop은 `stop_hook_active: true`로 온다.
+- 답한 요청의 상태: 진행 상황이나 되묻기로만 답한 요청을 `답 없음`과 구별해 보이고, `orai reply` 뒤에도 `남은 일`을 붙인다. change `show-replied-requests`.
+- 실제 Claude Code 계약 검사와 막힌 알림: `mise run compat`이 Claude Code도 띄운다. 기능 플래그를 끄는 변수 다섯 가운데 하나가 켜져 있으면 Claude Code가 channel 알림을 버리므로 시작 화면·status·doctor가 알린다. change `check-real-claude`.
+
 ## 0.20.1: 안내와 결정의 구멍 (2026-12-30)
 
 AMQ 0.280.0~0.320.0의 릴리스 노트를 보고 같은 종류의 문제를 Orai에서 재현해 고쳤다. change `fix-setup-and-message-guidance`.

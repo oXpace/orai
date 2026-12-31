@@ -90,7 +90,7 @@ func (m *fakeMessages) respond(w http.ResponseWriter, r *http.Request) {
 	}
 	block := map[string]any{"type": "text", "text": ""}
 	delta, stop := map[string]any{"type": "text_delta", "text": "ok"}, "end_turn"
-	hang, env := strings.LastIndex(req.user, askHang), strings.LastIndex(req.user, askEnv)
+	command, hang, at := asked(req.user)
 	opening := strings.LastIndex(req.user, "Orai 역할 세션")
 	id := strconv.FormatInt(time.Now().UnixNano(), 36)
 	call := func(name, input string) {
@@ -99,11 +99,11 @@ func (m *fakeMessages) respond(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case !role:
-	case hang > max(env, opening):
+	case hang && at > opening:
 		<-r.Context().Done()
 		return
-	case env > opening:
-		input, _ := json.Marshal(map[string]any{"command": identityCmd, "description": "Show the identity"})
+	case at > opening:
+		input, _ := json.Marshal(map[string]any{"command": command, "description": "Run it"})
 		call("Bash", string(input))
 	case opening >= 0:
 		call("mcp__orai__channel_ready", "{}")
@@ -266,6 +266,12 @@ func TestRoleSessionInRealClaude(t *testing.T) {
 	c.checkIdentity(term, "after resuming")
 	step("resume: same conversation, new run's identity")
 	notice("after resuming")
+
+	if !channels {
+		c.run("orai", "send", "lead", "ping", "--as", "user", "--kind", "question")
+	}
+	c.checkReminder(term)
+	step("the Stop hook keeps a turn going once for unanswered requests")
 	c.stop(term)
 }
 

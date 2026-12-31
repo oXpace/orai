@@ -75,6 +75,7 @@ Orai는 서로 다른 코딩 에이전트 CLI(Codex, Claude Code)를 **역할 �
   roles/<role>.notified.jsonl (+ .1)            알린 기록: 알린 ID마다 한 줄(시각, provider, pid, nonce). 256 KiB에서 회전본 하나
   roles/<role>.hook.json                        마지막 SessionStart hook 캡처 시각과 처리한 orai 버전, 그 뒤 거부한 시각·까닭 (실행·--fresh에 지우지 않음)
   roles/<role>.turn.json                        역할의 마지막 턴 끊김(Interrupt·StopFailure hook 값, 세션 ID). 같은 세션의 Stop hook이 지운다
+  roles/<role>.reminded.json                    턴 끝에 이미 알린 답하지 않은 요청(ID → 시각). 닫히면 지운다 (실행·/clear·--fresh에 지우지 않음)
   roles/user.notice.lock, user.notice.json      user 메일함 데스크톱 알림의 패스 잠금과 이미 알린 받지 않은 ID
   codex-config.lock         Codex 역할의 `.codex/config.toml`과 `.git/info/exclude`를 고치는 짧은 잠금 (동시에 시작한 역할)
   history/                  --fresh나 /clear로 교체된 이전 상태
@@ -123,7 +124,7 @@ orai run <role>
   │           git 작성자·커미터 이름에는 역할을 붙인다(`GIT_AUTHOR_NAME`·`GIT_COMMITTER_NAME`, 역할 mise 환경의 값이 이긴다)
   │     전역 설정은 바꾸지 않는다. Claude는 프로세스 인자, Codex는 프로젝트 설정 파일의 Orai 블록
   │       - SessionStart hook: command -v orai … || exit 0; exec orai _capture
-  │                 (같은 명령을 Interrupt·Stop, Claude는 StopFailure hook으로도 받는다: 끊긴 턴 기록)
+  │                 (같은 명령을 Interrupt·Stop, Claude는 StopFailure hook으로도 받는다: 끊긴 턴 기록, Stop은 답하지 않은 요청 알림)
   │                 (Claude는 $CLAUDE_ENV_FILE에 mise hook-env 줄을 한 번 적어 Bash 도구가 역할 환경을 받게 한다)
   │       - Codex:  resume <UUID> | 새 대화와 --add-dir, --no-daemon, --model. 재개에는 --add-dir를 넘기지 않는다(Codex 0.178.0+가
   │                 저장한 작업 폴더를 되살리고, 확인 못 한 --add-dir는 거부). hook은 main checkout의 .codex/config.toml,
@@ -193,7 +194,9 @@ orai run <role>
 
 **끊긴 턴.** 역할은 SessionStart와 같은 hook 명령을 `Interrupt`(사람·다른 세션·시스템이 턴을 끊음, Claude Code 2.1.335부터), `StopFailure`(API 오류로 턴이 끝남, Claude만), `Stop`(턴이 정상으로 끝남)으로도 받는다. `_capture`는 지금 실행(nonce)의 기록된 세션에서 온 것만 받아, 앞의 둘은 hook 값(`source`·`reason`·`via`·`error`)을 가공하지 않고 `roles/<역할>.turn.json`에 쓰고 `Stop`은 지운다. 다른 실행·서브에이전트·세션의 hook은 오류 없이 무시한다(오류를 내면 Claude가 턴마다 hook 오류를 보인다). `orai status`는 실행 중인 역할의 기록이 지금 세션의 것이면 알림 항목에 "마지막 턴 끊김 (user, stop, terminal · 3m 전)" 또는 "마지막 턴 실패 (server_error · …)"를 붙이고 JSON에 `turn_cut`을 더한다. 끊겨도 다시 깨우지 않는다(사람의 Esc는 의도다). Codex는 `Interrupt`에 `source`·`reason`·`via`를 주지 않아 경과 시간만 보인다. 모델 요청이 오류로 끝난 Codex 턴에는 아무 hook도 돌지 않아 알 수 없다. 끊김 표시가 없다고 정상으로 끝났다는 뜻은 아니다. Codex는 서브에이전트의 끝을 `SubagentStop`으로 따로 보내고 서브에이전트의 끊김에는 hook을 돌리지 않는다(0.180.0 소스 `core/src/hook_runtime.rs`). 2026-12-28 Codex 0.180.0에서 Esc의 `Interrupt`, 다음 턴의 `Stop`, `/clear` 뒤 새 대화의 `Interrupt`를 확인했다. 2026-12-15 Claude Code 2.1.347에서 Esc는 `source:"user", reason:"stop", via:"terminal"`, SDK 중단은 `via:"client"`, API 연결 실패는 `StopFailure`의 `error:"server_error"`로 오는 것을 확인했다.
 
-**알린 기록과 trace.** 위 기록은 받으면 지워져 지난 메시지가 어느 대화로 알려졌는지 남지 않는다(#82). 그래서 소유자 채널과 Codex notifier는 알릴 때마다 `<역할>.notified.jsonl`에 ID마다 한 줄(UTC 시각, provider, pid, 실행 nonce)을 덧붙인다. 알림이 성공한 뒤 쓰고 실패를 무시한다. `orai trace <ID>`는 이 기록과 메일함 헤더(보낸 편지함 사본, 수신자마다 `inbox/new`·`cur`·`dlq`, drained 영수증, refs로 이어진 회신)만 잇는 읽기 전용 명령이다(AMQ `amq trace`). 근거가 없는 단계를 성공으로 추정하지 않고, 다른 메일함의 본문은 읽지 않는다. 배달 위치는 파일이 있는지로 정하므로 헤더를 읽지 못한 사본(dlq 포함)도 그 자리에 보이고 이유는 적재 단계에 적힌다. 역할 이름 바꾸기·지우기는 알린 기록과 hook 기록을 다른 상태 파일처럼 옮기거나 보관한다.
+**턴 끝 알림.** 정상으로 끝난 턴의 `Stop`에서 `_capture`는 역할이 열어 본 열린 요청 가운데 `답 없음`인 것을 찾는다(`internal/runtime/remind.go`). 있으면 `roles/<역할>.reminded.json`에 먼저 쓰고 `{"decision":"block","reason":…}`을 내어 턴을 한 번 잇는다. 요청마다 한 번이고, `stop_hook_active`인 `Stop`, 받지 않은 메시지, 상시 지시·인계, 14일 넘은 요청은 지나간다. 메일함 읽기가 0.5초를 넘거나 실패하고, 기록을 쓰지 못하면 턴을 그대로 끝낸다. hook 명령은 그대로라 Codex가 신뢰를 다시 묻지 않는다. 0.14.0의 "턴 끝에 깨우지 않는다"는 결정을 0.21.0에서 바꿨다([이력](history.md#0210-답이-빠지지-않게-2026-12-31)).
+
+**알린 기록과 trace.** 위 기록은 받으면 지워져 지난 메시지가 어느 대화로 알려졌는지 남지 않는다(#82). 그래서 소유자 채널과 Codex notifier는 알릴 때마다 `<역할>.notified.jsonl`에 ID마다 한 줄(UTC 시각, provider, pid, 실행 nonce)을 덧붙인다. 알림이 성공한 뒤 쓰고 실패를 무시한다. `orai trace <ID>`는 이 기록과 메일함 헤더(보낸 편지함 사본, 수신자마다 `inbox/new`·`cur`·`dlq`, drained 영수증, refs로 이어진 회신)만 잇는 읽기 전용 명령이다(AMQ `amq trace`). 근거가 없는 단계를 성공으로 추정하지 않고, 다른 메일함의 본문은 읽지 않는다. 배달 위치는 파일이 있는지로 정하므로 헤더를 읽지 못한 사본(dlq 포함)도 그 자리에 보이고 이유는 적재 단계에 적힌다. 역할 이름 바꾸기·지우기는 알린 기록, hook 기록, 턴 끝에 알린 요청 기록을 다른 상태 파일처럼 옮기거나 보관한다.
 
 **user 메일함 데스크톱 알림.** 실행 중인 notifier(알림을 맡은 Claude 채널, Codex notifier)는 매 패스에 `user.notice.lock`을 비차단으로 잡아 보고, 잡은 쪽만 `user` 메일함의 받지 않은 ID 가운데 `user.notice.json`에 없는 것을 "user에게 새 메시지 N건 (보낸 역할)"로, 답할 요청이 있으면 건수 뒤에 종류와 수(`(결정 1)`)를 붙여 띄운다(macOS `osascript`, Linux `notify-send`가 있을 때, 2초 제한, AMQ `desktopnotice`). 본문과 ID는 담지 않고 passive 메시지는 혼자 알리지 않는다. 알림이 실패하면 `retry_after`(1분)까지 어느 notifier도 다시 띄우지 않는다. 띄운 알림은 `user`의 알린 기록에 provider `<notifier>/desktop`으로 남는다.
 
